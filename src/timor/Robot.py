@@ -489,7 +489,7 @@ class PinRobot(RobotBase):
     @property
     def mass(self) -> float:
         """Robot mass in kg."""
-        return pin.computeTotalMass(self.model)    \
+        return pin.computeTotalMass(self.model)
 
     @property
     def max_length(self) -> float:
@@ -513,7 +513,6 @@ class PinRobot(RobotBase):
         if self.parents[self.joints[here]] != 'universe':
             logging.warning("Last joint in max_length should have universe as parent")
         return length
-
 
     @property
     def njoints(self) -> int:
