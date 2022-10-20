@@ -489,7 +489,31 @@ class PinRobot(RobotBase):
     @property
     def mass(self) -> float:
         """Robot mass in kg."""
-        return pin.computeTotalMass(self.model)
+        return pin.computeTotalMass(self.model)    \
+
+    @property
+    def max_length(self) -> float:
+        """
+        Return an (overestimated) maximum length of the robot (= distance between base and end-effector)
+
+        Here the sum of joint placement translation lengths + translation from last joint to eef
+        """
+        here = self.model.frames[self.tcp]
+        logging.debug(f"Calc length from TCP@{here.name} to last joint {here.parent}")
+        length = Transformation(here.placement).norm.translation_euclidean
+        here = here.parent
+        while here > 0:
+            if self.model.parents[here] != 0:
+                length += Transformation(self.model.jointPlacements[here]).norm.translation_euclidean
+            else:  # If joint connects to universe we need to deduct the _base_placement
+                length += (self._base_placement.inv @ self.model.jointPlacements[here].homogeneous).\
+                    norm.translation_euclidean
+            logging.debug(f"Calc length from joint {here} to parent {self.model.parents[here]}")
+            here = self.model.parents[here]
+        if self.parents[self.joints[here]] != 'universe':
+            logging.warning("Last joint in max_length should have universe as parent")
+        return length
+
 
     @property
     def njoints(self) -> int:

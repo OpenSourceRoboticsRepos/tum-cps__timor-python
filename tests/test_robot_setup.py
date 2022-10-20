@@ -199,6 +199,23 @@ class PinocchioRobotSetup(unittest.TestCase):
         self.assertIsNotNone(robot.plot())
         self.assertIsNotNone(robot.plot_self_collisions())
 
+    def test_robot_max_length(self):
+        wrapper = pin.RobotWrapper.BuildFromURDF(str(self.urdf), str(self.package_dir))
+        robot = PinRobot(wrapper=wrapper)
+        old_length = robot.max_length
+        self.assertLessEqual(robot.fk().norm.translation_euclidean, old_length,
+                             "Robot max_length should not be smaller than any fk translation")
+        for _ in range(100):
+            self.assertLessEqual(robot.fk(robot.random_configuration()).norm.translation_euclidean, robot.max_length,
+                                 "Robot max_length should not be smaller than any fk translation "
+                                 f"@ {robot.configuration}")
+            self.assertAlmostEqual(old_length, robot.max_length, msg="Max length should not change")
+
+        for _ in range(10):
+            robot.set_base_placement(spatial.random_homogeneous())
+            self.assertAlmostEqual(old_length, robot.max_length, msg="Changing base should not affect max_length")
+
+
 
 if __name__ == '__main__':
     unittest.main()
