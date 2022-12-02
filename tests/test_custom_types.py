@@ -6,8 +6,10 @@ import unittest
 import numpy as np
 import numpy.testing as np_test
 
+from timor import ToleratedPose, Transformation
 from timor.utilities.dtypes import EternalDict, SingleSet, Trajectory, TypedHeader
 import timor.utilities.errors as err
+from timor.utilities.trajectory import PoseTrajectory, TimedPoseTrajectory
 
 
 class CustomTypeUnitTests(unittest.TestCase):
@@ -116,6 +118,26 @@ class CustomTypeUnitTests(unittest.TestCase):
 
         empty = Trajectory([], [], {})
         self.assertEqual(traj, traj + empty)
+
+    def test_PoseTrajectory(self):
+        t = PoseTrajectory((ToleratedPose(Transformation.neutral()),
+                            ToleratedPose(Transformation.from_translation((0, 0, 1))),
+                            ToleratedPose(Transformation.from_translation((0, 1, 1)))))
+        self.assertEqual(3, len(t))
+        self.assertTrue(t[2].valid(Transformation.from_translation((0, 0.9999, 1))))
+        t_new = TimedPoseTrajectory.from_json_data(t.to_json_data())
+        self.assertEqual(t, t_new)
+        with self.assertRaises(ValueError):
+            _ = TimedPoseTrajectory(t.poses, np.asarray((0., 0.1, 0.2, 0.3)), allowed_deviation=0.01)
+        t_timed = TimedPoseTrajectory(poses=t.poses, t=np.asarray((0., 0.1, 0.2)), allowed_deviation=0.01)
+        with self.assertRaises(IndexError):
+            t_timed.get_at_time(0.15)
+        self.assertTrue(t_timed.get_at_time(0.1).valid(t[1].nominal))
+        self.assertTrue(t_timed[1][1].valid(t[1].nominal))  # Check access via index instead of time
+        self.assertFalse(t_timed.get_at_time(0.1).valid(t[2].nominal))
+        t_timed_new = TimedPoseTrajectory.from_json_data(t_timed.to_json_data())
+        self.assertEqual(t_timed, t_timed_new)
+        self.assertNotEqual(t, t_timed)
 
 
 if __name__ == '__main__':
