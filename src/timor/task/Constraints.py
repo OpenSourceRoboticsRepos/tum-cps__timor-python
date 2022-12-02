@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 import json
-from typing import Dict, Iterable, List, Tuple, Union
+from typing import Dict, Iterable, Tuple, Union
 from warnings import warn
 
 import numpy as np
@@ -18,12 +18,18 @@ class ConstraintBase(ABC):
     global_only: bool = False  # If this is True, the constraint cannot be used as a local goal constraint.
 
     @staticmethod
-    def from_json_data(description: Dict[str, any]) -> Union[List['ConstraintBase'], 'ConstraintBase']:
+    def from_json_data(description: Union[Iterable[Dict[str, any]], Dict[str, any]]) \
+            -> Tuple['ConstraintBase']:
         """
         Converts a description (string, parsed from json) to a constraint
 
         :param description: A description, mapping a constraint name to one or more constraint specifications
         """
+        if not isinstance(description, dict):
+            if description and any(isinstance(d, dict) for d in description):
+                raise ValueError("Constraints:from_json_data can at most unpack list of serialized constraints.")
+            return tuple(c for d in description for c in ConstraintBase.from_json_data(d))
+
         type2class = {
             'allGoalsFulfilled': AlwaysTrueConstraint,
             'allGoalsFulfilledInOrder': GoalOrderConstraint,
@@ -38,14 +44,14 @@ class ConstraintBase(ABC):
         if constraint_type in type2class:
             if constraint_type == 'basePlacement':
                 pose = ToleratedPose.from_json_data(description['pose'])
-                return BasePlacement(pose)
+                return (BasePlacement(pose), )
             else:
-                return type2class[constraint_type](**description)
+                return (type2class[constraint_type](**description), )
 
         raise NotImplementedError(f"Unknown constraint of type {constraint_type}!")
 
     @classmethod
-    def from_json_string(cls, description: str) -> Union[List['ConstraintBase'], 'ConstraintBase']:
+    def from_json_string(cls, description: str) -> Tuple['ConstraintBase']:
         """
         Converts a description (string, parsed from json) to a constraint
 

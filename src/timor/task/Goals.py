@@ -12,6 +12,7 @@ from timor.task import Constraints, Tolerance
 from timor.utilities.dtypes import fuzzy_dict_key_matching
 import timor.utilities.logging as logging
 from timor.utilities.tolerated_pose import ToleratedPose
+from timor.utilities.trajectory import PoseTrajectory, TimedPoseTrajectory
 
 
 class GoalBase(ABC):
@@ -21,7 +22,7 @@ class GoalBase(ABC):
 
     def __init__(self,
                  ID: Union[int, str],
-                 constraints: List['Constraints.ConstraintBase'] = None,
+                 constraints: Tuple['Constraints.ConstraintBase'] = None,
                  ):
         """
         Initiate goals with the according parameters
@@ -44,7 +45,8 @@ class GoalBase(ABC):
             'reach': Reach,
             'ReturnTo': ReturnTo,
             'returnTo': ReturnTo,
-            'pause': Pause
+            'pause': Pause,
+            'follow': Follow
         }
         class_ref = type2class[description['type']]
 
@@ -52,10 +54,7 @@ class GoalBase(ABC):
         keywords = fuzzy_dict_key_matching(description, {},
                                            desired_only=tuple(inspect.signature(class_ref.__init__).parameters.keys()))
 
-        if 'goalPose' in keywords:
-            keywords['goalPose'] = ToleratedPose.from_json_data(keywords['goalPose'])
-
-        return class_ref(**keywords)
+        return class_ref.from_json_data(keywords)
 
     @property
     def id(self) -> str:
@@ -155,7 +154,7 @@ class At(GoalBase):
     def __init__(self,
                  ID: Union[int, str],
                  goalPose: ToleratedPose,
-                 constraints: List['Constraints.ConstraintBase'] = None,
+                 constraints: Tuple['Constraints.ConstraintBase'] = None,
                  ):
         """
         Pass a desired pose
@@ -177,7 +176,7 @@ class At(GoalBase):
         return cls(
             ID=d['ID'],
             goalPose=ToleratedPose.from_json_data(d['goalPose']),
-            constraints=Constraints.ConstraintBase.from_json_data(d['constraints'])
+            constraints=Constraints.ConstraintBase.from_json_data(d.get('constraints', ()))
         )
 
     @property
@@ -213,7 +212,7 @@ class Reach(At):
                  ID: Union[int, str],
                  goalPose: ToleratedPose,
                  velocity_tolerance: Tolerance.ToleranceBase = Tolerance.Abs6dPoseTolerance.default(),
-                 constraints: List['Constraints.ConstraintBase'] = None,
+                 constraints: Tuple['Constraints.ConstraintBase'] = None,
                  ):
         """
         Reach a desired pose while standing still.
@@ -233,7 +232,7 @@ class Reach(At):
             ID=d['ID'],
             goalPose=ToleratedPose.from_json_data(d['goalPose']),
             velocity_tolerance=Tolerance.Abs6dPoseTolerance.default(),
-            constraints=Constraints.ConstraintBase.from_json_data(d['constraints'])
+            constraints=Constraints.ConstraintBase.from_json_data(d.get('constraints', ()))
         )
 
     def to_json_data(self) -> Dict[str, any]:
@@ -262,7 +261,7 @@ class ReturnTo(GoalBase):
                  ID: Union[int, str],
                  returnToGoal: Optional[str] = None,
                  epsilon: float = 1e-4,
-                 constraints: List['Constraints.ConstraintBase'] = None
+                 constraints: Tuple['Constraints.ConstraintBase'] = None
                  ):
         """
         Return to a previous goal
@@ -283,7 +282,7 @@ class ReturnTo(GoalBase):
         return cls(
             ID=d['ID'],
             returnToGoal=d.get('returnToGoal', None),
-            constraints=Constraints.ConstraintBase.from_json_data(d['constraints'])
+            constraints=Constraints.ConstraintBase.from_json_data(d.get('constraints', ()))
         )
 
     def to_json_data(self) -> Dict[str, any]:
@@ -330,7 +329,7 @@ class Pause(GoalBase):
     def __init__(self,
                  ID: Union[int, str],
                  duration: float,
-                 constraints: List['task.Constraints.ConstraintBase'] = None,
+                 constraints: Tuple['task.Constraints.ConstraintBase'] = None,
                  ):
         """
         Pause for a given amount of time.
@@ -351,7 +350,7 @@ class Pause(GoalBase):
         return cls(
             ID=d['ID'],
             duration=d['duration'],
-            constraints=Constraints.ConstraintBase.from_json_data(d['constraints'])
+            constraints=Constraints.ConstraintBase.from_json_data(d.get('constraints', ()))
         )
 
     def to_json_data(self) -> Dict[str, any]:
@@ -388,3 +387,76 @@ class Pause(GoalBase):
                    not solution.dq[t].any() and
                    not solution.ddq[t].any()
                    for t in range(t_idx_start+1, id_goal+1))
+
+
+class Follow(GoalBase):
+    """
+    This goal is achieved if the robot follows a prescribed end-effector trajectory.
+    """
+
+    def __init__(self,
+                 ID: Union[int, str],
+                 trajectory: PoseTrajectory,
+                 constraints: Tuple['task.Constraints.ConstraintBase'] = None,):
+        """
+        Follow a given trajectory.
+        """
+        super().__init__(ID=ID, constraints=constraints)
+        self._trajectory = trajectory
+
+    @property
+    def trajectory(self) -> PoseTrajectory:
+        """The trajectory to follow along"""
+        return self._trajectory
+
+    def _achieved(self, solution: 'task.Solution.TrajectorySolution') -> bool:
+        t_goal, id_goal = self._get_t_idx_goal(solution)
+        if type(self.trajectory) is TimedPoseTrajectory:
+            # With timed trajectory we can just go over all time steps and make sure the desired pose is reached
+            t_start_follow = t_goal - self.trajectory[-1][0]
+            for time, desired_pose in self.trajectory:
+                try:
+                    if not desired_pose.valid(solution.tcp_pose_at(t_start_follow + time)):
+                        logging.debug(
+                            f"Follow not fulfilled at time {time} after start of trajectory at time {t_start_follow}")
+                        return False
+                except ValueError:  # Happens if time not found in solution
+                    return False
+            return True
+
+        elif type(self.trajectory) is PoseTrajectory:
+            # Without time given the trajectory must just pass through all desired poses - follow backwards
+            for p in self.trajectory[::-1]:
+                while not p.valid(solution.tcp_pose_at(solution.time_steps[id_goal])):
+                    id_goal -= 1
+                    if id_goal < 0:
+                        logging.debug("Followed trajectory till start; follow was not fulfilled.")
+                        return False
+            return True
+
+        else:
+            raise NotImplementedError(f"Cannot handle desired trajectory of type {type(self.trajectory)}")
+
+    @classmethod
+    def from_json_data(cls, d: Dict[str, any]):
+        """Loads the Follow goal from a dictionary description."""
+        return cls(
+            ID=d['ID'],
+            trajectory=TimedPoseTrajectory.from_json_data(d['trajectory']),
+            constraints=Constraints.ConstraintBase.from_json_data(d.get('constraints', ()))
+        )
+
+    def to_json_data(self) -> Dict[str, any]:
+        """Dumps the Follow goal to a dictionary description."""
+        return {
+            'ID': self.id,
+            'type': 'follow',
+            'trajectory': self.trajectory.to_json_data(),
+            'constraints': self._constraints_serialized()
+        }
+
+    def visualize(self, viz: MeshcatVisualizer, *,
+                  scale: float = .33,
+                  count_markers: Optional[int] = 2) -> None:
+        """Shows the follow goal with count_markers triads to show desired orientation."""
+        self._trajectory.visualize(viz, name_prefix=str(self.id), scale=scale, count_markers=count_markers)

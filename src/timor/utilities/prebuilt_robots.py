@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
-from timor import Module
+from timor import Module, ModuleAssembly
 from timor.Robot import PinRobot
 from timor.utilities.file_locations import get_module_db_files
 
@@ -56,11 +56,12 @@ def random_assembly(n_joints: int, modules_file: Path, package: Path) -> Module.
     return assembly
 
 
-def get_six_axis_modrob() -> PinRobot:
+def get_six_axis_assembly() -> ModuleAssembly:
     """
-    Creates a six axis robot with ca. 1 m reach
+    Creates an assembly of a six axis robot with ca. 1 m reach
     """
     db = Module.ModulesDB.from_file(*get_module_db_files('geometric_primitive_modules'))
+
     assembly = Module.ModuleAssembly(
         database=db,
         assembly_modules=('base', 'J2', 'J2', 'l_45', 'J2', 'l_30', 'J2', 'J2', 'J2', 'eef'),
@@ -71,7 +72,14 @@ def get_six_axis_modrob() -> PinRobot:
         ),
         base_connector=(0, 'base')
     )
-    robot = assembly.to_pin_robot()
+    return assembly
+
+
+def get_six_axis_modrob() -> PinRobot:
+    """
+    Creates a six axis robot with ca. 1 m reach
+    """
+    robot = get_six_axis_assembly().robot
     robot.update_configuration(np.array([np.pi/2] * 6))  # At q = 0, 0, ..., the robot is in self collision
     return robot
     

@@ -9,9 +9,15 @@ import pinocchio as pin
 
 from timor import ModuleAssembly, Robot
 from timor.task import Constraints, CostFunctions, Goals, Solution, Task, Tolerance
+from timor.task.CostFunctions import QDist
+from timor.task.Solution import SolutionHeader, SolutionTrajectory
+from timor.task.Task import TaskHeader
 from timor.utilities import dtypes, prebuilt_robots, spatial
+from timor.utilities.dtypes import Trajectory
 from timor.utilities.file_locations import get_test_tasks, robots
+from timor.utilities.prebuilt_robots import get_six_axis_assembly
 from timor.utilities.tolerated_pose import ToleratedPose
+from timor.utilities.trajectory import PoseTrajectory, TimedPoseTrajectory
 from timor.utilities.transformation import Transformation
 
 
@@ -240,6 +246,61 @@ class TestSolution(unittest.TestCase):
         random_solution.cost_function = composed_cost
         self.assertAlmostEqual((eval_composed_cost[0] + eval_composed_cost[1]) * 2 / 5,
                                random_solution.cost)
+
+    def test_follow_goal(self):
+        """Test cases for follow goal."""
+        robot_assembly = get_six_axis_assembly()
+        qs = []
+        for _ in range(4):
+            q = robot_assembly.robot.random_configuration()
+            while robot_assembly.robot.has_self_collision(q):
+                q = robot_assembly.robot.random_configuration()
+            qs.append(q)
+        pose_trajectory = PoseTrajectory(tuple(ToleratedPose(robot_assembly.robot.fk(q)) for q in qs))
+        timed_pose_trajectory = TimedPoseTrajectory(pose_trajectory.poses, np.asarray((0., .1, .2, .3)), 0.01)
+
+        for traj in (pose_trajectory, timed_pose_trajectory):
+            follow_goal = Goals.Follow("0", traj)
+            task = Task.Task(TaskHeader("tmp"), goals=(follow_goal,))
+            valid_sol = SolutionTrajectory(Trajectory(np.asarray((0., .1, .2, .3)), np.asarray(qs), goals={"0": 0.3}),
+                                           SolutionHeader("tmp"), task, robot_assembly,
+                                           QDist(), Transformation.neutral())
+            self.assertTrue(follow_goal.achieved(valid_sol))
+
+            # Still ok with additional qs
+            valid_sol = SolutionTrajectory(
+                Trajectory(np.asarray((0., .1, .15, .2, .3)),
+                           np.asarray((*qs[:2], robot_assembly.robot.random_configuration(), *qs[2:])),
+                           goals={"0": 0.3}),
+                SolutionHeader("tmp"), task, robot_assembly, QDist(), Transformation.neutral())
+            self.assertTrue(follow_goal.achieved(valid_sol))
+
+            # Break solution by removing point
+            valid_sol = SolutionTrajectory(
+                Trajectory(np.asarray((0., .1, .3)),
+                           np.asarray((*qs[:2], *qs[3:])),
+                           goals={"0": 0.3}),
+                SolutionHeader("tmp"), task, robot_assembly, QDist(), Transformation.neutral())
+            self.assertFalse(follow_goal.achieved(valid_sol))
+
+            # Break by changing timing
+            valid_sol = SolutionTrajectory(
+                Trajectory(np.asarray((0., .1, .15, .23, .3)),
+                           np.asarray((*qs[:2], robot_assembly.robot.random_configuration(), *qs[2:])),
+                           goals={"0": 0.3}),
+                SolutionHeader("tmp"), task, robot_assembly, QDist(), Transformation.neutral())
+            if isinstance(traj, TimedPoseTrajectory):
+                self.assertFalse(follow_goal.achieved(valid_sol))
+            else:
+                self.assertTrue(follow_goal.achieved(valid_sol))
+
+            # Break altering q
+            valid_sol = SolutionTrajectory(
+                Trajectory(np.asarray((0., .1, .2, .3)),
+                           np.asarray((*qs[:2], robot_assembly.robot.random_configuration(), *qs[3:])),
+                           goals={"0": 0.3}),
+                SolutionHeader("tmp"), task, robot_assembly, QDist(), Transformation.neutral())
+            self.assertFalse(follow_goal.achieved(valid_sol))
 
     def test_task_visuals(self):
         """Needs manual inspection for the plots"""

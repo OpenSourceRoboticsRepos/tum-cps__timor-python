@@ -219,8 +219,8 @@ class SerializationTests(unittest.TestCase):
         for constraint in self.constraints:
             as_json = json.dumps(constraint.to_json_data())
             from_json = json.loads(as_json)
-            new = Constraints.ConstraintBase.from_json_data(from_json)
-            from_string = Constraints.ConstraintBase.from_json_string(constraint.to_json_string())
+            new = Constraints.ConstraintBase.from_json_data(from_json)[0]
+            from_string = Constraints.ConstraintBase.from_json_string(constraint.to_json_string())[0]
             self.assertIs(type(new), type(constraint))
             self.assertIs(type(from_string), type(constraint))
             for key in constraint.__dict__:
