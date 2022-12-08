@@ -5,6 +5,7 @@ import random
 import unittest
 
 import numpy as np
+import numpy.testing as np_test
 import pinocchio as pin
 
 from timor import ModuleAssembly, Robot
@@ -148,7 +149,9 @@ class TestSolution(unittest.TestCase):
         dt = 0.01
         time_steps = 100
         q_array_shape = (time_steps, robot.njoints)
-        pause_goal = Goals.Pause(ID='pause', duration=pause_duration)
+        # Add constraint such that _valid can be tested as well
+        pause_goal = Goals.Pause(ID='pause', duration=pause_duration,
+                                 constraints=[Constraints.JointAngles(robot.joint_limits)])
 
         Solution.SolutionBase.t_resolution = float('inf')  # Monkey patch to being able testing invalid solutions
         for _ in range(10):
@@ -185,6 +188,24 @@ class TestSolution(unittest.TestCase):
                                                             task=task, cost_function=cost_function,
                                                             assembly=ModuleAssembly.from_monolithic_robot(robot))
             self.assertFalse(pause_goal.achieved(invalid_too_short))
+
+            # Test that times in goal duration rightly calculated
+            sol_times, sol_times_indices = pause_goal._get_time_range_goal(valid)
+            self.assertListEqual(np.where(pause_mask)[0].tolist(), list(sol_times_indices))
+            np_test.assert_array_less(t_start - dt, np.asarray(sol_times))
+            np_test.assert_array_less(np.asarray(sol_times), t_end + dt)
+
+            # Test constraint in duration - replace a single time-step inside pause with joint limit + a_bit_over_0
+            q_bad_outside_joint_limits = good_trajectory.q.copy()
+            q_bad_outside_joint_limits[np.random.choice(np.argwhere(pause_mask).squeeze())] = \
+                robot.joint_limits[1, :] + np.random.random(robot.njoints)
+            bad_trajectory_outside_joint_limits = dtypes.Trajectory(t=dt, q=q_bad_outside_joint_limits,
+                                                                    goals=good_trajectory.goals)
+            bad_sol_outside_joint_limits = \
+                Solution.SolutionTrajectory(bad_trajectory_outside_joint_limits, {'taskID': task.id}, task=task,
+                                            assembly=ModuleAssembly.from_monolithic_robot(robot),
+                                            cost_function=cost_function)
+            self.assertFalse(pause_goal._valid(bad_sol_outside_joint_limits))
 
     def test_instantiation(self):
         """Instantiate Solutions, Goals, Constraints"""
@@ -250,7 +271,7 @@ class TestSolution(unittest.TestCase):
     def test_follow_goal(self):
         """Test cases for follow goal."""
         robot_assembly = get_six_axis_assembly()
-        qs = []
+        qs = []  # 4 self-collision free robot configurations
         for _ in range(4):
             q = robot_assembly.robot.random_configuration()
             while robot_assembly.robot.has_self_collision(q):
@@ -266,6 +287,7 @@ class TestSolution(unittest.TestCase):
                                            SolutionHeader("tmp"), task, robot_assembly,
                                            QDist(), Transformation.neutral())
             self.assertTrue(follow_goal.achieved(valid_sol))
+            self.assertEqual(follow_goal._duration, 0.3)
 
             # Still ok with additional qs
             valid_sol = SolutionTrajectory(
@@ -274,6 +296,7 @@ class TestSolution(unittest.TestCase):
                            goals={"0": 0.3}),
                 SolutionHeader("tmp"), task, robot_assembly, QDist(), Transformation.neutral())
             self.assertTrue(follow_goal.achieved(valid_sol))
+            self.assertEqual(follow_goal._duration, 0.3)
 
             # Break solution by removing point
             valid_sol = SolutionTrajectory(
@@ -282,17 +305,23 @@ class TestSolution(unittest.TestCase):
                            goals={"0": 0.3}),
                 SolutionHeader("tmp"), task, robot_assembly, QDist(), Transformation.neutral())
             self.assertFalse(follow_goal.achieved(valid_sol))
+            if isinstance(traj, TimedPoseTrajectory):
+                self.assertEqual(follow_goal._duration, 0.3)
+            else:
+                self.assertEqual(follow_goal._duration, float('inf'))
 
             # Break by changing timing
             valid_sol = SolutionTrajectory(
-                Trajectory(np.asarray((0., .1, .15, .23, .3)),
+                Trajectory(np.asarray((0., .1, .15, .23, .4)),
                            np.asarray((*qs[:2], robot_assembly.robot.random_configuration(), *qs[2:])),
-                           goals={"0": 0.3}),
+                           goals={"0": 0.4}),
                 SolutionHeader("tmp"), task, robot_assembly, QDist(), Transformation.neutral())
             if isinstance(traj, TimedPoseTrajectory):
                 self.assertFalse(follow_goal.achieved(valid_sol))
+                self.assertEqual(follow_goal._duration, 0.3)
             else:
                 self.assertTrue(follow_goal.achieved(valid_sol))
+                self.assertEqual(follow_goal._duration, 0.4)  # Changed timing -> other duration
 
             # Break altering q
             valid_sol = SolutionTrajectory(
@@ -301,6 +330,41 @@ class TestSolution(unittest.TestCase):
                            goals={"0": 0.3}),
                 SolutionHeader("tmp"), task, robot_assembly, QDist(), Transformation.neutral())
             self.assertFalse(follow_goal.achieved(valid_sol))
+            if isinstance(traj, TimedPoseTrajectory):
+                self.assertEqual(follow_goal._duration, 0.3)
+            else:
+                self.assertEqual(follow_goal._duration, float('inf'))
+
+        # Test constraints on whole duration with adding / removing self-collision during execution
+        while not robot_assembly.robot.has_self_collision():
+            robot_assembly.robot.configuration = robot_assembly.robot.random_configuration()
+        q_self_collision = robot_assembly.robot.configuration
+        follow_goal_with_constraint = Goals.Follow("0", traj, constraints=(Constraints.SelfCollisionFree(),))
+        task = Task.Task(TaskHeader("tmp", timeStepSize=0.1), goals=(follow_goal_with_constraint,))
+        valid_sol = SolutionTrajectory(Trajectory(np.asarray((0., .1, .2, .3)), np.asarray(qs), goals={"0": 0.3}),
+                                       SolutionHeader("tmp"), task, robot_assembly,
+                                       QDist(), Transformation.neutral())
+        self.assertTrue(follow_goal_with_constraint.achieved(valid_sol))
+        self.assertTrue(follow_goal_with_constraint._valid(valid_sol))
+
+        # Adding a random, non-colliding should be fine
+        q_rand_coll_free = robot_assembly.robot.random_configuration()
+        while robot_assembly.robot.has_self_collision(q_rand_coll_free):
+            q_rand_coll_free = robot_assembly.robot.random_configuration()
+        invalid_sol = SolutionTrajectory(
+            Trajectory(np.asarray((0., .1, .2, .3, .4)),
+                       np.asarray((*qs[:2], q_rand_coll_free, *qs[2:])), goals={"0": 0.4}),
+            SolutionHeader("tmp"), task, robot_assembly, QDist(), Transformation.neutral())
+        self.assertTrue(follow_goal_with_constraint.achieved(valid_sol))
+        self.assertTrue(follow_goal_with_constraint._valid(valid_sol))
+
+        # Invalid by adding self colliding during trajectory
+        invalid_sol = SolutionTrajectory(
+            Trajectory(np.asarray((0., .1, .2, .3, .4)),
+                       np.asarray((*qs[:2], q_self_collision, *qs[2:])), goals={"0": 0.4}),
+            SolutionHeader("tmp"), task, robot_assembly, QDist(), Transformation.neutral())
+        self.assertFalse(follow_goal_with_constraint.achieved(invalid_sol))
+        self.assertFalse(follow_goal_with_constraint._valid(invalid_sol))
 
     def test_task_visuals(self):
         """Needs manual inspection for the plots"""
