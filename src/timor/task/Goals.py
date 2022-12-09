@@ -8,8 +8,7 @@ import meshcat.geometry
 import numpy as np
 from pinocchio.visualize import MeshcatVisualizer
 
-from timor import task
-from timor.task import Constraints, Tolerance
+from timor.task import Constraints, Solution, Tolerance
 from timor.utilities.dtypes import fuzzy_dict_key_matching
 import timor.utilities.logging as logging
 from timor.utilities.tolerated_pose import ToleratedPose
@@ -63,7 +62,7 @@ class GoalBase(ABC):
         return self._id
 
     @abstractmethod
-    def _achieved(self, solution: 'task.Solution.SolutionBase') -> bool:
+    def _achieved(self, solution: Solution.SolutionBase) -> bool:
         """Needs to be implemented by children according to the goal"""
         pass
 
@@ -99,12 +98,12 @@ class GoalBase(ABC):
         """
         pass
 
-    def _valid(self, solution: 'task.Solution.SolutionBase') -> bool:
+    def _valid(self, solution: Solution.SolutionBase) -> bool:
         """Checks all goal-level constraints"""
         t = solution.t_goals[self.id]
         return all(c.is_valid_at(solution, t) for c in self.constraints)
 
-    def achieved(self, solution: 'task.Solution.SolutionBase') -> bool:
+    def achieved(self, solution: Solution.SolutionBase) -> bool:
         """Calls the custom _achieved method and checks that constraints are held"""
         return self._achieved(solution) and self._valid(solution)
 
@@ -131,7 +130,7 @@ class GoalBase(ABC):
 
         return constraints
 
-    def _get_t_idx_goal(self, solution: 'task.Solution.SolutionBase') -> Tuple[float, int]:
+    def _get_t_idx_goal(self, solution: Solution.SolutionBase) -> Tuple[float, int]:
         """Finds the time t and the index within the time array idx at which the goal is achieved."""
         try:
             t_goal = solution.t_goals[self.id]
@@ -164,7 +163,7 @@ class GoalWithDuration(GoalBase, ABC):
         super().__init__(ID, constraints)
         self._duration = duration  # Private as not every subtype has explicit duration
 
-    def _get_time_range_goal(self, solution: 'task.Solution.SolutionBase') -> Tuple[Tuple[float, ...], range]:
+    def _get_time_range_goal(self, solution: Solution.SolutionBase) -> Tuple[Tuple[float, ...], range]:
         """
         Get all time-steps in solution that belong to this goal's duration as list of times and indices.
 
@@ -185,7 +184,7 @@ class GoalWithDuration(GoalBase, ABC):
             "Solution should be sampled every timeStepSize"
         return ts, range(id_start, id_goal+1)  # id_goal should be included in goal range
 
-    def _valid(self, solution: 'task.Solution.SolutionBase') -> bool:
+    def _valid(self, solution: Solution.SolutionBase) -> bool:
         """A goal with duration needs to ensure that its constraints hold at all time-steps within this duration."""
         return all(c.is_valid_at(solution, t) for c in self.constraints for t in self._get_time_range_goal(solution)[0])
 
@@ -238,7 +237,7 @@ class At(GoalBase):
             'goalPose': self.goal_pose.serialized,
         }
 
-    def _achieved(self, solution: 'task.Solution.SolutionBase') -> bool:
+    def _achieved(self, solution: Solution.SolutionBase) -> bool:
         """
         Returns true, if the solution satisfies this goal.
 
@@ -289,7 +288,7 @@ class Reach(At):
             'goalPose': self.goal_pose.serialized,
         }
 
-    def _achieved(self, solution: 'task.Solution.SolutionBase') -> bool:
+    def _achieved(self, solution: Solution.SolutionBase) -> bool:
         """
         Returns true, if position and velocity are within the defined tolerances
         """
@@ -344,7 +343,7 @@ class ReturnTo(GoalBase):
         """Shows an error pointing towards the desired position"""
         logging.info("ReturnTo Goals cannot be visualized (yet)")
 
-    def _achieved(self, solution: 'task.Solution.SolutionBase') -> bool:
+    def _achieved(self, solution: Solution.SolutionBase) -> bool:
         """
         Returns true, if position, velocity and acceleration are (almost) equal to those at t=return_to_t
         """
@@ -398,7 +397,7 @@ class Pause(GoalWithDuration):
             'constraints': self._constraints_serialized()
         }
 
-    def _achieved(self, solution: 'task.Solution.SolutionBase') -> bool:
+    def _achieved(self, solution: Solution.SolutionBase) -> bool:
         """
         Returns true, if the robot does not move for a preconfigured duration, starting at t_goal.
         """
@@ -421,7 +420,7 @@ class Follow(GoalWithDuration):
     def __init__(self,
                  ID: Union[int, str],
                  trajectory: PoseTrajectory,
-                 constraints: Iterable['task.Constraints.ConstraintBase'] = None,):
+                 constraints: Iterable[Constraints.ConstraintBase] = None,):
         """
         Follow a given trajectory.
         """
@@ -437,7 +436,7 @@ class Follow(GoalWithDuration):
         """The trajectory to follow along"""
         return self._trajectory
 
-    def _achieved(self, solution: 'task.Solution.TrajectorySolution') -> bool:
+    def _achieved(self, solution: Solution.TrajectorySolution) -> bool:
         """
         Implements check if goal achieved at claimed time
 

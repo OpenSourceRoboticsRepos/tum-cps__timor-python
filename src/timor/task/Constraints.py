@@ -1,3 +1,4 @@
+from __future__ import annotations
 from abc import ABC, abstractmethod
 import json
 from typing import Dict, Iterable, Tuple, Union
@@ -19,7 +20,7 @@ class ConstraintBase(ABC):
 
     @staticmethod
     def from_json_data(description: Union[Iterable[Dict[str, any]], Dict[str, any]]) \
-            -> Tuple['ConstraintBase']:
+            -> Tuple[ConstraintBase]:
         """
         Converts a description (string, parsed from json) to a constraint
 
@@ -51,7 +52,7 @@ class ConstraintBase(ABC):
         raise NotImplementedError(f"Unknown constraint of type {constraint_type}!")
 
     @classmethod
-    def from_json_string(cls, description: str) -> Tuple['ConstraintBase']:
+    def from_json_string(cls, description: str) -> Tuple[ConstraintBase]:
         """
         Converts a description (string, parsed from json) to a constraint
 
@@ -60,12 +61,12 @@ class ConstraintBase(ABC):
         return cls.from_json_data(json.loads(description))
 
     @abstractmethod
-    def is_valid_at(self, solution: 'Solution.SolutionBase', t: float) -> bool:
+    def is_valid_at(self, solution: Solution.SolutionBase, t: float) -> bool:
         """Should be implemented to check for a constraint on a subset of a solution only"""
         pass
 
     @abstractmethod
-    def fulfilled(self, solution: 'Solution.SolutionBase') -> bool:
+    def fulfilled(self, solution: Solution.SolutionBase) -> bool:
         """Main access point to check constraints"""
         pass
 
@@ -95,11 +96,11 @@ class AlwaysTrueConstraint(ConstraintBase):
     This constraint is always true and can be used for constraints ensured by the software library before evaluation.
     """
 
-    def is_valid_at(self, solution: 'Solution.SolutionBase', t: float) -> bool:
+    def is_valid_at(self, solution: Solution.SolutionBase, t: float) -> bool:
         """As the name says, this constraint is always valid"""
         return True
 
-    def fulfilled(self, solution: 'Solution.SolutionBase') -> bool:
+    def fulfilled(self, solution: Solution.SolutionBase) -> bool:
         """As the name says, this constraint is always valid"""
         return True
 
@@ -121,7 +122,7 @@ class GoalsBySameRobot(ConstraintBase):
         self.goals = set(goals)
         raise NotImplementedError("Goals by same robot not yet specified nor implemented")
 
-    def is_valid_at(self, solution: 'Solution.SolutionBase', t: float) -> bool:
+    def is_valid_at(self, solution: Solution.SolutionBase, t: float) -> bool:
         """Evaluates the solution up to time t"""
         # goal_ids, times = map(tuple, zip(*sorted(solution.t_goals.items(), key=lambda x: x[1])))
         # goals = [solution.task.goals_by_id[gid] for gid in goal_ids]
@@ -130,7 +131,7 @@ class GoalsBySameRobot(ConstraintBase):
         warn("Multi-Robot-Tasks not yet implemented", UserWarning)
         return True
 
-    def fulfilled(self, solution: 'Solution.SolutionBase') -> bool:
+    def fulfilled(self, solution: Solution.SolutionBase) -> bool:
         """Checks the whole solution for all goals specified by this constraint"""
         # goals = [goal for goal in solution.task.goals if goal.id in self.goals]
         # TODO: Check that all goals with ID in self.goals were done by the same robot
@@ -156,13 +157,13 @@ class GoalOrderConstraint(ConstraintBase):
         """
         self.order: Tuple[str, ...] = tuple(map(str, order))
 
-    def is_valid_at(self, solution: 'Solution.SolutionBase', t: float) -> bool:
+    def is_valid_at(self, solution: Solution.SolutionBase, t: float) -> bool:
         """Evaluates the solution up to time t"""
         goal_ids, times = map(tuple, zip(*sorted(solution.t_goals.items(), key=lambda x: x[1])))
         check_for = tuple(gid for i, gid in enumerate(goal_ids) if gid in self.order and times[t] <= t)
         return check_for == self.order[:len(check_for)]  # Only check until time t
 
-    def fulfilled(self, solution: 'Solution.SolutionBase') -> bool:
+    def fulfilled(self, solution: Solution.SolutionBase) -> bool:
         """Every goal specified by this constraint must be fulfilled in the right order"""
         goal_ids, times = map(tuple, zip(*sorted(solution.t_goals.items(), key=lambda x: x[1])))
         return tuple(gid for gid in goal_ids if gid in self.order) == self.order
@@ -197,7 +198,7 @@ class JointLimits(ConstraintBase):
         self.ddq = 'ddq' in parts
         self.tau = 'tau' in parts
 
-    def is_valid_at(self, solution: 'Solution.SolutionBase', t: float) -> bool:
+    def is_valid_at(self, solution: Solution.SolutionBase, t: float) -> bool:
         """Evaluates the solution up to time t"""
         valid = True
         for kind, robot_att in zip(self.robot_limit_types, self._robot_attributs):
@@ -210,7 +211,7 @@ class JointLimits(ConstraintBase):
                     valid = valid and np.all(np.abs(in_solution) <= limits)
         return valid
 
-    def fulfilled(self, solution: 'Solution.SolutionBase') -> bool:
+    def fulfilled(self, solution: Solution.SolutionBase) -> bool:
         """Checks the whole solution for all applied joint constraints"""
         valid = True
         for kind, robot_att in zip(self.robot_limit_types, self._robot_attributs):
@@ -274,11 +275,11 @@ class BasePlacement(ConstraintBase):
 
         return sample
 
-    def is_valid_at(self, solution: 'Solution.SolutionBase', t: float) -> bool:
+    def is_valid_at(self, solution: Solution.SolutionBase, t: float) -> bool:
         """We assume the base placement does not change, so this method makes no sense."""
         raise NotImplementedError("Assuming fixed base for now - use fulfilled method.")
 
-    def fulfilled(self, solution: 'Solution.SolutionBase') -> bool:
+    def fulfilled(self, solution: Solution.SolutionBase) -> bool:
         """Checks whether the center of the base is within the defined tolerance."""
         base_placement = solution.robot.placement
         return self.base_pose.valid(base_placement)
@@ -327,12 +328,12 @@ class CoterminalJointAngles(ConstraintBase):
         q = self.map(q)
         return all(self.limits[0, :] <= q) and all(self.limits[1, :] >= q)
 
-    def is_valid_at(self, solution: 'Solution.SolutionBase', t: float) -> bool:
+    def is_valid_at(self, solution: Solution.SolutionBase, t: float) -> bool:
         """Checks whether the given joint angles are within the defined limits at time t."""
         q = solution.q[solution.get_time_id(t)]
         return self._validate(q)
 
-    def fulfilled(self, solution: 'Solution.SolutionBase') -> bool:
+    def fulfilled(self, solution: Solution.SolutionBase) -> bool:
         """Checks whether the given joint angles are within the defined limits in the solution."""
         return all(self._validate(q) for q in solution.q)
 
@@ -363,13 +364,13 @@ class JointAngles(CoterminalJointAngles):
 class CollisionFree(ConstraintBase):
     """A constraint that checks whether the robot is in collision with the environment or itself."""
 
-    def is_valid_at(self, solution: 'Solution.SolutionBase', t: float) -> bool:
+    def is_valid_at(self, solution: Solution.SolutionBase, t: float) -> bool:
         """Checks whether the robot is in collision with the environment or itself at time t."""
         q = solution.q[solution.get_time_id(t)]
         solution.robot.update_configuration(q)
         return not solution.robot.has_collisions(solution.task)
 
-    def fulfilled(self, solution: 'Solution.SolutionBase') -> bool:
+    def fulfilled(self, solution: Solution.SolutionBase) -> bool:
         """Evaluates the whole solution for collision-freeness."""
         return all(self.is_valid_at(solution, t) for t in solution.time_steps)
 
@@ -381,7 +382,7 @@ class CollisionFree(ConstraintBase):
 class SelfCollisionFree(CollisionFree):
     """A constraint that checks whether the robot is in collision with itself."""
 
-    def is_valid_at(self, solution: 'Solution.SolutionBase', t: float) -> bool:
+    def is_valid_at(self, solution: Solution.SolutionBase, t: float) -> bool:
         """Checks whether the robot is in collision with itself at time t."""
         q = solution.q[solution.get_time_id(t)]
         return not solution.robot.has_self_collision(q)
