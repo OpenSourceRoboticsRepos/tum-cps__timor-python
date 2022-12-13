@@ -219,3 +219,11 @@ class QDist(CostFunctionBase):
         return float(np.sum(np.abs(solution.trajectory.q[1:, :] -  # All but first q
                                    solution.trajectory.q[:-1, :])))  # All but last q
         # TODO : No field for sample time? -or- move scale by time into sum
+
+
+class DummyCostFunction(CostFunctionBase):
+    """Always returns 0 cost. Use if you do not have costs to optimize and just need to always return is ok."""
+
+    def _evaluate(self, solution: 'Solution.SolutionBase') -> float:
+        """Always returns 0."""
+        return 0.
