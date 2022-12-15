@@ -45,7 +45,7 @@ class PoseTrajectory:
         :param scale: size of the orientation markers.
         :param count_markers: how many orientation markers to show.
         """
-        for idx in np.linspace(0, len(self)-1, count_markers, dtype=int):
+        for idx in np.linspace(0, len(self) - 1, count_markers, dtype=int):
             self.poses[idx].visualize(viz, name=f"traj_{name_prefix}_{idx}", scale=scale)
 
         line_positions = np.asarray([p.nominal.translation for ps in zip(self.poses[:-1], self.poses[1:]) for p in ps],
@@ -110,7 +110,4 @@ class TimedPoseTrajectory(PoseTrajectory):
 
     def to_json_data(self) -> Dict[str, any]:
         """Dumps the Trajectory to a dictionary description."""
-        return {
-            **super().to_json_data(),
-            "time": self.t.tolist()
-            }
+        return {**super().to_json_data(), "time": self.t.tolist()}
