@@ -12,7 +12,7 @@ from timor import ToleratedPose
 class PoseTrajectory:
     """Holds an ordered set of tolerated poses."""
 
-    poses: Tuple[ToleratedPose]
+    poses: Tuple[ToleratedPose, ...]
 
     def __getitem__(self, item) -> ToleratedPose:
         """Get the pose at index."""
