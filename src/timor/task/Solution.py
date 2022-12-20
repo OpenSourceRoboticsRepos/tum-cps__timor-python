@@ -42,9 +42,9 @@ class SolutionBase(abc.ABC):
 
     def __init__(self,
                  header: Union[Dict, SolutionHeader],
-                 task: 'Task.Task',
+                 task: Task.Task,
                  assembly: ModuleAssembly,
-                 cost_function: 'CostFunctions.CostFunctionBase',
+                 cost_function: CostFunctions.CostFunctionBase,
                  base_pose: TransformationLike = Transformation.neutral(),
                  ):
         """
@@ -58,20 +58,20 @@ class SolutionBase(abc.ABC):
         :param base_pose: The base placement of the assembly
         """
         self.header: SolutionHeader = header if isinstance(header, SolutionHeader) else SolutionHeader(**header)
-        self.cost_function: 'CostFunctions.CostFunctionBase' = cost_function
+        self.cost_function: CostFunctions.CostFunctionBase = cost_function
         self._module_assembly: ModuleAssembly = assembly
         self._base_pose: Transformation = Transformation(base_pose)
         self._cost: Union[Lazy, bool] = Lazy(self._evaluate_cost)
         self._valid: Union[Lazy, bool] = Lazy(self._check_valid)  # Will be evaluated when needed only
-        self._task: 'Task.Task' = task
+        self._task: Task.Task = task
         self.robot.set_base_placement(base_pose)
 
     def __str__(self):
         """String representation of the solution"""
-        return f"Solution for task {self.header.ID}"
+        return f"Solution for task {self.header.taskID}"
 
     @staticmethod
-    def from_json_file(json_path: Union[Path, str], package_dir: Path, tasks: Dict[str, 'Task.Task']) -> SolutionBase:
+    def from_json_file(json_path: Union[Path, str], package_dir: Path, tasks: Dict[str, Task.Task]) -> SolutionBase:
         """Factory method to load a class instance from a json file."""
         json_path = map2path(json_path)
         content = json.load(json_path.open('r'))
@@ -278,9 +278,9 @@ class SolutionTrajectory(SolutionBase):
     def __init__(self,
                  trajectory: Trajectory,
                  header: Union[Dict, SolutionHeader],
-                 task: 'Task.Task',
+                 task: Task.Task,
                  assembly: ModuleAssembly,
-                 cost_function: 'CostFunctions.CostFunctionBase',
+                 cost_function: CostFunctions.CostFunctionBase,
                  base_pose: TransformationLike = Transformation.neutral(),
                  ):
         """Build a solution based on a given trajectory
