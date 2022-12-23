@@ -104,7 +104,7 @@ PYBIND11_MODULE(kunz_trajectories, m) {
 <%
 cfg['compiler_args'] = ['-std=c++11']
 cfg['include_dirs'] = ['/usr/include/eigen3']
-cfg['sources'] = ["trajectories/Path.cpp", "trajectories/Trajectory.cpp"]
+cfg['sources'] = ["kunz_trajectories/Path.cpp", "kunz_trajectories/Trajectory.cpp"]
 setup_pybind11(cfg)
 %>
 */

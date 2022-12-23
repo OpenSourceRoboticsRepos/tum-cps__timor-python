@@ -293,7 +293,6 @@ class Trajectory:
 
         if (self.dq is None) or (self.ddq is None):
             try:
-                time_delta = self.t[1:] - self.t[:-1]
                 init = np.zeros((1, self.q.shape[1]), dtype=float)
             except IndexError as exe:
                 if len(self.q.shape) == 1:
@@ -308,18 +307,16 @@ class Trajectory:
             assert self.q.shape == self.dq.shape, \
                 f"Invalid trajectory, shape of q {self.q.shape} and dq {self.dq.shape} do not match."
         else:
-            # Approximate velocity TODO : Use numpy gradient?
-            dq = (self.q[1:] - self.q[:-1]) / time_delta[:, None]
-            self.dq = np.vstack([init, dq])
+            # Approximate velocity
+            self.dq = np.gradient(self.q, self.t, axis=0)
 
         if self.ddq is not None:
             self.ddq = np.asarray(self.ddq)
             assert self.q.shape == self.ddq.shape, \
                 f"Invalid trajectory, shape of q {self.q.shape} and ddq {self.ddq.shape} do not match."
         else:
-            # Approximate acceleration TODO : Use numpy gradient?
-            ddq = (self.dq[1:] - self.dq[:-1]) / time_delta[:, None]
-            self.ddq = np.vstack([init, ddq])
+            # Approximate acceleration
+            self.ddq = np.gradient(self.dq, self.t, axis=0)
 
     @staticmethod
     def from_mstraj(via_points: np.array, dt: float, t_acc: float, qd_max: float, **kwargs) -> 'Trajectory':
@@ -341,8 +338,8 @@ class Trajectory:
         return Trajectory(t=t.t, q=t.q, dq=dq, ddq=ddq, goals={})
 
     @staticmethod
-    def from_kunz_trajectory(via_points: np.ndarray, dt: float, v_max: np.ndarray, a_max: np.ndarray,
-                             max_deviation: float = 0.01) -> Trajectory:
+    def from_kunz_trajectory(via_points: Union[List[np.ndarray], np.ndarray], dt: float, v_max: np.ndarray,
+                             a_max: np.ndarray, max_deviation: float = 0.01) -> Trajectory:
         """
         Generate time optimal trajectory according to Kunz et al. with limited velocity and acceleration.
 
@@ -362,7 +359,10 @@ class Trajectory:
 
         if isinstance(via_points, np.ndarray):
             via_points = list(via_points[i, :] for i in range(via_points.shape[0]))
-        traj = kunz_trajectories.KunzTrajectoryPy(via_points, max_deviation, v_max, a_max).sampleTrajectory(dt)
+        traj = kunz_trajectories.KunzTrajectoryPy(via_points, max_deviation, v_max, a_max)
+        if not traj.isValid():
+            raise ValueError("Could not generate trajectory.")
+        traj = traj.sampleTrajectory(dt)
         traj['t'] = traj['t'].squeeze()
         return Trajectory(**traj)
 

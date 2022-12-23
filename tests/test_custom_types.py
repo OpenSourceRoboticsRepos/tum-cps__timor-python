@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 import datetime
+import math
 import random
 import unittest
 
@@ -116,6 +117,13 @@ class CustomTypeUnitTests(unittest.TestCase):
 
         empty = Trajectory([], [], {})
         self.assertEqual(traj, traj + empty)
+
+    def test_KunzTrajectory(self, num_tests=10):
+        t = Trajectory.from_kunz_trajectory([np.asarray((1., 1.)), np.asarray((0., 0.))], 0.01,
+                                            np.asarray((2., 2.)), np.asarray((2., 2.)))
+        self.assertLessEqual(0., np.min(t.t))
+        # Manually calc: Pure a/deceleration - 2*0.5 a_max t^2; here t = sqrt(2)
+        self.assertLessEqual(np.max(t.t), math.sqrt(2) * 1.01)
 
 
 if __name__ == '__main__':
