@@ -1,0 +1,6 @@
+[submodule "src/timor/utilities/trajectories"]
+	path = src/timor/utilities/kunz_trajectories/
+	url = https://github.com/tobiaskunz/trajectories.git
+[submodule "src/timor/utilities/kunz_trajectories"]
+	path = src/timor/utilities/kunz_trajectories
+	url = https://github.com/tobiaskunz/trajectories.git

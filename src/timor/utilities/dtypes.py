@@ -341,6 +341,32 @@ class Trajectory:
         return Trajectory(t=t.t, q=t.q, dq=dq, ddq=ddq, goals={})
 
     @staticmethod
+    def from_kunz_trajectory(via_points: np.ndarray, dt: float, v_max: np.ndarray, a_max: np.ndarray,
+                             max_deviation: float = 0.01) -> Trajectory:
+        """
+        Generate time optimal trajectory according to Kunz et al. with limited velocity and acceleration.
+
+        :param via_points: Via points to connect with PTP trajectory. Start at first row, stop at last, pass at most
+          max_deviation from each intermediate points in L2 distance.
+        :param dt: sample time in seconds
+        :param v_max: Maximum velocity per joint.
+        :param a_max: Maximum acceleration per joint.
+        :param max_deviation: Maximum L2 distance between intermediate points and the final trajectory.
+
+        :note: Needs libeigen3-dev installed; expected at /usr/include/eigen3
+        :cite: T. Kunz, M. Stilman, "Time-Optimal Trajectory Generation for Path Following with Bounded Acceleration and
+          Velocity", 2012, http://hdl.handle.net/1853/44347
+        """
+        import cppimport.import_hook
+        from timor.utilities import kunz_trajectories
+
+        if isinstance(via_points, np.ndarray):
+            via_points = list(via_points[i, :] for i in range(via_points.shape[0]))
+        traj = kunz_trajectories.KunzTrajectoryPy(via_points, max_deviation, v_max, a_max).sampleTrajectory(dt)
+        traj['t'] = traj['t'].squeeze()
+        return Trajectory(**traj)
+
+    @staticmethod
     def stationary(configuration: np.array, time: float) -> 'Trajectory':
         """
         Create a trajectory that stays in place for time seconds.

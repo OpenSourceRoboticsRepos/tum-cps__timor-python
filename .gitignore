@@ -52,6 +52,8 @@ var/
 *.egg-info/
 .installed.cfg
 *.egg
+*.so
+*.rendered.*
 
 # Installer logs
 pip-log.txt
