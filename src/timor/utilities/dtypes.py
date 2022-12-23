@@ -357,7 +357,7 @@ class Trajectory:
         :cite: T. Kunz, M. Stilman, "Time-Optimal Trajectory Generation for Path Following with Bounded Acceleration and
           Velocity", 2012, http://hdl.handle.net/1853/44347
         """
-        import cppimport.import_hook
+        import cppimport.import_hook  # noqa: F401
         from timor.utilities import kunz_trajectories
 
         if isinstance(via_points, np.ndarray):
