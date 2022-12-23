@@ -359,6 +359,10 @@ class Trajectory:
 
         if isinstance(via_points, np.ndarray):
             via_points = list(via_points[i, :] for i in range(via_points.shape[0]))
+
+        if a_max.shape != v_max.shape or a_max.ndim != 1 or v_max.ndim != 1 or \
+           any(p.shape != a_max.shape for p in via_points):
+            raise ValueError("Inconsistent via points, velocities, accelerations.")
         traj = kunz_trajectories.KunzTrajectoryPy(via_points, max_deviation, v_max, a_max)
         if not traj.isValid():
             raise ValueError("Could not generate trajectory.")
