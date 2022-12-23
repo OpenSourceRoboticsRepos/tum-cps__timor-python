@@ -7,6 +7,7 @@ import unittest
 import numpy as np
 import numpy.testing as np_test
 
+from timor.utilities import logging
 from timor.utilities.dtypes import EternalDict, SingleSet, Trajectory, TypedHeader
 import timor.utilities.errors as err
 
@@ -118,12 +119,30 @@ class CustomTypeUnitTests(unittest.TestCase):
         empty = Trajectory([], [], {})
         self.assertEqual(traj, traj + empty)
 
-    def test_KunzTrajectory(self, num_tests=10):
+    def test_KunzTrajectory(self, num_tests=100):
         t = Trajectory.from_kunz_trajectory([np.asarray((1., 1.)), np.asarray((0., 0.))], 0.01,
                                             np.asarray((2., 2.)), np.asarray((2., 2.)))
         self.assertLessEqual(0., np.min(t.t))
         # Manually calc: Pure a/deceleration - 2*0.5 a_max t^2; here t = sqrt(2)
         self.assertLessEqual(np.max(t.t), math.sqrt(2) * 1.01)
+
+        for _ in range(num_tests):
+            rand_path = np.random.random((10, 8))  # 8 intermediate points, 8 DoF
+            rand_allowed_distance = 10**np.random.randint(-4, -1)
+            v_lim = 1 + np.random.random((8,))
+            a_lim = 1 + np.random.random((8,))
+            try:
+                t = Trajectory.from_kunz_trajectory(rand_path, 1e-4, v_lim, a_lim, rand_allowed_distance)
+            except ValueError:
+                logging.info(f"Invalid combination: {rand_path}, {rand_allowed_distance}, {v_lim}, {a_lim}")
+
+            # Add slight leeway such that equal is accepted
+            np_test.assert_array_less(np.max(np.abs(t.dq), axis=0), v_lim * 1.001)
+            np_test.assert_array_less(np.max(np.abs(t.ddq), axis=0), a_lim * 1.001)
+
+            # Check that integration kind of consistent
+            self.assertLessEqual(np.linalg.norm(np.trapz(t.ddq, t.t, axis=0) - t.dq[-1, :]) / t.t.shape[0], 1e-6)
+            self.assertLessEqual(np.linalg.norm(np.trapz(t.dq, t.t, axis=0) - t.q[-1, :]) / t.t.shape[0], 1e-3)
 
 
 if __name__ == '__main__':

@@ -364,6 +364,9 @@ class Trajectory:
             raise ValueError("Could not generate trajectory.")
         traj = traj.sampleTrajectory(dt)
         traj['t'] = traj['t'].squeeze()
+        traj['ddq'] = np.gradient(traj['dq'], traj['t'], axis=0)
+        traj['ddq'] = np.maximum(np.minimum(traj['ddq'], a_max), -a_max)
+        traj['dq'] = np.maximum(np.minimum(traj['dq'], v_max), -v_max)
         return Trajectory(**traj)
 
     @staticmethod
