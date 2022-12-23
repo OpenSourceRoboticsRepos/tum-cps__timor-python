@@ -88,7 +88,7 @@ pip_py_39:
 unittests:
   stage: unittest
   script:
-    - apt-get updated && apt-get install libeigen3-dev
+    - apt-get update && apt-get install -y libeigen3-dev
     - pip install .[dev]
     - cd src
     - coverage run -p --rcfile=.coveragerc -m pytest -m "not imports" ../tests
