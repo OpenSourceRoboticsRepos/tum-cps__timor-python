@@ -12,14 +12,6 @@ import timor.utilities.errors as err
 from timor.utilities.trajectory import PoseTrajectory, TimedPoseTrajectory
 
 
-example_pose_trajectory = PoseTrajectory((ToleratedPose(Transformation.neutral()),
-                                          ToleratedPose(Transformation.from_translation((0, 0, 1))),
-                                          ToleratedPose(Transformation.from_translation((0, 1, 1)))))
-example_timed_pose_trajectory = TimedPoseTrajectory(poses=example_pose_trajectory.poses,
-                                                    t=np.asarray((0., 0.1, 0.2)),
-                                                    allowed_deviation=0.01)
-
-
 class CustomTypeUnitTests(unittest.TestCase):
     """Tests dtypes in utilities."""
     def setUp(self) -> None:
@@ -128,6 +120,13 @@ class CustomTypeUnitTests(unittest.TestCase):
         self.assertEqual(traj, traj + empty)
 
     def test_PoseTrajectory(self):
+        example_pose_trajectory = PoseTrajectory((ToleratedPose(Transformation.neutral()),
+                                                  ToleratedPose(Transformation.from_translation((0, 0, 1))),
+                                                  ToleratedPose(Transformation.from_translation((0, 1, 1)))))
+        example_timed_pose_trajectory = TimedPoseTrajectory(poses=example_pose_trajectory.poses,
+                                                            t=np.asarray((0., 0.1, 0.2)),
+                                                            allowed_deviation=0.01)
+
         self.assertEqual(3, len(example_pose_trajectory))
         self.assertTrue(example_pose_trajectory[2].valid(Transformation.from_translation((0, 0.9999, 1))))
         t_new = TimedPoseTrajectory.from_json_data(example_pose_trajectory.to_json_data())

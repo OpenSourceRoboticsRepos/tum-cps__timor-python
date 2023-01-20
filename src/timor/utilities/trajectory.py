@@ -45,6 +45,8 @@ class PoseTrajectory:
         :param scale: size of the orientation markers.
         :param count_markers: how many orientation markers to show.
         """
+        if count_markers > len(self):
+            raise ValueError("Cannot draw more markers then there are poses in the trajectory.")
         for idx in np.linspace(0, len(self) - 1, count_markers, dtype=int):
             self.poses[idx].visualize(viz, name=f"traj_{name_prefix}_{idx}", scale=scale)
 
