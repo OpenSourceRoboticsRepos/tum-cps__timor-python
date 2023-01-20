@@ -205,11 +205,13 @@ class GoalsFulfilled(CostFunctionBase):
         return reward
 
 
-class GoalsFulfilledPercent(GoalsFulfilled):
+class GoalsFulfilledFraction(GoalsFulfilled):
     """Cost proportional to the fraction of fulfilled goals."""
+
     default_weight = 1.
 
     def _evaluate(self, solution: 'Solution.SolutionBase') -> float:
+        """The fraction of goals fulfilled"""
         return super()._evaluate(solution) / len(solution.task.goals)
 
 
@@ -269,5 +271,5 @@ abbreviations = {"cyc": CycleTime,
                  "mass": RobotMass,
                  "numJ": NumJoints,
                  "fulfillN": GoalsFulfilled,
-                 "fulfillP": GoalsFulfilledPercent}
+                 "fulfillP": GoalsFulfilledFraction}
 abbreviations_inverse = {v: k for k, v in abbreviations.items()}

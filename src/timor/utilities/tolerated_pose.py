@@ -87,6 +87,7 @@ class ToleratedPose:
         For detailed parameters refer to Transformation::visualize
         """
         self.nominal.visualize(viz, name, scale, text)
+        self.tolerance.visualize(viz, name + "_tolerance", self.nominal)
         logging.debug("Tolerated placement does not visualize tolerance yet")
 
     def __set_tolerance(self, value: Tolerance.ToleranceBase):

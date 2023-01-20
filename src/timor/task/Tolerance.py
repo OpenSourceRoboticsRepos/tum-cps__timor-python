@@ -7,7 +7,9 @@ import re
 from typing import Collection, Dict, List, Set, Tuple, Union
 from warnings import warn
 
+import meshcat
 import numpy as np
+from pinocchio.visualize import MeshcatVisualizer
 
 from timor.utilities import spatial
 from timor.utilities.transformation import Transformation, TransformationLike
@@ -105,6 +107,10 @@ class ToleranceBase(abc.ABC):
     def __hash__(self):
         """Explicitly fail if not implemented"""
         raise NotImplementedError
+
+    def visualize(self, viz: MeshcatVisualizer, name: str, center: Transformation):
+        """Allows to visualize this tolerance about a given pose."""
+        pass
 
 
 class AlwaysValidTolerance(ToleranceBase):
@@ -402,6 +408,15 @@ class CartesianXYZ(Cartesian):
             'toleranceProjection': ('x', 'y', 'z'),
             'tolerance': self.stacked
         }
+
+    def visualize(self, viz: MeshcatVisualizer, name: str, center: Transformation):
+        """Allows to visualize this tolerance about a given pose."""
+        widths = self.stacked[:, 1] - self.stacked[:, 0]
+        bias = (self.stacked[:, 1] + self.stacked[:, 0]) / 2
+        viz.viewer[name].set_object(meshcat.geometry.Box(widths),
+                                    meshcat.geometry.MeshBasicMaterial(color=0x66d138, transparent=True, opacity=0.2))
+        center = center @ Transformation.from_translation(bias)
+        viz.viewer[name].set_transform(center.homogeneous)
 
 
 class CartesianCylindrical(Cartesian):
