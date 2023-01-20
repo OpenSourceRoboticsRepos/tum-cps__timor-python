@@ -29,7 +29,7 @@ class ConstraintBase(ABC):
         """
         if not isinstance(description, dict):
             if description and any(not isinstance(d, dict) for d in description):
-                raise ValueError("Constraints:from_json_data can at most unpack list of serialized constraints.")
+                raise ValueError("Constraints.from_json_data can at most unpack list of serialized constraints.")
             return tuple(c for d in description for c in ConstraintBase.from_json_data(d))
 
         try:
