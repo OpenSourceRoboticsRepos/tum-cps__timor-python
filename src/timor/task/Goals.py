@@ -246,7 +246,11 @@ class At(GoalBase):
         :param solution: Any solution instance that must contain a time at which this goal was solved
         :return: True if the end effector placement at time t is within the defined tolerances for the desired pose
         """
-        t_goal, id_goal = self._get_t_idx_goal(solution)
+        try:
+            t_goal, id_goal = self._get_t_idx_goal(solution)
+        except KeyError:
+            logging.debug(f"Goal {self.id} not in solution trajectory and therefore not achieved.")
+            return False
         is_pose = solution.tcp_pose_at(t_goal)
         return self.goal_pose.valid(is_pose)
 
@@ -295,6 +299,8 @@ class Reach(At):
         Returns true, if position and velocity are within the defined tolerances
         """
         at_achieved = super()._achieved(solution)
+        if not at_achieved:
+            return False
         t_goal, id_goal = self._get_t_idx_goal(solution)
         is_velocity = solution.tcp_velocity_at(t_goal)
         return at_achieved and self.velocity_tolerance.valid(np.zeros(is_velocity.shape), is_velocity)

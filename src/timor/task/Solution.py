@@ -68,7 +68,7 @@ class SolutionBase(abc.ABC):
 
     def __str__(self):
         """String representation of the solution"""
-        return f"Solution for task {self.header.ID}"
+        return f"Solution for task {self.header.taskID}"
 
     @staticmethod
     def from_json_file(json_path: Union[Path, str], package_dir: Path, tasks: Dict[str, 'Task.Task']) -> SolutionBase:
