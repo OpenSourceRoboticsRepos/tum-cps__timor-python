@@ -15,10 +15,11 @@ from timor import compress_json_vectors
 from timor.Module import ModuleAssembly
 from timor.Robot import RobotBase
 from timor.task import Constraints, CostFunctions, Goals, Task
-from timor.utilities.dtypes import Lazy, Trajectory, TypedHeader, fuzzy_dict_key_matching, map2path  # noqa: F401
+from timor.utilities.dtypes import Lazy, TypedHeader, fuzzy_dict_key_matching, map2path  # noqa: F401
 from timor.utilities.file_locations import schema_dir
 from timor.utilities.schema import DEFAULT_DATE_FORMAT, get_schema_validator
 from timor.utilities.transformation import Transformation, TransformationLike
+from timor.utilities.trajectory import Trajectory
 from timor.utilities.visualization import MeshcatVisualizerWithAnimation, animation
 
 
@@ -95,9 +96,7 @@ class SolutionBase(abc.ABC):
             raise ValueError("Cannot handle assembly with multiple bases")
 
         if 'trajectory' in content:
-            _trajectory = fuzzy_dict_key_matching(content['trajectory'], {'goal2time': 'goals'},
-                                                  desired_only=tuple(Trajectory.__dataclass_fields__.keys()))
-            trajectory = Trajectory(**_trajectory)
+            trajectory = Trajectory.from_json_data(content['trajectory'])
             return SolutionTrajectory(trajectory, header, sol_task, assembly, cost_func, base_pose)
         else:
             raise NotImplementedError("Only trajectory from json so far ")

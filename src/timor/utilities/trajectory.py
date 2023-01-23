@@ -1,37 +1,255 @@
-from dataclasses import dataclass
-from typing import Dict, Optional, Tuple, Union
+from dataclasses import dataclass, field
+from typing import Dict, Iterable, Optional, Union
 
+import matplotlib.pyplot as plt
 import meshcat
 import numpy as np
 from pinocchio.visualize import MeshcatVisualizer
+from roboticstoolbox import mstraj
 
 from timor import ToleratedPose
 
 
 @dataclass
-class PoseTrajectory:
-    """Holds an ordered set of tolerated poses."""
+class Trajectory:
+    """Holds an ordered set of states (robot configuration + change or pose) with optional time information."""
 
-    poses: Tuple[ToleratedPose, ...]
+    t: Optional[Union[np.ndarray, float]] = None
+    q: Optional[np.ndarray] = None
+    dq: Optional[np.ndarray] = None
+    ddq: Optional[np.ndarray] = None
+    pose: Optional[np.ndarray] = None
+    goals: Dict[str, float] = field(default_factory=lambda: dict())
+    allowed_deviation: float = 0.01
+    # eef_wrench
 
-    def __getitem__(self, item) -> ToleratedPose:
-        """Get the pose at index."""
-        return self.poses[item]
+    def __post_init__(self):
+        """Check consistency such as same size for t, q, dq, ddq, and / or pose."""
+        if not self.is_q and not self.is_poses:
+            raise TypeError("Need at least pose or q.")
 
-    def __len__(self):
-        """Return the number of poses in this trajectory."""
-        return len(self.poses)
+        if self.is_timed:
+            self.t = np.asarray(self.t)
+            self.q = np.asarray(self.q) if self.is_q else None
 
-    def __eq__(self, other):
-        """Are same if same type, length and tolerated poses are same."""
-        if type(other) is PoseTrajectory and len(self) == len(other) and \
-                all(p_self == p_other for p_self, p_other in zip(self.poses, other.poses)):
-            return True
-        return False
+            """Validity checks"""
+            if self.t.size == 1:  # Equidistant time steps
+                if self.is_q:
+                    if len(self.q.shape) == 2:  # Multi-step q
+                        steps = self.q.shape[0]
+                    elif len(self.q.shape) == 1:  # Trajectory with single step
+                        steps = 1
+                    else:
+                        raise ValueError("Cannot extend t to all q.")
+                elif len(self.pose) >= 1:
+                    steps = len(self.pose)
+                else:
+                    raise ValueError("Cannot use sample size with neither q nor pose given.")
+                if steps > 1:
+                    self.t = np.arange(steps, dtype=float) * self.t
 
-    def to_json_data(self) -> Dict[str, any]:
-        """Dumps the Trajectory to a dictionary description."""
-        return {"pose": tuple(p.serialized for p in self.poses)}
+            assert np.unique(self.t).size == self.t.size, "There cannot be duplicate time steps in a Trajectory"
+
+            # TODO: Valdiate goals inside t
+        else:
+            if self.has_goals:
+                raise ValueError("Goals needs time information in trajectory.")
+
+        if self.is_q:
+            if self.is_poses:
+                raise ValueError("q and pose are mutually exclusive")
+
+            if self.is_timed and self.q.shape[0] != self.t.shape[0]:
+                raise ValueError("q and t need to be same length")
+
+            if self.dq is None:
+                if len(self) > 1:
+                    self.dq = np.gradient(self.q, self.t, axis=0)
+                else:
+                    self.dq = np.zeros_like(self.q)
+            else:
+                self.dq = np.asarray(self.dq)
+            if self.dq.shape != self.q.shape:
+                raise ValueError("q and dq need same shape")
+
+            if self.ddq is None:
+                if len(self) > 1:
+                    self.ddq = np.gradient(self.dq, self.t, axis=0)
+                else:
+                    self.ddq = np.zeros_like(self.q)
+            else:
+                self.ddq = np.asarray(self.ddq)
+            if self.ddq.shape != self.q.shape:
+                raise ValueError("q and ddq need same shape")
+
+        if self.is_poses:
+            if self.is_q:
+                raise ValueError("q and pose are mutually exclusive")
+
+            if self.is_timed and self.pose.shape != self.t.shape:
+                raise ValueError("t and pose must be same length")
+
+        if self.allowed_deviation < 0.:
+            raise ValueError("Allowed Deviation in time should be >= 0. seconds")
+
+    @staticmethod
+    def from_mstraj(via_points: np.array, dt: float, t_acc: float, qd_max: float, **kwargs) -> 'Trajectory':
+        """
+        Create multi-segment multi-axis trajectory.
+
+        See: https://petercorke.github.io/robotics-toolbox-python/arm_trajectory.html?highlight=mstraj
+
+        :param via_points: Via points to connect with PTP trajectory. Start at first row, stop at last
+        :param dt: sample time in seconds
+        :param t_acc: acceleration time per PTP segment
+        :param qd_max: maximum speed in each axis
+        :param kwargs: Additional key word arguments piped directly into the mstraj function
+        """
+        t = mstraj(via_points, dt, t_acc, qd_max, **kwargs)
+        dq = np.gradient(t.q, axis=0)
+        ddq = np.gradient(dq, axis=0)
+
+        return Trajectory(t=t.t, q=t.q, dq=dq, ddq=ddq, goals={})
+
+    @staticmethod
+    def stationary(time: float, *, configuration: np.array = None, pose: ToleratedPose = None) -> 'Trajectory':
+        """
+        Create a trajectory that stays in place for time seconds.
+
+        :param time: Time period to stay at this configuration.
+        :param configuration: Configuration to stay in (mutually exclusive with pose).
+        :param pose: Tolerated pose to stay in (mutually exclusive with configuration).
+        :return: The stationary trajectory, composed of two configurations / pose and a zero velocity / acceleration
+        """
+        if (pose is None) == (configuration is None):
+            raise ValueError("Either configuration or pose required")
+        t = np.asarray([0, time])
+        if configuration is not None:
+            if configuration.ndim > 1:
+                raise ValueError("Stationary trajectory expects a single configuration")
+            q = np.tile(configuration, (2, 1))
+            dq = np.zeros_like(q)
+            ddq = np.zeros_like(q)
+            return Trajectory(t=t, q=q, dq=dq, ddq=ddq, goals={})
+        else:
+            return Trajectory(t=t, pose=np.asarray((pose, pose)))
+
+    def __len__(self) -> int:
+        """Return number of samples in this trajectory"""
+        if self.is_timed:
+            return self.t.shape[0]
+        if self.is_q:
+            return self.q.shape[0]
+        if self.is_poses:
+            return len(self.pose)
+        raise ValueError("No length determining part set for this trajectory")
+
+    def __getitem__(self, item: Union[int, Iterable[int], slice]) -> 'Trajectory':
+        """Get sub-trajectory via indexing."""
+        if isinstance(item, slice):
+            pass
+        elif np.isscalar(item):
+            item = np.asarray((item,))  # Internally need 2D views on q, etc. -> unpack for external
+        else:
+            item = np.asarray(item)
+        return type(self)(
+            t=(self.t[item] if self.is_timed else None),
+            q=(self.q[item, :] if self.is_q else None),
+            dq=(self.dq[item, :] if self.is_q else None),
+            ddq=(self.ddq[item, :] if self.is_q else None),
+            goals={k: v for k, v in self.goals.items() if (np.min(self.t[item]) <= v and v <= np.max(self.t[item]))},
+            pose=(self.pose[item] if self.is_poses else None)
+        )
+
+    def __eq__(self, other) -> bool:
+        """Check if two trajectories are equal."""
+        if type(self) is type(other):
+            return len(self) == len(other) and \
+                self.is_q == other.is_q and \
+                self.is_poses == other.is_poses and \
+                self.is_timed == other.is_timed and \
+                (np.allclose(self.t, other.t) if self.is_timed else True) and \
+                (np.allclose(self.q, other.q) if self.is_q else True) and \
+                (np.allclose(self.dq, other.dq) if self.is_q else True) and \
+                (np.allclose(self.ddq, other.ddq) if self.is_q else True) and \
+                (all(p_self == p_other for p_self, p_other in zip(self.pose, other.pose))
+                    if self.is_poses else True) and \
+                self.goals.keys() == other.goals.keys() and \
+                all(abs(self.goals[k] - other.goals[k]) < 1e-5 for k in self.goals.keys())
+        return NotImplemented
+
+    def __add__(self, other) -> 'Trajectory':
+        """Appends other trajectory to self."""
+        if not isinstance(other, Trajectory):
+            return NotImplemented
+
+        if self.is_q != other.is_q:
+            raise ArithmeticError("Cannot concatenate q and pose trajectories")
+
+        if self.is_timed != other.is_timed:
+            raise ArithmeticError("Cannot concatenate timed and untimed trajectories")
+
+        q_new = dq_new = ddq_new = t_new = None
+        poses_new = None
+        goals_new = {}
+        if self.is_timed:
+            if len(other) == 0:  # Short circuit adding with empty trajectory
+                return self
+            if len(self) == 0:
+                return other
+            if len(self) > 1:
+                # dt is the offset between end of self and start of other
+                dt = self.t[-1] - self.t[-2]
+            else:
+                if len(other) < 2:
+                    raise ValueError("Adding trajectories needs to deduce step between trajectories "
+                                     "and therefore needs at least one with length > 1")
+                dt = other.t[-1] - other.t[-2]
+
+            offset_other = self.t[-1] + dt
+            t_new = np.hstack((self.t, other.t + offset_other))
+            goals_new = {**self.goals, **{k: v + offset_other for k, v in other.goals.items()}}  # Offset goal times
+
+        if self.is_q:
+            q_new = np.vstack((self.q, other.q))
+            dq_new = np.vstack((self.dq, other.dq))
+            ddq_new = np.vstack((self.ddq, other.ddq))
+
+        if self.is_poses:
+            poses_new = np.concatenate((self.pose, other.pose))
+
+        return Trajectory(t=t_new, q=q_new, goals=goals_new, dq=dq_new, ddq=ddq_new, pose=poses_new)
+
+    def plot(self, show_goals_reached: bool = False) -> plt.Figure:
+        """
+        Plot this trajectory
+
+        :param show_goals_reached: If set to true, the time at which goals are reached is highlighted in the plot
+        :return: Figure with a plot of this trajectory.
+        """
+        if not self.is_q:
+            raise NotImplementedError("Plot for trajectory with pose not yet implemented")
+
+        f, (ax1, ax2, ax3) = plt.subplots(3, 1, sharex='all')
+        ax1.plot(self.t, self.q)
+        ax2.plot(self.t, self.dq)
+        ax3.plot(self.t, self.ddq)
+
+        ax1.set(ylabel="Configuration q")
+        ax2.set(ylabel="Velocity dq")
+        ax3.set(xlabel="Time [s]", ylabel="Acceleration ddq")
+
+        if show_goals_reached:
+            t_offset = 0.01 * (max(self.t) - min(self.t))
+            for goal_id, goal_time in self.goals.items():
+                for ax in (ax1, ax2, ax3):
+                    ax.axvline(goal_time, c='blue')
+                    ax.text(goal_time + t_offset, .9, goal_id, c='blue', transform=ax.get_xaxis_transform())
+
+        plt.tight_layout()
+        plt.show()
+
+        return f
 
     def visualize(self, viz: MeshcatVisualizer, *,
                   name_prefix: str,
@@ -45,12 +263,15 @@ class PoseTrajectory:
         :param scale: size of the orientation markers.
         :param count_markers: how many orientation markers to show.
         """
-        if count_markers > len(self):
-            raise ValueError("Cannot draw more markers then there are poses in the trajectory.")
-        for idx in np.linspace(0, len(self) - 1, count_markers, dtype=int):
-            self.poses[idx].visualize(viz, name=f"traj_{name_prefix}_{idx}", scale=scale)
+        if not self.is_poses:
+            raise NotImplementedError("visualize for joint trajectory not yet implemented.")
 
-        line_positions = np.asarray([p.nominal.translation for ps in zip(self.poses[:-1], self.poses[1:]) for p in ps],
+        if count_markers > len(self):
+            raise ValueError("Cannot draw more markers then there are pose in the trajectory.")
+        for idx in np.linspace(0, len(self) - 1, count_markers, dtype=int):
+            self.pose[idx].visualize(viz, name=f"traj_{name_prefix}_{idx}", scale=scale)
+
+        line_positions = np.asarray([p.nominal.translation for ps in zip(self.pose[:-1], self.pose[1:]) for p in ps],
                                     dtype=np.float32).T
         line = meshcat.geometry.LineSegments(
             geometry=meshcat.geometry.PointsGeometry(position=line_positions, color=np.ones(line_positions.shape)),
@@ -59,57 +280,56 @@ class PoseTrajectory:
 
         viz.viewer[f"traj_{name_prefix}_position"].set_object(line)
 
+    @property
+    def is_timed(self) -> bool:
+        """Does this trajectory enforce time."""
+        return self.t is not None
 
-@dataclass
-class TimedPoseTrajectory(PoseTrajectory):
-    """Holds an ordered set of tolerated poses optionally with time steps."""
+    @property
+    def is_poses(self) -> bool:
+        """Does this trajectory enforce a pose."""
+        return self.pose is not None
 
-    t: Union[np.ndarray, float]
-    allowed_deviation: float
+    @property
+    def is_q(self) -> bool:
+        """Does this trajectory enforce a configuration"""
+        return self.q is not None
 
-    def __post_init__(self):
-        """Consistency checks for trajectory."""
-        if isinstance(self.t, float):
-            self.t = np.cumsum(np.repeat(self.t, len(self.poses))) - self.t
-        if isinstance(self.t, list):
-            self.t = np.asarray(self.t)
+    @property
+    def has_goals(self) -> bool:
+        """Does this trajectory refer to goals"""
+        return len(self.goals) > 0
 
-        if len(self.poses) != self.t.shape[0]:
-            raise ValueError("TimedPoseTrajectory should either have single time or as many time steps as poses")
+    def get_at_time(self, time: float) -> 'Trajectory':
+        """Returns state at desired time."""
+        if not self.is_timed:
+            raise IndexError("Non-timed trajectory cannot access via time")
 
-    def __eq__(self, other):
-        """Are equal if both same type, all times are close together, same length and same tolerated poses."""
-        if type(other) is TimedPoseTrajectory and len(self) == len(other) and \
-                np.allclose(self.t, other.t) and \
-                all(p_self == p_other for p_self, p_other in zip(self.poses, other.poses)):
-            return True
-        return False
-
-    def get_at_time(self, time) -> ToleratedPose:
-        """Returns tolerated pose at desired time."""
         time_idx = np.argmin(np.abs(self.t - time))
         if abs(self.t[time_idx] - time) > self.allowed_deviation:
-            raise IndexError(f"Could not find time {time} in TimedPoseTrajectory.")
-        return self.poses[time_idx]
+            raise IndexError(f"Could not find index for time {time} in timed Trajectory.")
+        return self[time_idx]
 
-    def __getitem__(self, item) -> Tuple[float, ToleratedPose]:
-        """Allows to index timestep of trajectory. Returns time + tolerated pose at that time."""
-        return self.t[item], self.poses[item]
+    def to_json_data(self) -> Dict:
+        """Transform into a jsonable dict."""
+        ret = {}
+        if self.is_timed:
+            ret["t"] = self.t.tolist()
+        if self.is_q:
+            ret["q"] = self.q.tolist()
+            ret["dq"] = self.dq.tolist()
+            ret["ddq"] = self.ddq.tolist()
+        if self.has_goals:
+            ret["goal2time"] = self.goals
+        if self.is_poses:
+            ret["pose"] = tuple(p.serialized for p in self.pose)
+        return ret
 
     @staticmethod
-    def from_json_data(data, allowed_deviation: float = 0.01) -> PoseTrajectory:
-        """
-        Create from stored trajectory data.
-
-        :param data: trajectory data as stored
-        :param allowed_deviation: how far from desired time can samples be, e.g. sampling rate of task.
-        """
-        poses = tuple(ToleratedPose.from_json_data(P) for P in data["pose"])
-        if "time" in data:
-            return TimedPoseTrajectory(t=data["time"], poses=poses, allowed_deviation=allowed_deviation)
-        else:
-            return PoseTrajectory(poses=poses)
-
-    def to_json_data(self) -> Dict[str, any]:
-        """Dumps the Trajectory to a dictionary description."""
-        return {**super().to_json_data(), "time": self.t.tolist()}
+    def from_json_data(data) -> 'Trajectory':
+        """Load from dict"""
+        if "pose" in data:
+            data["pose"] = np.asarray(tuple(ToleratedPose.from_json_data(P) for P in data.pop("pose")))
+        if "goal2time" in data:
+            data["goals"] = data.pop("goal2time")
+        return Trajectory(**data)

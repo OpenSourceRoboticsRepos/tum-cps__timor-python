@@ -7,13 +7,14 @@ import numpy as np
 import numpy.testing as np_test
 
 from timor import ToleratedPose, Transformation
-from timor.utilities.dtypes import EternalDict, SingleSet, Trajectory, TypedHeader
+from timor.utilities.dtypes import EternalDict, SingleSet, TypedHeader
 import timor.utilities.errors as err
-from timor.utilities.trajectory import PoseTrajectory, TimedPoseTrajectory
+from timor.utilities.trajectory import Trajectory
 
 
 class CustomTypeUnitTests(unittest.TestCase):
     """Tests dtypes in utilities."""
+
     def setUp(self) -> None:
         # Fix random seeds to have deterministic tests
         random.seed(123)
@@ -93,13 +94,14 @@ class CustomTypeUnitTests(unittest.TestCase):
         t_goal = .51
         goals = {'Epic': t_goal}
 
-        traj = Trajectory(t, q, goals)
+        traj = Trajectory(t, q=q, goals=goals)
 
         self.assertEqual(traj.t.size, t.size)
         self.assertEqual(traj.q.size, traj.dq.size)
         self.assertEqual(traj.q.size, traj.ddq.size)
 
-        traj = Trajectory(1 / 1000, q.tolist(), goals)  # Not best practice, but giving a list should be possible
+        traj = Trajectory(1 / 1000, q=q.tolist(),
+                          goals=goals)  # Not best practice, but giving a list should be possible
         self.assertEqual(traj.t.size, t.size)
         np_test.assert_array_equal(traj.t, t)
 
@@ -110,37 +112,44 @@ class CustomTypeUnitTests(unittest.TestCase):
         self.assertIn('Epic', traj[includes_goal:].goals.keys())
 
         with self.assertRaises(AssertionError):
-            traj = Trajectory(t * 0, q, goals)
+            traj = Trajectory(t * 0, q=q, goals=goals)
         with self.assertRaises(TypeError):
             traj = Trajectory()
         with self.assertRaises(IndexError):
             traj = traj[len(t)]
+        with self.assertRaises(ValueError):
+            traj = Trajectory.stationary(1., configuration=np.ones((2, 2)))
 
-        empty = Trajectory([], [], {})
+        empty = Trajectory(t=[], q=[], goals={})
         self.assertEqual(traj, traj + empty)
+        self.assertEqual(traj, empty + traj)
 
     def test_PoseTrajectory(self):
-        example_pose_trajectory = PoseTrajectory((ToleratedPose(Transformation.neutral()),
-                                                  ToleratedPose(Transformation.from_translation((0, 0, 1))),
-                                                  ToleratedPose(Transformation.from_translation((0, 1, 1)))))
-        example_timed_pose_trajectory = TimedPoseTrajectory(poses=example_pose_trajectory.poses,
-                                                            t=np.asarray((0., 0.1, 0.2)),
-                                                            allowed_deviation=0.01)
+        example_pose_trajectory = Trajectory(pose=np.asarray([
+            ToleratedPose(Transformation.neutral()),
+            ToleratedPose(Transformation.from_translation((0, 0, 1))),
+            ToleratedPose(Transformation.from_translation((0, 1, 1)))]))
+        example_timed_pose_trajectory = Trajectory(t=np.asarray((0., 0.1, 0.2)),
+                                                   pose=example_pose_trajectory.pose,
+                                                   allowed_deviation=0.01)
 
         self.assertEqual(3, len(example_pose_trajectory))
-        self.assertTrue(example_pose_trajectory[2].valid(Transformation.from_translation((0, 0.9999, 1))))
-        t_new = TimedPoseTrajectory.from_json_data(example_pose_trajectory.to_json_data())
+        self.assertTrue(example_pose_trajectory[2].pose[0].valid(Transformation.from_translation((0, 0.9999, 1))))
+        t_new = Trajectory.from_json_data(example_pose_trajectory.to_json_data())
         self.assertEqual(example_pose_trajectory, t_new)
         with self.assertRaises(ValueError):
-            _ = TimedPoseTrajectory(example_pose_trajectory.poses, np.asarray((0., 0.1, 0.2, 0.3)),
-                                    allowed_deviation=0.01)
+            _ = Trajectory(t=np.asarray((0., 0.1, 0.2, 0.3)),
+                           pose=example_pose_trajectory.pose,
+                           allowed_deviation=0.01)
         with self.assertRaises(IndexError):
             example_timed_pose_trajectory.get_at_time(0.15)
-        self.assertTrue(example_timed_pose_trajectory.get_at_time(0.1).valid(example_pose_trajectory[1].nominal))
+        self.assertTrue(example_timed_pose_trajectory.get_at_time(0.1).pose[0].
+                        valid(example_pose_trajectory.pose[1].nominal))
         # Check access via index instead of time
-        self.assertTrue(example_timed_pose_trajectory[1][1].valid(example_pose_trajectory[1].nominal))
-        self.assertFalse(example_timed_pose_trajectory.get_at_time(0.1).valid(example_pose_trajectory[2].nominal))
-        t_timed_new = TimedPoseTrajectory.from_json_data(example_timed_pose_trajectory.to_json_data())
+        self.assertTrue(example_timed_pose_trajectory[1].pose[0].valid(example_pose_trajectory.pose[1].nominal))
+        self.assertFalse(example_timed_pose_trajectory.get_at_time(0.1).pose[0].
+                         valid(example_pose_trajectory.pose[2].nominal))
+        t_timed_new = Trajectory.from_json_data(example_timed_pose_trajectory.to_json_data())
         self.assertEqual(example_timed_pose_trajectory, t_timed_new)
         self.assertNotEqual(example_pose_trajectory, example_timed_pose_trajectory)
 

@@ -12,7 +12,7 @@ from timor.task import Constraints, Solution, Tolerance
 from timor.utilities.dtypes import fuzzy_dict_key_matching
 import timor.utilities.logging as logging
 from timor.utilities.tolerated_pose import ToleratedPose
-from timor.utilities.trajectory import PoseTrajectory, TimedPoseTrajectory
+from timor.utilities.trajectory import Trajectory
 
 
 class GoalBase(ABC):
@@ -419,20 +419,20 @@ class Follow(GoalWithDuration):
 
     def __init__(self,
                  ID: Union[int, str],
-                 trajectory: PoseTrajectory,
+                 trajectory: Trajectory,
                  constraints: Iterable[Constraints.ConstraintBase] = None,):
         """
         Follow a given trajectory.
         """
-        if type(trajectory) is TimedPoseTrajectory:
-            duration = trajectory[-1][0] - trajectory[0][0]
-        elif type(trajectory) is PoseTrajectory:
+        if trajectory.is_timed:
+            duration = trajectory[-1].t - trajectory[0].t
+        else:
             duration = float("inf")
         super().__init__(ID=ID, duration=duration, constraints=constraints)
         self._trajectory = trajectory
 
     @property
-    def trajectory(self) -> PoseTrajectory:
+    def trajectory(self) -> Trajectory:
         """The trajectory to follow along"""
         return self._trajectory
 
@@ -444,23 +444,24 @@ class Follow(GoalWithDuration):
           concrete solution such that constraint checking in _valid considers correct time-frame.
         """
         t_goal, id_goal = self._get_t_idx_goal(solution)
-        if type(self.trajectory) is TimedPoseTrajectory:
+        if self.trajectory.is_timed:
             # With timed trajectory we can just go over all time steps and make sure the desired pose is reached
-            t_start_follow = t_goal - self.trajectory[-1][0]
-            for time, desired_pose in self.trajectory:
+            t_start_follow = t_goal - self.trajectory[-1].t
+            for step in self.trajectory:
                 try:
-                    if not desired_pose.valid(solution.tcp_pose_at(t_start_follow + time)):
+                    if not step.pose[0].valid(solution.tcp_pose_at(t_start_follow + step.t[0])):
                         logging.debug(
-                            f"Follow not fulfilled at time {time} after start of trajectory at time {t_start_follow}")
+                            f"Follow not fulfilled at time {step.t[0]} "
+                            f"after start of trajectory at time {t_start_follow}")
                         return False
                 except ValueError:  # Happens if time not found in solution
                     return False
             return True
 
-        elif type(self.trajectory) is PoseTrajectory:
-            # Without time given the trajectory must just pass through all desired poses - follow backwards
+        else:
+            # Without time given the trajectory must just pass through all desired pose - follow backwards
             id_goal_start = id_goal
-            for p in self.trajectory[::-1]:
+            for p in self.trajectory[::-1].pose:
                 while not p.valid(solution.tcp_pose_at(solution.time_steps[id_goal_start])):
                     id_goal_start -= 1
                     if id_goal_start < 0:
@@ -470,15 +471,12 @@ class Follow(GoalWithDuration):
             self._duration = solution.time_steps[id_goal] - solution.time_steps[id_goal_start]
             return True
 
-        else:
-            raise NotImplementedError(f"Cannot handle desired trajectory of type {type(self.trajectory)}")
-
     @classmethod
     def from_json_data(cls, d: Dict[str, any]):
         """Loads the Follow goal from a dictionary description."""
         return cls(
             ID=d['ID'],
-            trajectory=TimedPoseTrajectory.from_json_data(d['trajectory']),
+            trajectory=Trajectory.from_json_data(d['trajectory']),
             constraints=Constraints.ConstraintBase.from_json_data(d.get('constraints', ()))
         )
 

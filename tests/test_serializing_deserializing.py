@@ -14,11 +14,12 @@ from timor import Geometry, Transformation
 from timor import Robot
 from timor.Module import ModuleAssembly, ModulesDB
 from timor.task import Constraints, CostFunctions, Obstacle, Solution, Task, Tolerance
-from timor.utilities import dtypes, file_locations, prebuilt_robots, logging
+from timor.utilities import file_locations, prebuilt_robots, logging
 from timor.utilities.file_locations import get_module_db_files, schema_dir
 from timor.utilities.prebuilt_robots import random_assembly
 from timor.utilities.schema import get_schema_validator
 from timor.utilities.tolerated_pose import ToleratedPose
+from timor.utilities.trajectory import Trajectory
 
 
 class DummyTask:
@@ -311,7 +312,7 @@ class SerializationTests(unittest.TestCase):
         )
         cost_function = CostFunctions.CycleTime(0.2) + CostFunctions.MechanicalEnergy(0.5)
         solution = Solution.SolutionTrajectory(
-            trajectory=dtypes.Trajectory(np.asarray((0., 1.)), np.asarray((q1, q2)), {"1": 0., "2": 1.}),
+            trajectory=Trajectory(t=np.asarray((0., 1.)), q=np.asarray((q1, q2)), goals={"1": 0., "2": 1.}),
             header=Solution.SolutionHeader(1),
             task=task,
             assembly=assembly,
