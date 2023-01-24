@@ -13,7 +13,6 @@ from warnings import warn
 from hppfcl.hppfcl import CollisionObject, CollisionRequest, CollisionResult, Transform3f, collide
 from matplotlib import colors
 import numpy as np
-from numpy.linalg import norm
 import pinocchio as pin
 import scipy.optimize as optimize
 
@@ -331,7 +330,8 @@ class RobotBase(abc.ABC):
         :param restore_config: If True, the current robot configuration will be kept. If false, the found solution for
             the inverse kinematics will be kept
         :param max_n_tries: Maximum number of runs with a new random init configuration before the algorithm gives up
-        :return: A tuple of q_solution [np.ndarray], success [boolean]
+        :return: A tuple of q_solution [np.ndarray], success [boolean]. If success is False, q_solution is the
+            configuration with minimal self._ik_cost_function amongst all seen in between iterations if this method.
         """
         # Custom errors to make sure no more deprecated arguments are used for the IK solver
         if 'tolerance' in kwargs:
@@ -347,6 +347,8 @@ class RobotBase(abc.ABC):
         else:
             q = q_init
 
+        lowest_cost = kwargs.get('lowest_cost', float('inf'))
+
         def _cost(_q: np.ndarray):
             return self._ik_cost_function(_q, eef_pose.nominal)
 
@@ -360,7 +362,6 @@ class RobotBase(abc.ABC):
             options={'maxiter': max_iter, 'ftol': 1e-12}
         )
 
-        lowest_cost = kwargs.get('lowest_cost', IntermediateIkResult(q, -np.inf))
         if sol.fun < lowest_cost.distance:
             lowest_cost = IntermediateIkResult(sol.x, sol.fun)
 
@@ -370,7 +371,7 @@ class RobotBase(abc.ABC):
         # sol.success gives information about successfull termination, but we are not interested in that
         success = eef_pose.valid(self.fk(sol.x))
 
-        if self.has_self_collision() and 'ignore_self_collision' not in kwargs:
+        if self.has_self_collision() and kwargs.get('ignore_self_collision', False):
             success = False
         elif 'task' in kwargs and self.has_collisions(kwargs['task']):
             success = False
@@ -608,8 +609,8 @@ class PinRobot(RobotBase):
     def _ik_cost_function(self, q: np.ndarray, goal: Transformation) -> float:
         """A custom cost function to evaluate the quality of an inverse kinematic solution."""
         current = self.fk(q, kind='tcp')
-        translation_error = norm(current[:3, 3] - goal[:3, 3])
-        rotation_error = (current.inv @ goal).projection.axis_angles[-1]
+        translation_error = current.distance(goal).translation_euclidean
+        rotation_error = current.distance(goal).rotation_angle
         translation_weight = 1.
         rotation_weight = .5 / np.pi  # .5 meter displacement ~ 180 degree orientation error
         return (translation_weight * translation_error + rotation_weight * rotation_error) / (
