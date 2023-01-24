@@ -360,18 +360,36 @@ class RobotBase(abc.ABC):
             options={'maxiter': max_iter, 'ftol': 1e-12}
         )
 
+        lowest_cost = kwargs.get('lowest_cost', IntermediateIkResult(q, -np.inf))
+        if sol.fun < lowest_cost.cost:
+            lowest_cost = IntermediateIkResult(sol.x, sol.fun)
+
         if restore_config:
             self.update_configuration(previous_config)  # Restore the old configuration
 
         # sol.success gives information about successfull termination, but we are not interested in that
         success = eef_pose.valid(self.fk(sol.x))
 
-        if not success and max_n_tries > 0:
-            q_init = self.random_configuration()
-            return self.ik_scipy(eef_pose, q_init, max_iter - sol.nit, restore_config, max_n_tries - 1)
+        if self.has_self_collision() and 'ignore_self_collision' not in kwargs:
+            success = False
+        elif 'task' in kwargs and self.has_collisions(kwargs['task']):
+            success = False
 
-        # sol.message gives information about the reason for termination, good for debugging
-        return sol.x, success
+        logging.debug("Scipy IK ends with message: %s", sol.message)
+        if not success and max_n_tries > 0:
+            logging.debug("Scipy IK failed, trying again with new random init configuration")
+            q_init = self.random_configuration()
+            return self.ik_scipy(eef_pose, q_init, max_iter - sol.nit, restore_config, max_n_tries - 1,
+                                 lowest_cost=lowest_cost, **kwargs)
+
+        if success or 'lowest_cost' not in kwargs:
+            q = sol.x
+        else:
+            logging.debug("Scipy IK failed, using lowest cost solution from all tries")
+            q = lowest_cost.q
+
+        return q, success
+
 
     def q_in_joint_limits(self, q: np.ndarray) -> bool:
         """Returns true if a configuration q is within the joint limits of the robot"""
@@ -594,7 +612,7 @@ class PinRobot(RobotBase):
         translation_error = norm(current[:3, 3] - goal[:3, 3])
         rotation_error = (current.inv @ goal).projection.axis_angles[-1]
         translation_weight = 1.
-        rotation_weight = .1 / np.pi  # .1 meter displacement ~ 180 degree orientation error
+        rotation_weight = .5 / np.pi  # .5 meter displacement ~ 180 degree orientation error
         return (translation_weight * translation_error + rotation_weight * rotation_error) / (
             translation_weight + rotation_weight
         )
@@ -857,9 +875,9 @@ class PinRobot(RobotBase):
                 logging.debug("IK was out of joint limits, but we're out of iterations")
 
         if self.has_self_collision(q):
-            logging.info("IK solution had self-collisions, re-try")
             if kwargs.get('ignore_self_collision', False):
                 return q, success
+            logging.info("IK solution had self-collisions, re-try")
             if i < max_iter:
                 # Give it another try, starting from a different configuration
                 i += 1
