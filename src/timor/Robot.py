@@ -333,27 +333,23 @@ class RobotBase(abc.ABC):
         :return: A tuple of q_solution [np.ndarray], success [boolean]. If success is False, q_solution is the
             configuration with minimal self._ik_cost_function amongst all seen in between iterations if this method.
         """
-        # Custom errors to make sure no more deprecated arguments are used for the IK solver
         if 'tolerance' in kwargs:
             raise ValueError("The pose needs to be tolerated - providing an extra tolerance is deprecated.")
 
         if self.njoints == 0:
             return self.configuration, eef_pose.valid(self.fk())
 
-        previous_config = self.configuration
+        def _cost(_q: np.ndarray):
+            return self._ik_cost_function(_q, eef_pose.nominal)
 
+        previous_config = self.configuration
         if q_init is None:
             q = self.configuration
         else:
             q = q_init
-
-        lowest_cost = kwargs.get('lowest_cost', float('inf'))
-
-        def _cost(_q: np.ndarray):
-            return self._ik_cost_function(_q, eef_pose.nominal)
+        lowest_cost = kwargs.get('lowest_cost', IntermediateIkResult(q, _cost(q)))
 
         bounds = optimize.Bounds(self.joint_limits[0, :], self.joint_limits[1, :])
-
         sol = optimize.minimize(
             _cost,
             q,
@@ -380,15 +376,14 @@ class RobotBase(abc.ABC):
         if not success and max_n_tries > 0:
             logging.debug("Scipy IK failed, trying again with new random init configuration")
             q_init = self.random_configuration()
-            return self.ik_scipy(eef_pose, q_init, max_iter - sol.nit, restore_config, max_n_tries - 1,
-                                 lowest_cost=lowest_cost, **kwargs)
+            kwargs['lowest_cost'] = lowest_cost
+            return self.ik_scipy(eef_pose, q_init, max_iter - sol.nit, restore_config, max_n_tries - 1, **kwargs)
 
         if success or 'lowest_cost' not in kwargs:
             q = sol.x
         else:
             logging.debug("Scipy IK failed, using lowest cost solution from all tries")
             q = lowest_cost.q
-
         return q, success
 
     def q_in_joint_limits(self, q: np.ndarray) -> bool:
