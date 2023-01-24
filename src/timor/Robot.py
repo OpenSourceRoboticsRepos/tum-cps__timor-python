@@ -390,7 +390,6 @@ class RobotBase(abc.ABC):
 
         return q, success
 
-
     def q_in_joint_limits(self, q: np.ndarray) -> bool:
         """Returns true if a configuration q is within the joint limits of the robot"""
         above_lower = np.all(self.joint_limits[0, :] <= q)
