@@ -361,7 +361,7 @@ class RobotBase(abc.ABC):
         )
 
         lowest_cost = kwargs.get('lowest_cost', IntermediateIkResult(q, -np.inf))
-        if sol.fun < lowest_cost.cost:
+        if sol.fun < lowest_cost.distance:
             lowest_cost = IntermediateIkResult(sol.x, sol.fun)
 
         if restore_config:
