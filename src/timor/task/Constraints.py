@@ -28,6 +28,7 @@ class ConstraintBase(ABC):
         :param description: A description (or multiple), that contain specification(s) for constraint(s)
         """
         if not isinstance(description, dict):
+            description = tuple(description)  # Make sure to make iterable persistent
             if description and any(not isinstance(d, dict) for d in description):
                 raise ValueError("Constraints.from_json_data can at most unpack list of serialized constraints.")
             return tuple(c for d in description for c in ConstraintBase.from_json_data(d))

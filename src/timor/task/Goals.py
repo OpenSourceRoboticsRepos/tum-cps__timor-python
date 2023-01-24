@@ -33,7 +33,7 @@ class GoalBase(ABC):
             (Which separates them from task goals which must hold for a whole task)
         """
         self._id = str(ID)
-        self.constraints = constraints if constraints is not None else list()
+        self.constraints = tuple(constraints) if constraints is not None else tuple()  # Make persistent
         self._assert_constraints_local()
 
     @staticmethod

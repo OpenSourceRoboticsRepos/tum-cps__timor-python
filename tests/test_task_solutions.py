@@ -245,6 +245,11 @@ class TestSolution(unittest.TestCase):
         # Add constraint such that _valid can be tested as well
         pause_goal = Goals.Pause(ID='pause', duration=pause_duration,
                                  constraints=[Constraints.JointAngles(robot.joint_limits)])
+        # Make sure constaints persist even if from generator
+        pause_goal_2 = Goals.Pause(ID='pause', duration=pause_duration,
+                                   constraints=(c for c in pause_goal.constraints))
+        self.assertSetEqual(set(pause_goal.constraints), set(pause_goal_2.constraints))
+        self.assertSetEqual(set(pause_goal.constraints), set(pause_goal_2.constraints))
 
         Solution.SolutionBase.t_resolution = float('inf')  # Monkey patch to being able testing invalid solutions
         for _ in range(10):

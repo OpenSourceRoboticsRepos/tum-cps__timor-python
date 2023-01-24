@@ -277,24 +277,23 @@ class SerializationTests(unittest.TestCase):
 
         for constraint in self.constraints:
             as_json = json.dumps(constraint.to_json_data())
-            from_json = json.loads(as_json)
-            new = Constraints.ConstraintBase.from_json_data(from_json)[0]
+            new = Constraints.ConstraintBase.from_json_data(json.loads(as_json))[0]
+            # Also ensure 1-time readable Iterators are parsed
+            new_with_generator = Constraints.ConstraintBase.from_json_data(c for c in (json.loads(as_json),))[0]
             from_string = Constraints.ConstraintBase.from_json_string(constraint.to_json_string())[0]
-            self.assertIs(type(new), type(constraint))
-            self.assertIs(type(from_string), type(constraint))
-            for key in constraint.__dict__:
-                if isinstance(constraint.__dict__[key], np.ndarray):
-                    np_test.assert_array_equal(constraint.__dict__[key], new.__dict__[key])
-                    np_test.assert_array_equal(constraint.__dict__[key], from_string.__dict__[key])
-                else:
-                    self.assertEqual(constraint.__dict__[key], new.__dict__[key])
-                    self.assertEqual(constraint.__dict__[key], from_string.__dict__[key])
+            for n in (new, new_with_generator, from_string):
+                self.assertIs(type(n), type(constraint))
+                for key in constraint.__dict__:
+                    if isinstance(constraint.__dict__[key], np.ndarray):
+                        np_test.assert_array_equal(constraint.__dict__[key], n.__dict__[key])
+                    else:
+                        self.assertEqual(constraint.__dict__[key], n.__dict__[key])
 
-            if isinstance(constraint, Constraints.BasePlacement):  # Test that redirect for from_json_string works
-                from_string_2 = Constraints.BasePlacement.from_json_string(constraint.to_json_string())[0]
-                self.assertIsNotNone(from_string_2)
-                with self.assertRaises(ValueError):
-                    Constraints.EndEffector.from_json_string(constraint.to_json_string())
+                if isinstance(constraint, Constraints.BasePlacement):  # Test that redirect for from_json_string works
+                    from_string_2 = Constraints.BasePlacement.from_json_string(constraint.to_json_string())[0]
+                    self.assertIsNotNone(from_string_2)
+                    with self.assertRaises(ValueError):
+                        Constraints.EndEffector.from_json_string(constraint.to_json_string())
 
     def test_de_serialize_solution(self):
         assembly = prebuilt_robots.get_six_axis_assembly()
