@@ -372,8 +372,7 @@ class TestSolution(unittest.TestCase):
                 q = robot_assembly.robot.random_configuration()
             qs.append(q)
         pose_trajectory = Trajectory(pose=np.asarray(tuple(ToleratedPose(robot_assembly.robot.fk(q)) for q in qs)))
-        timed_pose_trajectory = Trajectory(pose=pose_trajectory.pose, t=np.asarray((0., .1, .2, .3)),
-                                           allowed_deviation=0.01)
+        timed_pose_trajectory = Trajectory(pose=pose_trajectory.pose, t=np.asarray((0., .1, .2, .3)))
 
         for traj in (pose_trajectory, timed_pose_trajectory):
             follow_goal = Goals.Follow("0", traj)

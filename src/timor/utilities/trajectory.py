@@ -20,19 +20,21 @@ class Trajectory:
     ddq: Optional[np.ndarray] = None
     pose: Optional[np.ndarray] = None
     goals: Dict[str, float] = field(default_factory=lambda: dict())
-    allowed_deviation: float = 0.01
+    # What time difference is considered the same time; should not need to change
+    _allowed_deviation_in_time: float = 1e-5
     # eef_wrench
 
     def __post_init__(self):
         """Check consistency such as same size for t, q, dq, ddq, and / or pose."""
         if not self.is_q and not self.is_poses:
             raise TypeError("Need at least pose or q.")
+        self.q = np.asarray(self.q) if self.is_q else None
+        self.pose = np.asarray(self.pose) if self.is_poses else None
 
+        """Validity checks time"""
         if self.is_timed:
             self.t = np.asarray(self.t)
-            self.q = np.asarray(self.q) if self.is_q else None
 
-            """Validity checks"""
             if self.t.size == 1:  # Equidistant time steps
                 if self.is_q:
                     if len(self.q.shape) == 2:  # Multi-step q
@@ -41,16 +43,21 @@ class Trajectory:
                         steps = 1
                     else:
                         raise ValueError("Cannot extend t to all q.")
-                elif len(self.pose) >= 1:
-                    steps = len(self.pose)
+                elif self.pose.shape[0] >= 1:
+                    steps = self.pose.shape[0]
                 else:
                     raise ValueError("Cannot use sample size with neither q nor pose given.")
                 if steps > 1:
                     self.t = np.arange(steps, dtype=float) * self.t
+            else:
+                if np.any(self.t[1:] - self.t[:-1] <= 0.):
+                    raise ValueError("Expect time to be strictly increasing.")
 
             assert np.unique(self.t).size == self.t.size, "There cannot be duplicate time steps in a Trajectory"
 
-            # TODO: Valdiate goals inside t
+            if any(t_goal < self.t[0] - self._allowed_deviation_in_time
+                   or self.t[-1] + self._allowed_deviation_in_time < t_goal for t_goal in self.goals.values()):
+                raise ValueError("Expect time of goal to be within time described by this trajectory.")
         else:
             if self.has_goals:
                 raise ValueError("Goals needs time information in trajectory.")
@@ -89,7 +96,7 @@ class Trajectory:
             if self.is_timed and self.pose.shape != self.t.shape:
                 raise ValueError("t and pose must be same length")
 
-        if self.allowed_deviation < 0.:
+        if self._allowed_deviation_in_time < 0.:
             raise ValueError("Allowed Deviation in time should be >= 0. seconds")
 
     @staticmethod
@@ -306,7 +313,7 @@ class Trajectory:
             raise IndexError("Non-timed trajectory cannot access via time")
 
         time_idx = np.argmin(np.abs(self.t - time))
-        if abs(self.t[time_idx] - time) > self.allowed_deviation:
+        if abs(self.t[time_idx] - time) > self._allowed_deviation_in_time:
             raise IndexError(f"Could not find index for time {time} in timed Trajectory.")
         return self[time_idx]
 

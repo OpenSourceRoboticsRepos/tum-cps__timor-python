@@ -429,7 +429,7 @@ class Follow(GoalWithDuration):
         else:
             duration = float("inf")
         super().__init__(ID=ID, duration=duration, constraints=constraints)
-        self._trajectory = trajectory
+        self._trajectory: Trajectory = trajectory
 
     @property
     def trajectory(self) -> Trajectory:
@@ -440,10 +440,10 @@ class Follow(GoalWithDuration):
         """
         Implements check if goal achieved at claimed time
 
-        :note: Side-effect if desired trajectory is not timed: Will set the duration to the goal duration in this
+        :note: Side-effect if desired trajectory is not timed: Will set `self.duration` to the goal duration in this
           concrete solution such that constraint checking in _valid considers correct time-frame.
         """
-        t_goal, id_goal = self._get_t_idx_goal(solution)
+        t_goal, idx_goal = self._get_t_idx_goal(solution)
         if self.trajectory.is_timed:
             # With timed trajectory we can just go over all time steps and make sure the desired pose is reached
             t_start_follow = t_goal - self.trajectory[-1].t
@@ -460,7 +460,7 @@ class Follow(GoalWithDuration):
 
         else:
             # Without time given the trajectory must just pass through all desired pose - follow backwards
-            id_goal_start = id_goal
+            id_goal_start = idx_goal
             for p in self.trajectory[::-1].pose:
                 while not p.valid(solution.tcp_pose_at(solution.time_steps[id_goal_start])):
                     id_goal_start -= 1
@@ -468,7 +468,7 @@ class Follow(GoalWithDuration):
                         logging.debug("Followed trajectory till start; follow was not fulfilled.")
                         self._duration = float('inf')
                         return False
-            self._duration = solution.time_steps[id_goal] - solution.time_steps[id_goal_start]
+            self._duration = solution.time_steps[idx_goal] - solution.time_steps[id_goal_start]
             return True
 
     @classmethod
