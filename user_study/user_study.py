@@ -11,6 +11,7 @@ from typing import Optional
 import meshcat
 import pinocchio as pin
 from timor.utilities.visualization import animation, MeshcatVisualizerWithAnimation
+from timor.utilities import logging as timor_logging
 
 from common import *
 
@@ -42,11 +43,10 @@ def parse_user_guess(db: ModulesDB) -> Optional[Tuple[str]]:
     print('\n' * 5)
     if guess == 'q':
         return tuple('q',)
-    values = re.split(r'[\s,]+', guess)
+    values = re.split(r'[\s,]+', guess.strip())
     for id_provided in values:
         if id_provided not in db.all_module_ids:
             print("You provided an invalid module ID: {}".format(id_provided))
-            print("Available IDs are: {}".format(', '.join(mid for mid in db.all_module_ids if mid not in {BASE_MODULE, EEF_MODULE})))
             print("Please try again.")
             return None
         if id_provided == BASE_MODULE:
@@ -68,10 +68,12 @@ def prepare_for_user_study(db: ModulesDB) -> ModulesDB:
     return ModulesDB(modules, name='User Study Modules', package_dir=db._package_dir)
 
 
-def print_overview():
+def print_overview(db: ModulesDB) -> None:
     """Shown before every guess of the user."""
     print("-" * 80)
     print("To guess a configuration, enter the IDs of the modules you want to use, separated by spaces or commas.")
+    print("Available IDs are: {}".format(', '.join(sorted((mid for mid in db.all_module_ids
+                                                   if mid not in {BASE_MODULE, EEF_MODULE}), key=lambda x: int(x)))))
     print("The base module and the gripper are added automatically and do not need to be specified.")
     print("To quit the study, enter 'q'.")
 
@@ -99,6 +101,7 @@ def welcome_user() -> None:
 
 def main():
     db = prepare_for_user_study(ModulesDB.from_name(DB))
+    timor_logging.setLevel(logging.ERROR)
 
     username = None
     while username is None:
@@ -123,40 +126,46 @@ def main():
     best = float('inf')
     n_guesses = 0
     t0 = time.time()
-    while time.time() - t0 < TIME_IN_MINUTES * 60:
-        print_overview()
-        guess = parse_user_guess(db)
-        if guess is None or len(guess) == 0:
-            logging.debug("Invalid guess by user.")
-            continue
-        if guess[0] == 'q':
-            logging.warning("User quit the study.")
-            break
-        n_guesses += 1
-        assembly = ModuleAssembly.from_serial_modules(db, guess)
-        q, suc, cost = evaluate(assembly, task)
-        clear(viz)
-        task.visualize(viz, robots=(assembly.robot,))
-        fake_a_trajectory(assembly, q)
+    guess = None
+    try:
+        while time.time() - t0 < TIME_IN_MINUTES * 60:
+            print_overview(db)
+            if guess is not None:
+                print("Your last guess was: {}".format(', '.join(guess)))
+            guess = parse_user_guess(db)
+            if guess is None or len(guess) == 0:
+                logging.info("Invalid guess by user.")
+                continue
+            if guess[0] == 'q':
+                logging.warning("User quit the study by entering q.")
+                break
+            n_guesses += 1
+            assembly = ModuleAssembly.from_serial_modules(db, guess)
+            q, suc, cost = evaluate(assembly, task)
+            clear(viz)
+            task.visualize(viz, robots=(assembly.robot,))
+            fake_a_trajectory(assembly, q)
 
-        logging.info("Guess number {}: {}".format(n_guesses, guess))
-        logging.info("Time: {:.2f}s".format(time.time() - t0))
-        logging.info("Successes: {}".format(suc))
-        logging.info("Costs of robot: {}".format(cost))
-        logging.info("Configurations: {}".format(q))
-        logging.info("-" * 80)
+            logging.info("Guess number {}: {}".format(n_guesses, guess))
+            logging.info("Time: {:.2f}s".format(time.time() - t0))
+            logging.info("Successes: {}".format(suc))
+            logging.info("Costs of robot: {}".format(cost))
+            logging.info("Configurations: {}".format(q))
+            logging.info("-" * 80)
 
-        if suc == len(task.goals):
-            if cost < best:
-                best = cost
-            print("You found a valid configuration for all goals!")
-            print("You can now proceed trying to improve cost. Your current best cost is: {}".format(best))
-
-    total_time = time.time() - t0
-    logging.info("Ending study after {:.2f} seconds".format(total_time))
-    print("=========================================")
-    print("Thank you for participating in the study!")
-    print("You guessed {} configurations in {:.1f} minutes.".format(n_guesses, total_time / 60))
+            if suc == len(task.goals):
+                if cost < best:
+                    best = cost
+                print("You found a valid configuration for all goals!")
+                print("You can now proceed trying to improve cost. Your current best cost is: {}".format(best))
+    except KeyboardInterrupt:
+        logging.warning("User interrupted the study with Keyboard Interrupt.")
+    finally:
+        total_time = time.time() - t0
+        logging.info("Ending study after {:.2f} seconds".format(total_time))
+        print("=========================================")
+        print("Thank you for participating in the study!")
+        print("You guessed {} configurations in {:.1f} minutes.".format(n_guesses, total_time / 60))
 
 
 if __name__ == '__main__':
