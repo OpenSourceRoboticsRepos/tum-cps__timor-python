@@ -10,6 +10,7 @@ from pinocchio.visualize import MeshcatVisualizer
 
 from timor.task import Constraints, Solution, Tolerance
 from timor.utilities.dtypes import fuzzy_dict_key_matching
+from timor.utilities.errors import TimeNotFoundError
 import timor.utilities.logging as logging
 from timor.utilities.tolerated_pose import ToleratedPose
 from timor.utilities.trajectory import Trajectory
@@ -138,9 +139,9 @@ class GoalBase(ABC):
             raise KeyError(f"Solution {solution} does not seem to include goal {self.id}.")
         try:
             id_goal = solution.get_time_id(t_goal)
-        except ValueError:
-            raise ValueError(f"Goal {self.id} seems to be achieved at t={t_goal}, "
-                             f"but could not find it in the {solution.__class__.__name__}'s time array.")
+        except TimeNotFoundError:
+            raise TimeNotFoundError(f"Goal {self.id} seems to be achieved at t={t_goal}, "
+                                    f"but could not find it in the {solution.__class__.__name__}'s time array.")
 
         return t_goal, id_goal
 
@@ -454,7 +455,7 @@ class Follow(GoalWithDuration):
                             f"Follow not fulfilled at time {step.t[0]} "
                             f"after start of trajectory at time {t_start_follow}")
                         return False
-                except ValueError:  # Happens if time not found in solution
+                except TimeNotFoundError:  # Happens if time not found in solution
                     return False
             return True
 

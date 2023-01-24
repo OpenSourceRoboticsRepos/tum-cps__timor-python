@@ -16,6 +16,7 @@ from timor.Module import ModuleAssembly
 from timor.Robot import RobotBase
 from timor.task import Constraints, CostFunctions, Goals, Task
 from timor.utilities.dtypes import Lazy, TypedHeader, fuzzy_dict_key_matching, map2path  # noqa: F401
+from timor.utilities.errors import TimeNotFoundError
 from timor.utilities.file_locations import schema_dir
 from timor.utilities.schema import DEFAULT_DATE_FORMAT, get_schema_validator
 from timor.utilities.transformation import Transformation, TransformationLike
@@ -208,10 +209,10 @@ class SolutionBase(abc.ABC):
 
     def get_time_id(self, t: float) -> int:
         """Get the index of the time step at which the given time is located"""
-        try:
-            return int(np.argwhere(np.isclose(self.time_steps, t)))
-        except TypeError:  # Casting empty array to int fails
-            raise ValueError(f"Time {t} is not in the time steps of the solution.")
+        idx_candidates = np.argwhere(np.isclose(self.time_steps, t))
+        if idx_candidates.shape[0] == 0:
+            raise TimeNotFoundError(f"Time {t} is not in the time steps of the solution.")
+        return int(idx_candidates)
 
     def tcp_pose_at(self, t: float) -> Transformation:
         """

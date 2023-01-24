@@ -8,6 +8,7 @@ from pinocchio.visualize import MeshcatVisualizer
 from roboticstoolbox import mstraj
 
 from timor import ToleratedPose
+from timor.utilities.errors import TimeNotFoundError
 
 
 @dataclass
@@ -312,11 +313,11 @@ class Trajectory:
     def get_at_time(self, time: float) -> 'Trajectory':
         """Returns state at desired time."""
         if not self.is_timed:
-            raise IndexError("Non-timed trajectory cannot access via time")
+            raise ValueError("Non-timed trajectory cannot access via time")
 
         time_idx = np.argmin(np.abs(self.t - time))
         if abs(self.t[time_idx] - time) > self._allowed_deviation_in_time:
-            raise IndexError(f"Could not find index for time {time} in timed Trajectory.")
+            raise TimeNotFoundError(f"Could not find index for time {time} in timed Trajectory.")
         return self[time_idx]
 
     def to_json_data(self) -> Dict:
@@ -333,7 +334,7 @@ class Trajectory:
         if self.is_poses:
             ret["pose"] = tuple(p.serialized for p in self.pose)
         for k, v in self.__dict__.items():
-            assert k in ret.keys() or k[0] == "_" or v is None, \
+            assert k in ret.keys() or k[0] == "_" or v is None or len(v) == 0, \
                 "Serialization should mention all non-None, non-private parts"
         return ret
 

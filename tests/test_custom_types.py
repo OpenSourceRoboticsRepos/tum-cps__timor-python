@@ -150,8 +150,10 @@ class CustomTypeUnitTests(unittest.TestCase):
             _ = Trajectory(t=np.asarray((0., 0.1, 0.2, 0.3)),
                            pose=example_pose_trajectory.pose,
                            _allowed_deviation_in_time=0.01)
-        with self.assertRaises(IndexError):  # Index out of _allowed_deviation_in_time
+        with self.assertRaises(err.TimeNotFoundError):  # Index out of _allowed_deviation_in_time
             example_timed_pose_trajectory.get_at_time(0.15)
+        with self.assertRaises(ValueError):
+            example_pose_trajectory.get_at_time(0.1)
         self.assertTrue(example_timed_pose_trajectory.get_at_time(0.1).pose[0].
                         valid(example_pose_trajectory.pose[1].nominal))
         # Check access via index instead of time
