@@ -139,7 +139,7 @@ class TrajectoryPlanner:
 
             if type(self.task.goals_by_id[goal_id]) is Goals.Reach:
                 traj = traj + Trajectory.stationary(time=0.1, configuration=traj.q[-1, :])
-            traj.goals[goal_id] = traj.t[-1]
+            traj.goal2time[goal_id] = traj.t[-1]
 
             trajectory = trajectory + traj
         return trajectory

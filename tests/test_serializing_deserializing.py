@@ -312,7 +312,7 @@ class SerializationTests(unittest.TestCase):
         )
         cost_function = CostFunctions.CycleTime(0.2) + CostFunctions.MechanicalEnergy(0.5)
         solution = Solution.SolutionTrajectory(
-            trajectory=Trajectory(t=np.asarray((0., 1.)), q=np.asarray((q1, q2)), goals={"1": 0., "2": 1.}),
+            trajectory=Trajectory(t=np.asarray((0., 1.)), q=np.asarray((q1, q2)), goal2time={"1": 0., "2": 1.}),
             header=Solution.SolutionHeader(1),
             task=task,
             assembly=assembly,

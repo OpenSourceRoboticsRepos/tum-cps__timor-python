@@ -94,27 +94,29 @@ class CustomTypeUnitTests(unittest.TestCase):
         t_goal = .51
         goals = {'Epic': t_goal}
 
-        traj = Trajectory(t, q=q, goals=goals)
+        traj = Trajectory(t, q=q, goal2time=goals)
 
         self.assertEqual(traj.t.size, t.size)
         self.assertEqual(traj.q.size, traj.dq.size)
         self.assertEqual(traj.q.size, traj.ddq.size)
+        traj_new = Trajectory.from_json_data(traj.to_json_data())  # test de-serialize pipeline
+        self.assertEqual(traj, traj_new)
 
         traj = Trajectory(1 / 1000, q=q.tolist(),
-                          goals=goals)  # Not best practice, but giving a list should be possible
+                          goal2time=goals)  # Not best practice, but giving a list should be possible
         self.assertEqual(traj.t.size, t.size)
         np_test.assert_array_equal(traj.t, t)
 
         self.assertEqual(traj[0].t, t[0])
         np_test.assert_array_equal(q, traj[:].q)
         includes_goal = int(np.where(t == t_goal)[0])
-        self.assertEqual(dict(), traj[:includes_goal].goals)
-        self.assertIn('Epic', traj[includes_goal:].goals.keys())
+        self.assertEqual(dict(), traj[:includes_goal].goal2time)
+        self.assertIn('Epic', traj[includes_goal:].goal2time.keys())
 
         with self.assertRaises(ValueError):  # Expect time to be increasing 1
             traj = Trajectory(t=np.asarray((1., 3., 2.)), q=np.random.random((3, 3)))
         with self.assertRaises(ValueError):  # Expect time to be increasing 2
-            traj = Trajectory(t * 0, q=q, goals=goals)
+            traj = Trajectory(t * 0, q=q, goal2time=goals)
         with self.assertRaises(TypeError):
             traj = Trajectory()
         with self.assertRaises(IndexError):
@@ -122,12 +124,12 @@ class CustomTypeUnitTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             traj = Trajectory.stationary(1., configuration=np.ones((2, 2)))
         with self.assertRaises(ValueError):  # Goals should be within time
-            traj = Trajectory(t=np.asarray((0., 1.)), q=np.random.random((2, 2)), goals={"test": 2.})
-        traj = Trajectory(t=np.asarray((0., 1.)), q=np.random.random((2, 2)), goals={"test": 1.})  # Barely in time
+            traj = Trajectory(t=np.asarray((0., 1.)), q=np.random.random((2, 2)), goal2time={"test": 2.})
+        traj = Trajectory(t=np.asarray((0., 1.)), q=np.random.random((2, 2)), goal2time={"test": 1.})  # Barely in time
         with self.assertRaises(ValueError):  # _allowed_deviation_in_time > 0!
             traj = Trajectory(t=t, q=q, _allowed_deviation_in_time=-1e-5)
 
-        empty = Trajectory(t=[], q=[], goals={})
+        empty = Trajectory(t=[], q=[], goal2time={})
         self.assertEqual(traj, traj + empty)
         self.assertEqual(traj, empty + traj)
 

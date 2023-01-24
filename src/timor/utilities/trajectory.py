@@ -19,7 +19,7 @@ class Trajectory:
     dq: Optional[np.ndarray] = None
     ddq: Optional[np.ndarray] = None
     pose: Optional[np.ndarray] = None
-    goals: Dict[str, float] = field(default_factory=lambda: dict())
+    goal2time: Dict[str, float] = field(default_factory=lambda: dict())
     # What time difference is considered the same time; should not need to change
     _allowed_deviation_in_time: float = 1e-5
     # eef_wrench
@@ -56,7 +56,7 @@ class Trajectory:
             assert np.unique(self.t).size == self.t.size, "There cannot be duplicate time steps in a Trajectory"
 
             if any(t_goal < self.t[0] - self._allowed_deviation_in_time
-                   or self.t[-1] + self._allowed_deviation_in_time < t_goal for t_goal in self.goals.values()):
+                   or self.t[-1] + self._allowed_deviation_in_time < t_goal for t_goal in self.goal2time.values()):
                 raise ValueError("Expect time of goal to be within time described by this trajectory.")
         else:
             if self.has_goals:
@@ -116,7 +116,7 @@ class Trajectory:
         dq = np.gradient(t.q, axis=0)
         ddq = np.gradient(dq, axis=0)
 
-        return Trajectory(t=t.t, q=t.q, dq=dq, ddq=ddq, goals={})
+        return Trajectory(t=t.t, q=t.q, dq=dq, ddq=ddq, goal2time={})
 
     @staticmethod
     def stationary(time: float, *, configuration: np.array = None, pose: ToleratedPose = None) -> 'Trajectory':
@@ -137,7 +137,7 @@ class Trajectory:
             q = np.tile(configuration, (2, 1))
             dq = np.zeros_like(q)
             ddq = np.zeros_like(q)
-            return Trajectory(t=t, q=q, dq=dq, ddq=ddq, goals={})
+            return Trajectory(t=t, q=q, dq=dq, ddq=ddq, goal2time={})
         else:
             return Trajectory(t=t, pose=np.asarray((pose, pose)))
 
@@ -164,7 +164,8 @@ class Trajectory:
             q=(self.q[item, :] if self.is_q else None),
             dq=(self.dq[item, :] if self.is_q else None),
             ddq=(self.ddq[item, :] if self.is_q else None),
-            goals={k: v for k, v in self.goals.items() if (np.min(self.t[item]) <= v and v <= np.max(self.t[item]))},
+            goal2time={k: v for k, v in self.goal2time.items()
+                       if (np.min(self.t[item]) <= v and v <= np.max(self.t[item]))},
             pose=(self.pose[item] if self.is_poses else None)
         )
 
@@ -181,8 +182,8 @@ class Trajectory:
                 (np.allclose(self.ddq, other.ddq) if self.is_q else True) and \
                 (all(p_self == p_other for p_self, p_other in zip(self.pose, other.pose))
                     if self.is_poses else True) and \
-                self.goals.keys() == other.goals.keys() and \
-                all(abs(self.goals[k] - other.goals[k]) < 1e-5 for k in self.goals.keys())
+                self.goal2time.keys() == other.goal2time.keys() and \
+                all(abs(self.goal2time[k] - other.goal2time[k]) < 1e-5 for k in self.goal2time.keys())
         return NotImplemented
 
     def __add__(self, other) -> 'Trajectory':
@@ -215,7 +216,8 @@ class Trajectory:
 
             offset_other = self.t[-1] + dt
             t_new = np.hstack((self.t, other.t + offset_other))
-            goals_new = {**self.goals, **{k: v + offset_other for k, v in other.goals.items()}}  # Offset goal times
+            goals_new = {**self.goal2time,
+                         **{k: v + offset_other for k, v in other.goal2time.items()}}  # Offset goal times
 
         if self.is_q:
             q_new = np.vstack((self.q, other.q))
@@ -225,7 +227,7 @@ class Trajectory:
         if self.is_poses:
             poses_new = np.concatenate((self.pose, other.pose))
 
-        return Trajectory(t=t_new, q=q_new, goals=goals_new, dq=dq_new, ddq=ddq_new, pose=poses_new)
+        return Trajectory(t=t_new, q=q_new, goal2time=goals_new, dq=dq_new, ddq=ddq_new, pose=poses_new)
 
     def plot(self, show_goals_reached: bool = False) -> plt.Figure:
         """
@@ -248,7 +250,7 @@ class Trajectory:
 
         if show_goals_reached:
             t_offset = 0.01 * (max(self.t) - min(self.t))
-            for goal_id, goal_time in self.goals.items():
+            for goal_id, goal_time in self.goal2time.items():
                 for ax in (ax1, ax2, ax3):
                     ax.axvline(goal_time, c='blue')
                     ax.text(goal_time + t_offset, .9, goal_id, c='blue', transform=ax.get_xaxis_transform())
@@ -304,8 +306,8 @@ class Trajectory:
 
     @property
     def has_goals(self) -> bool:
-        """Does this trajectory refer to goals"""
-        return len(self.goals) > 0
+        """Does this trajectory refer to goal2time"""
+        return len(self.goal2time) > 0
 
     def get_at_time(self, time: float) -> 'Trajectory':
         """Returns state at desired time."""
@@ -327,9 +329,12 @@ class Trajectory:
             ret["dq"] = self.dq.tolist()
             ret["ddq"] = self.ddq.tolist()
         if self.has_goals:
-            ret["goal2time"] = self.goals
+            ret["goal2time"] = self.goal2time
         if self.is_poses:
             ret["pose"] = tuple(p.serialized for p in self.pose)
+        for k, v in self.__dict__.items():
+            assert k in ret.keys() or k[0] == "_" or v is None, \
+                "Serialization should mention all non-None, non-private parts"
         return ret
 
     @staticmethod
@@ -337,6 +342,4 @@ class Trajectory:
         """Load from dict"""
         if "pose" in data:
             data["pose"] = np.asarray(tuple(ToleratedPose.from_json_data(P) for P in data.pop("pose")))
-        if "goal2time" in data:
-            data["goals"] = data.pop("goal2time")
         return Trajectory(**data)

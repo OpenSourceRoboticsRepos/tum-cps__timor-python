@@ -322,7 +322,7 @@ class SolutionTrajectory(SolutionBase):
     @property
     def t_goals(self) -> Dict[str, float]:
         """Mapping from goal ID to the time at which the goal was reached"""
-        return self.trajectory.goals
+        return self.trajectory.goal2time
 
     @property
     def time_steps(self) -> np.ndarray:

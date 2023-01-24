@@ -64,7 +64,7 @@ class TestSolution(unittest.TestCase):
         steps = 100
         dt = .1
         easy_trajectory = Trajectory(t=dt, q=np.linspace(start_conf, end_conf, steps + 1),
-                                     goals={at_goal.id: steps * dt})
+                                     goal2time={at_goal.id: steps * dt})
         solution_header = Solution.SolutionHeader(task.id)
         cost_function = CostFunctions.CycleTime()
         solution = Solution.SolutionTrajectory(easy_trajectory, solution_header, task=task,
@@ -157,7 +157,7 @@ class TestSolution(unittest.TestCase):
         )
 
         # Check pose
-        sol = Solution.SolutionTrajectory(Trajectory(t=1., q=qs, goals={}), Solution.SolutionHeader("tmp"),
+        sol = Solution.SolutionTrajectory(Trajectory(t=1., q=qs, goal2time={}), Solution.SolutionHeader("tmp"),
                                           Task.Task(Task.TaskHeader('tmp'), ),
                                           ModuleAssembly.from_monolithic_robot(self.robot), CostFunctions.RobotMass(),
                                           Transformation.neutral())
@@ -198,7 +198,7 @@ class TestSolution(unittest.TestCase):
                 orientation_tolerance
             ))
         ))
-        drill_test_traj = Trajectory(1., q=np.asarray(qs), goals={})
+        drill_test_traj = Trajectory(1., q=np.asarray(qs), goal2time={})
         sol = Solution.SolutionTrajectory(drill_test_traj, Solution.SolutionHeader("tmp"),
                                           Task.Task(Task.TaskHeader("tmp")),
                                           ModuleAssembly.from_monolithic_robot(self.robot), CostFunctions.RobotMass(),
@@ -212,7 +212,7 @@ class TestSolution(unittest.TestCase):
         self.robot.update_configuration(np.zeros((7,)))  # ~0.6 m from first joint to eef
         eef_constraint_v = Constraints.EndEffector(velocity_lim=np.asarray((.55, 0.65)))
         eef_constraint_o = Constraints.EndEffector(rotation_velocity_lim=np.asarray((.95, 1.05)))
-        vel_test_traj = Trajectory(t=np.asarray([0., 1., 2., 3., 4.]), q=np.zeros((5, 7)), goals={},
+        vel_test_traj = Trajectory(t=np.asarray([0., 1., 2., 3., 4.]), q=np.zeros((5, 7)), goal2time={},
                                    dq=np.asarray(((0., 1., 0., 0., 0., 0., 0.),  # eef ~ 0.6 m/s
                                                   (0., .9, 0., 0., 0., 0., 0.),  # eef ~ 0.54 m/s - invalid
                                                   (0., 1.1, 0., 0., 0., 0., 0.),  # eef ~ 0.66 m/s - invalid
@@ -260,8 +260,8 @@ class TestSolution(unittest.TestCase):
             good_trajectory.dq[pause_mask] = 0
             good_trajectory.ddq[pause_mask] = 0
 
-            bad_trajectory.goals = {pause_goal.id: t_end}
-            good_trajectory.goals = {pause_goal.id: t_end}
+            bad_trajectory.goal2time = {pause_goal.id: t_end}
+            good_trajectory.goal2time = {pause_goal.id: t_end}
 
             valid = Solution.SolutionTrajectory(good_trajectory, {'taskID': task.id}, task=task,
                                                 assembly=ModuleAssembly.from_monolithic_robot(robot),
@@ -277,7 +277,7 @@ class TestSolution(unittest.TestCase):
 
             bad_trajectory_to_short = Trajectory.stationary(configuration=np.zeros(q_array_shape[1]),
                                                             time=0.9 * pause_goal.duration)
-            bad_trajectory_to_short.goals = {pause_goal.id: bad_trajectory_to_short.t[-1]}
+            bad_trajectory_to_short.goal2time = {pause_goal.id: bad_trajectory_to_short.t[-1]}
             invalid_too_short = Solution.SolutionTrajectory(bad_trajectory_to_short, {'taskID': task.id},
                                                             task=task, cost_function=cost_function,
                                                             assembly=ModuleAssembly.from_monolithic_robot(robot))
@@ -294,7 +294,7 @@ class TestSolution(unittest.TestCase):
             q_bad_outside_joint_limits[np.random.choice(np.argwhere(pause_mask).squeeze())] = \
                 robot.joint_limits[1, :] + np.random.random(robot.njoints)
             bad_trajectory_outside_joint_limits = Trajectory(t=dt, q=q_bad_outside_joint_limits,
-                                                             goals=good_trajectory.goals)
+                                                             goal2time=good_trajectory.goal2time)
             bad_sol_outside_joint_limits = \
                 Solution.SolutionTrajectory(bad_trajectory_outside_joint_limits, {'taskID': task.id}, task=task,
                                             assembly=ModuleAssembly.from_monolithic_robot(robot),
@@ -321,7 +321,7 @@ class TestSolution(unittest.TestCase):
 
         # This random trajectory certainly will not be valid - nevertheless, times at which goals are supposedly
         #  achieved must be stated
-        random_trajectory = Trajectory(t=.01, q=self.random_configurations, goals={'At pos z': .58, 'Reach z': .65})
+        random_trajectory = Trajectory(t=.01, q=self.random_configurations, goal2time={'At pos z': .58, 'Reach z': .65})
 
         # A cost function that reassembles Whitman2020
         cost_whitman = CostFunctions.NumJoints() + CostFunctions.RobotMass() - CostFunctions.GoalsFulfilled()
@@ -378,7 +378,7 @@ class TestSolution(unittest.TestCase):
             follow_goal = Goals.Follow("0", traj)
             task = Task.Task(TaskHeader("tmp"), goals=(follow_goal,))
             valid_sol = SolutionTrajectory(Trajectory(t=np.asarray((0., .1, .2, .3)), q=np.asarray(qs),
-                                                      goals={"0": 0.3}),
+                                                      goal2time={"0": 0.3}),
                                            SolutionHeader("tmp"), task, robot_assembly,
                                            QDist(), Transformation.neutral())
             self.assertTrue(follow_goal.achieved(valid_sol))
@@ -388,7 +388,7 @@ class TestSolution(unittest.TestCase):
             valid_sol = SolutionTrajectory(
                 Trajectory(t=np.asarray((0., .1, .15, .2, .3)),
                            q=np.asarray((*qs[:2], robot_assembly.robot.random_configuration(), *qs[2:])),
-                           goals={"0": 0.3}),
+                           goal2time={"0": 0.3}),
                 SolutionHeader("tmp"), task, robot_assembly, QDist(), Transformation.neutral())
             self.assertTrue(follow_goal.achieved(valid_sol))
             self.assertEqual(follow_goal._duration, 0.3)
@@ -397,7 +397,7 @@ class TestSolution(unittest.TestCase):
             valid_sol = SolutionTrajectory(
                 Trajectory(t=np.asarray((0., .1, .3)),
                            q=np.asarray((*qs[:2], *qs[3:])),
-                           goals={"0": 0.3}),
+                           goal2time={"0": 0.3}),
                 SolutionHeader("tmp"), task, robot_assembly, QDist(), Transformation.neutral())
             self.assertFalse(follow_goal.achieved(valid_sol))
             if traj.is_timed:
@@ -409,7 +409,7 @@ class TestSolution(unittest.TestCase):
             valid_sol = SolutionTrajectory(
                 Trajectory(t=np.asarray((0., .1, .15, .23, .4)),
                            q=np.asarray((*qs[:2], robot_assembly.robot.random_configuration(), *qs[2:])),
-                           goals={"0": 0.4}),
+                           goal2time={"0": 0.4}),
                 SolutionHeader("tmp"), task, robot_assembly, QDist(), Transformation.neutral())
             if traj.is_timed:
                 self.assertFalse(follow_goal.achieved(valid_sol))
@@ -422,7 +422,7 @@ class TestSolution(unittest.TestCase):
             valid_sol = SolutionTrajectory(
                 Trajectory(t=np.asarray((0., .1, .2, .3)),
                            q=np.asarray((*qs[:2], robot_assembly.robot.random_configuration(), *qs[3:])),
-                           goals={"0": 0.3}),
+                           goal2time={"0": 0.3}),
                 SolutionHeader("tmp"), task, robot_assembly, QDist(), Transformation.neutral())
             self.assertFalse(follow_goal.achieved(valid_sol))
             if traj.is_timed:
@@ -436,7 +436,8 @@ class TestSolution(unittest.TestCase):
         q_self_collision = robot_assembly.robot.configuration
         follow_goal_with_constraint = Goals.Follow("0", traj, constraints=(Constraints.SelfCollisionFree(),))
         task = Task.Task(TaskHeader("tmp", timeStepSize=0.1), goals=(follow_goal_with_constraint,))
-        valid_sol = SolutionTrajectory(Trajectory(t=np.asarray((0., .1, .2, .3)), q=np.asarray(qs), goals={"0": 0.3}),
+        valid_sol = SolutionTrajectory(Trajectory(t=np.asarray((0., .1, .2, .3)),
+                                                  q=np.asarray(qs), goal2time={"0": 0.3}),
                                        SolutionHeader("tmp"), task, robot_assembly,
                                        QDist(), Transformation.neutral())
         self.assertTrue(follow_goal_with_constraint.achieved(valid_sol))
@@ -448,7 +449,7 @@ class TestSolution(unittest.TestCase):
             q_rand_coll_free = robot_assembly.robot.random_configuration()
         invalid_sol = SolutionTrajectory(
             Trajectory(t=np.asarray((0., .1, .2, .3, .4)),
-                       q=np.asarray((*qs[:2], q_rand_coll_free, *qs[2:])), goals={"0": 0.4}),
+                       q=np.asarray((*qs[:2], q_rand_coll_free, *qs[2:])), goal2time={"0": 0.4}),
             SolutionHeader("tmp"), task, robot_assembly, QDist(), Transformation.neutral())
         self.assertTrue(follow_goal_with_constraint.achieved(valid_sol))
         self.assertTrue(follow_goal_with_constraint._valid(valid_sol))
@@ -456,7 +457,7 @@ class TestSolution(unittest.TestCase):
         # Invalid by adding self colliding during trajectory
         invalid_sol = SolutionTrajectory(
             Trajectory(t=np.asarray((0., .1, .2, .3, .4)),
-                       q=np.asarray((*qs[:2], q_self_collision, *qs[2:])), goals={"0": 0.4}),
+                       q=np.asarray((*qs[:2], q_self_collision, *qs[2:])), goal2time={"0": 0.4}),
             SolutionHeader("tmp"), task, robot_assembly, QDist(), Transformation.neutral())
         self.assertFalse(follow_goal_with_constraint.achieved(invalid_sol))
         self.assertFalse(follow_goal_with_constraint._valid(invalid_sol))
