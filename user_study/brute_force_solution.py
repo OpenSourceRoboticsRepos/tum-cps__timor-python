@@ -13,10 +13,11 @@ from improv_iterator import Science2019Iterator
 
 
 def main():
+    """Iterate over all assemblies with at most 6 DOF"""
     logging.setLevel('WARN')
     db = prepare_for_user_study(ModulesDB.from_name(DB))
     task = Task.Task.from_json_file(TASK_FILE, None)
-    iterator = Science2019Iterator(db, min_dof=4, max_dof=6, max_in_between_link_modules=1)
+    iterator = Science2019Iterator(db, min_dof=0, max_dof=6, max_in_between_link_modules=1)
     best = float('inf')
     for assembly in tqdm.tqdm(iterator, total=len(iterator)):
         if assembly.mass > best:
@@ -33,4 +34,5 @@ def main():
 
 
 if __name__ == '__main__':
+    """Run the brute force algorithm"""
     main()

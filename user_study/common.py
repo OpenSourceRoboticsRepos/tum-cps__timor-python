@@ -31,7 +31,7 @@ def evaluate(assembly: ModuleAssembly, task: Task.Task, info: bool = True) -> Tu
         assert isinstance(goal, Goals.At), "Error in the user study, unexpected goal."
         q, success = assembly.robot.ik(goal.goal_pose, max_iter=100, ignore_self_collision=True)
         if success:  # We don't even try if we do not find a solution without collisions
-            q, success = assembly.robot.ik(goal.goal_pose, task=task, q_init=q, max_iter=10000, max_n_tries=200)
+            q, success = assembly.robot.ik(goal.goal_pose, task=task, q_init=q, max_iter=5000, max_n_tries=100)
         if success:
             successes += 1
             if info:
