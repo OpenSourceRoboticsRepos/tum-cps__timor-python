@@ -22,7 +22,7 @@ def main():
     for assembly in tqdm.tqdm(iterator, total=len(iterator)):
         if assembly.mass > best:
             continue  # We will not improve
-        q, suc, cost = evaluate(assembly, task, info=False)
+        q, suc, cost = evaluate(assembly, task, info=False, strict=True)
         if suc == len(task.goals):
             print("Found a valid configuration for all goals!")
             if cost < best:

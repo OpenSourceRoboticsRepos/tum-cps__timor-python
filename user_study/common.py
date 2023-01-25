@@ -22,8 +22,15 @@ def prepare_for_user_study(db: ModulesDB) -> ModulesDB:
     return ModulesDB(modules, name='User Study Modules', package_dir=db._package_dir)
 
 
-def evaluate(assembly: ModuleAssembly, task: Task.Task, info: bool = True) -> Tuple[List[np.ndarray], int, float]:
-    """Evaluates a user guess and prints the result."""
+def evaluate(assembly: ModuleAssembly, task: Task.Task, info: bool = True, strict: bool = False
+             ) -> Tuple[List[np.ndarray], int, float]:
+    """Evaluates a user guess and prints the result.
+
+    :param assembly: The assembly to evaluate
+    :param task: The task to evaluate the assembly for
+    :param info: Whether to print the result to the console
+    :param strict: Whether to interrupt the evaluation if at least one goal is not met
+    """
     q_goals = []
     successes = 0
     cost = sum(m.mass for m in assembly.module_instances)
@@ -39,6 +46,8 @@ def evaluate(assembly: ModuleAssembly, task: Task.Task, info: bool = True) -> Tu
         else:
             if info:
                 print("You did not find a valid configuration for goal {}.".format(goal.id))
+            if strict:
+                return q_goals, successes, cost
         q_goals.append(q)
     if info:
         print("The total cost of your configuration is {}.".format(cost))
