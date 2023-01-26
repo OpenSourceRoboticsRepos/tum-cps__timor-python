@@ -843,6 +843,10 @@ class PinRobot(RobotBase):
             i += 1
 
         if not self.q_in_joint_limits(q):
+            if not kwargs.get('allow_wrapping_joint_angle', True):
+                logging.debug("Wrapping forbidden; retry solving ik.")
+                return self.ik_jacobian(eef_pose, self.random_configuration(), gain, damp, max_iter - i, kind, **kwargs)
+
             q[rot_join_mask] = spatial.rotation_in_bounds(q[rot_join_mask], self.joint_limits[:, rot_join_mask])
             if self.q_in_joint_limits(q):
                 # We're good to go
