@@ -6,6 +6,7 @@ from inspect import isclass
 import io
 import itertools
 import json
+from meshlib import mrmeshpy as mm
 from pathlib import Path
 import re
 from typing import Dict, Iterable, List, Optional, Tuple, Type, Union
@@ -416,6 +417,7 @@ class Mesh(Geometry):
     _filepath: Path
     _scale: Union[float, np.ndarray]
     package_dir: Optional[Path]
+    _colors: Optional[np.ndarray] = None
 
     @classmethod
     def from_hppfcl(cls, fcl: hppfcl.CollisionObject) -> Geometry:
@@ -468,6 +470,11 @@ class Mesh(Geometry):
             return geom
         else:
             mesh_loader = hppfcl.MeshLoader()
+            if self.abs_filepath.suffix in {".ply"}:  # ".obj" fails
+                vert_color_map = mm.VertColorMap()
+                _ = mm.loadPoints(str(self.abs_filepath), vert_color_map)
+                cs = tuple((v.r, v.g, v.b) for v in vert_color_map.vec)
+                self._colors = np.asarray(cs) / 255  # Map uint8 to 0. .. 1. float value
             return mesh_loader.load(str(self.abs_filepath), self.scale)
 
     @property
@@ -502,7 +509,13 @@ class Mesh(Geometry):
     @property
     def viz_object(self) -> Tuple[meshcat.geometry.Geometry, Transformation]:
         """Returns a meshcat mesh"""
-        return pin.visualize.meshcat_visualizer.loadMesh(self.collision_geometry), self.placement
+        geom = pin.visualize.meshcat_visualizer.loadMesh(self.collision_geometry), self.placement
+        if self._colors is not None:
+            if geom[0].vertices.shape == self._colors.shape:
+                geom[0].color = self._colors
+            else:
+                logging.debug("Color shape seems to not fit vertices.")
+        return geom
 
     @property
     def volume(self) -> float:

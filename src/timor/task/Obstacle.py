@@ -20,6 +20,7 @@ class Obstacle:
     """
 
     mesh_material = meshcat.geometry.MeshLambertMaterial(color=0xECA19D, reflectivity=.8)
+    mesh_material_vertex_color = meshcat.geometry.MeshLambertMaterial(vertexColors=True, reflectivity=.8)
 
     def __init__(self,
                  ID: str,
@@ -151,11 +152,17 @@ class Obstacle:
         if isinstance(self.visual, Geometry.ComposedGeometry):
             for i, geom in enumerate(self.visual.composing_geometries):
                 viz_geometry, transform = geom.viz_object
-                viz.viewer[self.display_name + f'_{i}'].set_object(viz_geometry, material)
+                if viz_geometry.color is None:
+                    viz.viewer[self.display_name + f'_{i}'].set_object(viz_geometry, material)
+                else:
+                    viz.viewer[self.display_name + f'_{i}'].set_object(viz_geometry, self.mesh_material_vertex_color)
                 viz.viewer[self.display_name + f'_{i}'].set_transform(transform.homogeneous)
         else:
             viz_geometry, transform = self.visual.viz_object
-            viz.viewer[self.display_name].set_object(viz_geometry, material)
+            if viz_geometry.color is None:
+                viz.viewer[self.display_name].set_object(viz_geometry, material)
+            else:
+                viz.viewer[self.display_name].set_object(viz_geometry, self.mesh_material_vertex_color)
             viz.viewer[self.display_name].set_transform(transform.homogeneous)
 
     @property

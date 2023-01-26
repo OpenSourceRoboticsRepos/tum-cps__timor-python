@@ -11,9 +11,8 @@ from timor.Geometry import Mesh
 from timor.parameterized import ParameterizableBody, ParameterizableBoxBody, ParameterizableCylinderBody, \
     ParameterizableMultiBody, \
     ParameterizableSphereBody
-from timor.utilities import file_locations
 import timor.utilities.errors as err
-from timor.utilities.file_locations import robots
+from timor.utilities.file_locations import robots, test_data
 
 
 class TestBodiesAndGeometries(unittest.TestCase):
@@ -47,7 +46,7 @@ class TestBodiesAndGeometries(unittest.TestCase):
         box = Geometry.Box({'x': 1, 'y': 1, 'z': 1})
         cylinder = Geometry.Cylinder({'r': 1, 'z': 5})
         sphere = Geometry.Sphere({'r': 1})
-        mesh = Geometry.Mesh({'file': 'sample_tasks/assets/DMU_125P.stl', 'package_dir': file_locations.test_data,
+        mesh = Geometry.Mesh({'file': 'sample_tasks/assets/DMU_125P.stl', 'package_dir': test_data,
                               'scale': 0.001})
 
         self.assertEqual(box.volume, 1)
@@ -183,6 +182,17 @@ class TestBodiesAndGeometries(unittest.TestCase):
                 self.assertTrue(collide(test_cube.collision.as_hppfcl_collision_object[0],
                                         mesh_wrl.as_hppfcl_collision_object[0], request, result),
                                 f"Overapprox. wrl did not collide @ x = {x}")
+
+    def test_mesh_color(self):
+        mesh_ply = Mesh({'file': test_data.joinpath('sample_tasks').joinpath('assets').
+                        joinpath('IWB Hermle UWF 900_only.ply'),
+                         'package_dir': test_data.joinpath('sample_tasks').joinpath('assets')})
+
+        self.assertTupleEqual(mesh_ply.viz_object[0].vertices.shape, mesh_ply._colors.shape)
+        self.assertTupleEqual(mesh_ply.viz_object[0].vertices.shape, mesh_ply.viz_object[0].color.shape)
+
+        v = meshcat.visualizer.Visualizer()
+        v["test_wrl"].set_object(mesh_ply.viz_object[0], meshcat.geometry.MeshPhongMaterial(vertexColors=True))
 
 
 if __name__ == '__main__':
