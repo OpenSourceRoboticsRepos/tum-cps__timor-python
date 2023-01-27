@@ -245,7 +245,10 @@ class Geometry(abc.ABC):
 
     def __deepcopy__(self, memodict={}):
         """Must be implemented for Geometries, as hppfcl does not natively support it."""
-        return self.__class__(self.parameters, self.placement)
+        params = self.parameters
+        if 'package_dir' in self.__dict__:  # Hack to allow deepcopy of meshes aswell
+            params['package_dir'] = self.package_dir
+        return self.__class__(params, self.placement)
 
 
 class Box(Geometry):

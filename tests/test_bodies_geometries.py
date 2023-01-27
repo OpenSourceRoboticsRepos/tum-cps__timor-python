@@ -1,4 +1,4 @@
-from copy import copy
+from copy import copy, deepcopy
 import pickle
 import unittest
 
@@ -42,13 +42,14 @@ class TestBodiesAndGeometries(unittest.TestCase):
             # Cannot connect bodies with same ID
             another_body.possible_connections_with(same_id_body)
 
-    def test_geometry_volume(self):
+    def test_geometry(self):
         box = Geometry.Box({'x': 1, 'y': 1, 'z': 1})
         cylinder = Geometry.Cylinder({'r': 1, 'z': 5})
         sphere = Geometry.Sphere({'r': 1})
         mesh = Geometry.Mesh({'file': 'sample_tasks/assets/DMU_125P.stl', 'package_dir': test_data,
                               'scale': 0.001})
 
+        # Volumes
         self.assertEqual(box.volume, 1)
         self.assertAlmostEqual(cylinder.volume, 5 * np.pi * 1 ** 2)
         self.assertAlmostEqual(sphere.volume, 4 / 3 * np.pi * 1 ** 3)
@@ -59,6 +60,12 @@ class TestBodiesAndGeometries(unittest.TestCase):
         self.assertEqual(composed.volume, box.volume + cylinder.volume + sphere.volume + mesh.volume)
         composed._composing_geometries.append(empty)
         self.assertEqual(composed.volume, box.volume + cylinder.volume + sphere.volume + mesh.volume)
+
+        # Deepcopy
+        for g in (box, cylinder, sphere, mesh):
+            g_new = deepcopy(g)
+            self.assertEqual(g.volume, g_new.volume)
+            self.assertDictEqual(g.parameters, g_new.parameters)
 
     def test_parameterizable_body(self):
         num_params = {Geometry.GeometryType.BOX: 3, Geometry.GeometryType.CYLINDER: 2, Geometry.GeometryType.SPHERE: 1}

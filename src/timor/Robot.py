@@ -596,7 +596,7 @@ class PinRobot(RobotBase):
         translation_weight = 1.
         rotation_weight = .1 / np.pi  # .1 meter displacement ~ 180 degree orientation error
         return (translation_weight * translation_error + rotation_weight * rotation_error) / (
-            translation_weight + rotation_weight
+                translation_weight + rotation_weight
         )
 
     def _update_geometry_placement(self):
@@ -1092,7 +1092,8 @@ class PinRobot(RobotBase):
 
     def plot(self,
              visualizer: pin.visualize.BaseVisualizer = None,
-             coordinate_systems: Union[str, None] = None
+             coordinate_systems: Union[str, None] = None,
+             show_collision_data: Optional[bool] = True
              ) -> pin.visualize.MeshcatVisualizer:
         """
         Displays the robot in its current environment using a Meshcat Visualizer in the browser
@@ -1124,6 +1125,9 @@ class PinRobot(RobotBase):
             visualizer.initViewer()
 
         visualizer.loadViewerModel(rootNodeName=self.name)
+        # Force update of collision meshes; otherwise toggle shows them not at current configuration
+        visualizer.displayCollisions(show_collision_data)
+
         visualizer.display(self.configuration)
         if coordinate_systems is not None:
             if coordinate_systems == 'tcp':
@@ -1132,6 +1136,9 @@ class PinRobot(RobotBase):
                 names = self.joints if coordinate_systems == 'joints' else (fr.name for fr in self.model.frames)
                 for transform, name in zip(self.fk(kind=coordinate_systems), names):
                     transform.visualize(visualizer, name=name, scale=.3)
+
+        if not show_collision_data:
+            logging.info("Collisions toggle in meshcat interface will show collision meshes only at origin.")
 
         return visualizer
 
@@ -1188,10 +1195,11 @@ class PinRobot(RobotBase):
 
     def visualize(self,
                   visualizer: pin.visualize.BaseVisualizer = None,
-                  coordinate_systems: Union[str, None] = None
+                  coordinate_systems: Union[str, None] = None,
+                  show_collision_data: Optional[bool] = True
                   ) -> pin.visualize.MeshcatVisualizer:
         """An alias for plot"""
-        return self.plot(visualizer, coordinate_systems)
+        return self.plot(visualizer, coordinate_systems, show_collision_data)
 
     # ---------- Morphology / Configuration changes ----------
     def _add_body(self,
