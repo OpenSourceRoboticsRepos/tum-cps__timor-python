@@ -46,7 +46,7 @@ class AssemblyIteratorTest(unittest.TestCase):
         not_in_paper = ('L7', 'L10', 'PB22', 'PB24')
         for module_name in not_in_paper:
             schunk_db.remove(schunk_db.by_name[module_name])
-        iterator = Science2019(schunk_db, min_dof=6)
+        iterator = Science2019(schunk_db, min_dof=6, max_links_after_last_joint=1)
 
         # The possible combination of powerballs is actually hard coded in the paper
         iterator.joint_combinations = (('21', '21', '23'), ('21', '21', '21'))
@@ -67,13 +67,15 @@ class AssemblyIteratorTest(unittest.TestCase):
 
         # Make the fixes from above work
         iterator.links_between_joints = iterator._identify_links_between_joints()
-        iterator.joint_combinations_for_base_eef = iterator._identify_joint_combinations_for_base_eef()
+        iterator.augmented_end_effectors = tuple(aeef for aeef in iterator.augmented_end_effectors if not any(
+            real_link in aeef for real_link in real_links))  # Only extensions are allowed before the end effector
+        iterator.joint_combinations_for_base_eef = iterator._identify_base_chain_eef()
         iterator._current_joint_combination = iterator.joint_combinations[iterator.state.joints]
         iterator._current_num_joint_combinations = len(iterator.valid_joint_combinations)
         iterator._current_num_joint_modules = len(iterator.joint_combinations[iterator.state.joints])
 
         # Multiplication by 4 as the MATLAB implementation allows to add one of 3 extensions (or none) after last joint
-        self.assertEqual(len(iterator) * 4, 32768)  # Number taken from published MATLAB implementation
+        self.assertEqual(len(iterator), 32768)  # Number taken from published MATLAB implementation
 
 
 if __name__ == '__main__':
