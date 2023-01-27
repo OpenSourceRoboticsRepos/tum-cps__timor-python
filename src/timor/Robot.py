@@ -595,9 +595,8 @@ class PinRobot(RobotBase):
         rotation_error = (current.inv @ goal).projection.axis_angles[-1]
         translation_weight = 1.
         rotation_weight = .1 / np.pi  # .1 meter displacement ~ 180 degree orientation error
-        return (translation_weight * translation_error + rotation_weight * rotation_error) / (
-                translation_weight + rotation_weight
-        )
+        return (translation_weight * translation_error + rotation_weight * rotation_error) / \
+            (translation_weight + rotation_weight)
 
     def _update_geometry_placement(self):
         """Updates the collision (for collision detection) and visual (for plotting) geometry placements."""
