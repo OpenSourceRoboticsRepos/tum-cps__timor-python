@@ -133,6 +133,7 @@ class Joint:
 
         # Unpack items from the input dictionary - even if they have a slightly modified structure from the expected
         aliases = {'velocity': 'velocity_limit',
+                   'acceleration': 'acceleration_limit',
                    'peakTorque': 'torque_limit',
                    'poseParent': 'parent2joint',
                    'poseChild': 'joint2child',
@@ -241,6 +242,7 @@ class Joint:
             'joint_name': '.'.join(self.id),
             'max_effort': self.torque_limit,
             'max_velocity': self.velocity_limit,
+            'max_acceleration': self.acceleration_limit,
             'min_config': self.limits[0],
             'max_config': self.limits[1],
             'gearRatio': self.gear_ratio,
