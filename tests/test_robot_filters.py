@@ -35,7 +35,7 @@ class TestFilterRobotsForTasks(unittest.TestCase):
         self.asset_dir = test_data["asset_dir"]
 
     def test_ik_filter(self):
-        test_filter = AssemblyFilter.InverseKinematicsSolvable(max_iter=200)
+        test_filter = AssemblyFilter.InverseKinematicsSolvable(max_iter=1500)
         modrob_solved = 0
         num_tests = 20
         for test_task in range(num_tests):
