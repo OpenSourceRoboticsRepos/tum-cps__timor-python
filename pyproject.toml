@@ -16,14 +16,23 @@ classifiers = [
 keywords = ["Modular Reconfigurable Robots", "Robot Design", "Model Generation", "Simulation"]
 dependencies = [
     "jsonschema >= 4.10",
-    "pin > 2.6.12",
     "matplotlib >= 3.5.1",
     "meshcat",
     "networkx >= 2.6.3",
     "numpy >= 1.21.0",
     "roboticstoolbox-python >= 0.11.0",
     "scipy >= 1.6",
-    "requests >= 2.28.1"
+    "requests >= 2.28.1",
+    "pin==2.6.14",
+    "cmeel==0.24.0", # Fix all pinocchio dependencies (the don't, which makes Timor isntable)
+    "cmeel-assimp==5.2.5",
+    "cmeel-boost==1.80.0.1",
+    "cmeel-console-bridge==1.0.2.1",
+    "cmeel-octomap==1.9.8.1",
+    "cmeel-tinyxml==2.6.2.1",
+    "cmeel-urdfdom==3.1.0.1",
+    "eigenpy==2.9.0",
+    "hpp-fcl==2.2.0"
 ]
 requires-python = ">=3.7"
 dynamic = ["version", "readme"]
