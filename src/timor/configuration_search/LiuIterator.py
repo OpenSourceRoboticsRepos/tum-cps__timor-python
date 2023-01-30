@@ -70,15 +70,18 @@ class Science2019(AssemblyIterator):
     # Maps (parent_id, child_id) to a tuple of tuples of link IDs that can be used between them
     links_between_joints: Dict[Tuple[str, str], Tuple[Tuple[int, ...], ...]]
 
-    # Maps a tuple of (base_id, eef_id) to indices of valid joint combinations that can go between them
-    joint_combinations_for_base_eef: Dict[Tuple[str, str], Tuple[int]]
-
     _state: Indices  # Holds all information necessary to determine where the iterator is currently
     _current_joint_combination: Tuple[str, ...]  # Unpacked from _state to decrease access time
     _current_num_joint_combinations: int  # The length of the current entry in "joint_combinations_for_base_eef"
     _current_num_joint_modules: int  # Depends on _current_joint_combination. Stored for low access time
 
-    def __init__(self, db: ModulesDB, min_dof: int = 0, max_dof: int = 6, max_in_between_link_modules: int = 3):
+    def __init__(self, db: ModulesDB,
+                 min_dof: int = 0,
+                 max_dof: int = 6,
+                 max_in_between_link_modules: int = 3,
+                 max_links_before_first_joint: int = 0,
+                 max_links_after_last_joint: int = 0
+                 ):
         """
         This implementation of the LiuIterator allows for a bit more flexibility than the one mentioned in the paper:
 
@@ -90,6 +93,8 @@ class Science2019(AssemblyIterator):
           freedom. Changing the default from 6 to another value would mean to differ from the paper. Other than the
           method from the referenced paper, min_dof is not implicitly equal to max_dof.
         :param max_in_between_link_modules: The maximum number of links between two joints. Default 3 is from Liu paper.
+        :param max_links_before_first_joint: The maximum number of links between a base and the first joint.
+        :param max_links_after_last_joint: The maximum number of links between the last joint and the end-effector.
         """
         if min_dof > max_dof:
             raise ValueError("Minimum number of dof cannot be larger than maximum number of dof.")
@@ -103,13 +108,19 @@ class Science2019(AssemblyIterator):
         self.joints = alphanumeric_sort_db(joints)
         self.end_effectors = alphanumeric_sort_db(end_effectors)
         self._check_db_valid()
-        self._state = Indices(base=0, links=np.zeros((max_dof - 1,), np.ushort), joints=0, valid_joint_combination_id=0,
-                              eef=0)
+        extra_links = int(bool(max_links_before_first_joint > 0)) + int(bool(max_links_after_last_joint > 0))
+        self.lbfj = max_links_before_first_joint
+        self.lalj = max_links_after_last_joint
+        self._state = Indices(base=0, links=np.zeros((max_dof - 1 + extra_links,), np.ushort), joints=0,
+                              valid_joint_combination_id=0, eef=0)
         self.module_connects = self._extract_connections()
         self.link_combinations = self._identify_link_combinations()
         self.links_between_joints = self._identify_links_between_joints()
         self.joint_combinations = self._identify_joint_combinations()
-        self.joint_combinations_for_base_eef = self._identify_joint_combinations_for_base_eef()
+        b, e = self._identify_augmented_base_eef()
+        self.augmented_bases: Tuple[Tuple[str, ...], ...] = b
+        self.augmented_end_effectors: Tuple[Tuple[str, ...], ...] = e
+        self.joint_combinations_for_base_eef: Dict = self._identify_base_chain_eef()
 
         self._current_joint_combination = self.joint_combinations[self.state.joints]
         self._current_num_joint_combinations = len(self.valid_joint_combinations)
@@ -131,7 +142,7 @@ class Science2019(AssemblyIterator):
         modules = list()
         if self.state.base >= len(self.bases):
             raise StopIteration
-        modules.append(self.bases[self.state.base].id)
+        modules.extend(self.augmented_bases[self.state.base])
 
         for i, (parent_id, child_id) in enumerate(zip(
                 self._current_joint_combination[:-1], self._current_joint_combination[1:])):
@@ -140,7 +151,7 @@ class Science2019(AssemblyIterator):
 
         modules.append(self._current_joint_combination[-1])  # Last joint is not added in the previous loop
 
-        modules.append(self.end_effectors[self.state.eef].id)
+        modules.extend(self.augmented_end_effectors[self.state.eef])
 
         self._increment_state()
         return ModuleAssembly.from_serial_modules(self.db, modules)
@@ -151,14 +162,14 @@ class Science2019(AssemblyIterator):
                               valid_joint_combination_id=0, eef=0)
 
     @property
-    def current_base(self) -> str:
-        """Utility property to return the ID of the currently used base"""
-        return self.bases[self.state.base].id
+    def current_base(self) -> Tuple[str, ...]:
+        """Utility property to return the IDs of the currently used augmented base"""
+        return self.augmented_bases[self.state.base]
 
     @property
-    def current_eef(self) -> str:
-        """Utility property to return the ID of the currently used end-effector"""
-        return self.end_effectors[self.state.eef].id
+    def current_eef(self) -> Tuple[str, ...]:
+        """Utility property to return the IDs of the currently used augmented end-effector"""
+        return self.augmented_end_effectors[self.state.eef]
 
     @property
     def state(self) -> Indices:
@@ -166,7 +177,8 @@ class Science2019(AssemblyIterator):
         if self._state.joints == self._state.base == self._state.links.sum() \
                 == self._state.valid_joint_combination_id == 0:
             # This re-attribution is necessary to start with a valid combination after reset
-            self._state.joints = self.joint_combinations_for_base_eef[self.bases[0].id, self.end_effectors[0].id][0]
+            idx = (self.augmented_bases[0], self.augmented_end_effectors[0])
+            self._state.joints = self.joint_combinations_for_base_eef[idx][0]
         return self._state
 
     @property
@@ -234,6 +246,38 @@ class Science2019(AssemblyIterator):
         """
         raise NotImplementedError()
 
+    def _identify_augmented_base_eef(self) -> Tuple[Tuple[Tuple[str, ...], ...], Tuple[Tuple[str, ...], ...]]:
+        """Extracts all possible "augmented" bases and end effectors.
+
+        What we do here is defining an extended base and extended end-effector. Every possible combination of base and
+        attached links as well as every possible combination of static links and end-effector is extracted and will be
+        treated as a different base/eef "module" from here on.
+
+        :return: A tuple of two tuples. The first tuple contains all possible combinations of base and attached links.
+            The second tuple contains all possible combinations of static links and end-effector.
+        """
+        candidates_base = tuple(lc for lc in self.link_combinations if len(lc) <= self.lbfj)
+        candidates_eef = tuple(lc for lc in self.link_combinations if len(lc) <= self.lalj)
+        bases = list()
+        eefs = list()
+        for base in self.bases:
+            after_base = ((),) + tuple(lc for lc in candidates_base if lc[0] in self.module_connects[base.id])
+            bases.extend((base.id,) + lc for lc in after_base)
+        for eef in self.end_effectors:
+            before_eef = ((),) + tuple(lc for lc in candidates_eef if eef.id in self.module_connects[lc[-1]])
+            eefs.extend(lc + (eef.id,) for lc in before_eef)
+        return tuple(bases), tuple(eefs)
+
+    def _identify_base_chain_eef(self):
+        """For all augmented bases, end-effectors, returns a mapping to functional joint combinations in between"""
+        base_eef_combinations = dict()
+        for base, eef in itertools.product(self.augmented_bases, self.augmented_end_effectors):
+            base_eef_combinations[base, eef] = tuple(
+                i for i, joints in enumerate(self.joint_combinations) if
+                joints[0] in self.module_connects[base[-1]] and eef[0] in self.module_connects[joints[-1]]
+            )
+        return base_eef_combinations
+
     def _identify_link_combinations(self) -> Tuple[Tuple[str, ...], ...]:
         """Extracts possible tuples of links as they could be built in an assembly.
 
@@ -248,7 +292,7 @@ class Science2019(AssemblyIterator):
         if len(self.links) ** self.max_in_between_links > 1e8:
             est_id_size = 100  # 2 char string ~100 bytes
             tuple_size = 24
-            combination_size = (self.max_in_between_links * est_id_size + tuple_size) / 1024**2
+            combination_size = (self.max_in_between_links * est_id_size + tuple_size) / 1024 ** 2
             memory = len(self.links) ** self.max_in_between_links * combination_size
             raise ValueError("You are trying to set up a very large iterator. Even the preparations could consume"
                              f"too much memory. Rough estimate: {memory} MB")
@@ -265,8 +309,8 @@ class Science2019(AssemblyIterator):
         )] for parent in self.links}
 
         return tuple(combination for combination in link_combinations
-                     if all(child in valid_children[parent] for parent, child in zip(combination[:-1], combination[1:]))
-                     )
+                     if
+                     all(child in valid_children[parent] for parent, child in zip(combination[:-1], combination[1:])))
 
     def _identify_joint_combinations(self) -> Tuple[Tuple[str, ...], ...]:
         """
@@ -329,23 +373,10 @@ class Science2019(AssemblyIterator):
 
         return {key: tuple(val) for key, val in mapping.items() if len(val) > 0}
 
-    def _identify_joint_combinations_for_base_eef(self):
-        """
-        For each base-eef pair, maps it to a tuple of joint combinations that can go in between them.
-        """
-        ret = dict()
-        for base, eef in itertools.product(self.bases, self.end_effectors):
-            key = (base.id, eef.id)
-            ret[key] = tuple(
-                i for i, joints in enumerate(self.joint_combinations) if
-                base.can_connect(self.db.by_id[joints[0]]) and eef.can_connect(self.db.by_id[joints[-1]])
-            )
-        return ret
-
     def _increment_state(self):
         """Call after every iteration to return the next element when calling __next__ the next time"""
         # -2 because the last index is 1 smaller than the length of the tuple, but also there are no links behind
-        # the last joint, so we start with the second last joint
+        # the last joint (we call that an extended end effector), so we start with the second last joint
         self._increment_link_combination(self._current_num_joint_modules - 2)
 
     def _increment_link_combination(self, idx: int):

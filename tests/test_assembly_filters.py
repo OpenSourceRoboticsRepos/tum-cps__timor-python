@@ -14,7 +14,7 @@ from timor.utilities.tolerated_pose import ToleratedPose
 from timor.configuration_search import AssemblyFilter
 
 
-class TestFilterRobotsForTasks(unittest.TestCase):
+class TestFilterAssembliesForTasks(unittest.TestCase):
     """Test all robot filters."""
     def setUp(self) -> None:
         random.seed(99)
