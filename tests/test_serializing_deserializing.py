@@ -362,6 +362,19 @@ class SerializationTests(unittest.TestCase):
                 self.assertEqual(set(type(c) for c in task.constraints),
                                  set(type(c) for c in another_copy.constraints))
 
+    def test_pickle_assembly(self):
+        """Tests whether an assembly can be pickled and unpickled"""
+        assembly = prebuilt_robots.get_six_axis_assembly()
+        pickled = pickle.dumps(assembly)
+        unpickled = pickle.loads(pickled)
+        self.assertEqual(len(assembly.db), len(unpickled.db))
+        self.assertEqual(set(m.id for m in assembly.db), set(m.id for m in unpickled.db))
+        self.assertEqual(assembly.base_connector.id, unpickled.base_connector.id)
+        self.assertTrue((assembly.adjacency_matrix == unpickled.adjacency_matrix).all())
+        self.assertTrue(pin_models_functionally_equal(assembly.robot.model, unpickled.robot.model))
+        self.assertTrue(pin_geometry_models_structurally_equal(assembly.robot.collision, unpickled.robot.collision))
+        self.assertAlmostEqual(pin_geometry_models_functionally_equal(assembly.robot, unpickled.robot), 0)
+
     def test_pickle_robot(self):
         """Tests whether the kinematic model remains when pickling - geometry cannot be preserved at the moment"""
         pickled = pickle.dumps(self.robot)

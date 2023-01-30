@@ -74,8 +74,14 @@ class AssemblyIteratorTest(unittest.TestCase):
         iterator._current_num_joint_combinations = len(iterator.valid_joint_combinations)
         iterator._current_num_joint_modules = len(iterator.joint_combinations[iterator.state.joints])
 
+        expected_num_assemblies = 32768  # Number taken from published MATLAB implementation
         # Multiplication by 4 as the MATLAB implementation allows to add one of 3 extensions (or none) after last joint
-        self.assertEqual(len(iterator), 32768)  # Number taken from published MATLAB implementation
+        self.assertEqual(len(iterator), expected_num_assemblies)
+
+        i = 0
+        for _ in iterator:
+            i += 1
+        self.assertEqual(i, expected_num_assemblies)  # Iterator really yields __len__ combinations
 
 
 if __name__ == '__main__':
