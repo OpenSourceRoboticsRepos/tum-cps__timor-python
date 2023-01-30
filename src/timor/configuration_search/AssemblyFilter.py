@@ -5,7 +5,8 @@ from abc import ABC, abstractmethod
 import contextlib
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Collection, Generator, Iterable, List, Tuple, Type, Union
+import json
+from typing import Collection, Dict, Generator, Iterable, List, Tuple, Type, Union
 
 import numpy as np
 
@@ -13,6 +14,7 @@ from timor import ModuleAssembly
 from timor.Robot import RobotBase
 from timor.task import Goals, Task
 from timor.utilities import dtypes
+from timor.utilities.json_serialization_formatting import compress_json_vectors, numpy2list
 
 GOALS_WITH_POSE = Union[Goals.At, Goals.Reach]
 
@@ -135,6 +137,18 @@ class IntermediateFilterResults:
         elif self.__getattribute__(key) is not None and not self.__allow_overwriting:
             raise OverwritesIntermediateResult(f'{key} has already been set.')
         super().__setattr__(key, value)
+
+    def __str__(self):
+        """Nice string representation of the intermediate results"""
+        pop_attributes = ['_filters_validated', 'robot', '_IntermediateFilterResults__allow_overwriting']
+        d = self.__dict__.copy()
+        for key, val in d.items():
+            if val == EternalResult():
+                pop_attributes.append(key)
+        for pop in pop_attributes:  # Remove all attributes that don't look nice when printed
+            d.pop(pop, None)
+        s = compress_json_vectors(json.dumps(numpy2list(d), indent=2))
+        return f'Filter results:\n({s})'
 
 
 @contextlib.contextmanager
@@ -276,7 +290,7 @@ class AssemblyFilter(ABC):
 class RobotCreationFilter(AssemblyFilter):
     """Filter to explicitly create a robot object for a given assembly."""
 
-    provides = (ResultType.robot, )
+    provides = (ResultType.robot,)
     requires = ()
 
     def _check(self, assembly: ModuleAssembly, task: Task.Task, results: IntermediateFilterResults) -> bool:
@@ -292,6 +306,15 @@ class RobotCreationFilter(AssemblyFilter):
 class GoalByGoalFilter(AssemblyFilter, abc.ABC):
     """The superclass for all filters that check a condition in a task goal by goal."""
 
+    def __init__(self, skip_not_applicable: bool = True, use_intermediate_results: bool = True):
+        """A goal by goal filter checks a condition for each goal in a task.
+
+        :param skip_not_applicable: If false, intermediate results are not read from during a check. They will be
+          written to, though.
+        """
+        super().__init__(skip_not_applicable)
+        self.use_intermediate_results: bool = use_intermediate_results
+
     def _check(self, assembly: ModuleAssembly, task: Task.Task, results: IntermediateFilterResults) -> bool:
         """Perform a validity check on all goals in sequence and interrupts if one fails.
 
@@ -300,8 +323,9 @@ class GoalByGoalFilter(AssemblyFilter, abc.ABC):
         """
         for goal in self.goals_applicable(task):
             valid = True
-            if len(self.provides) > 0 and \
-                    all(goal.id in results.__getattribute__(provided.name) for provided in self.provides):
+            if self.use_intermediate_results \
+                    and len(self.provides) > 0 \
+                    and all(goal.id in results.__getattribute__(provided.name) for provided in self.provides):
                 # In this case, it is sufficient to check already existing intermediate results
                 valid &= self._check_given(assembly, goal, results)
             else:
@@ -335,16 +359,13 @@ class InverseKinematicsSolvable(GoalByGoalFilter):
     requires: Tuple[ResultType] = (ResultType.robot,)
     provides: Tuple[ResultType] = (ResultType.q_goal_pose,)
     goal_types_filtered: Collection[Type[Goals.GoalBase]] = GOALS_WITH_POSE
-    max_n_tries: int  # TODO @Jonathan: To be replaced by num_iter as soon as base opt branch is merged
 
-    def __init__(self, max_n_tries: int = 3, skip_not_applicable: bool = True):
+    def __init__(self, skip_not_applicable: bool = True, **ik_kwargs):
         """Initialize the filter on inverse kinematics
 
-        :param max_n_tries: Maximum number of inverse kinematics calculations to do, each with random init q, before
-          giving up.
+        :param ik_kwargs: Keyword arguments to be passed to the inverse kinematics solver
         """
-        assert max_n_tries >= 1
-        self.max_n_tries = max_n_tries
+        self.kwargs: Dict[str, any] = ik_kwargs
         super().__init__(skip_not_applicable)
 
     def _check_given(self, assembly: ModuleAssembly, goal: Goals.GoalBase, results: IntermediateFilterResults):
@@ -360,15 +381,7 @@ class InverseKinematicsSolvable(GoalByGoalFilter):
         Assemblies pass if and only if, for all goal poses, a self-collision free inverse kinematics solution can be
         found. Writes an inverse kinematics solution for the goal pose to the goal, if it finds one.
         """
-        valid = False
-        for _ in range(self.max_n_tries):
-            q, valid = results.robot.ik(goal.goal_pose, q_init=results.robot.random_configuration())
-            valid &= not results.robot.has_self_collision(q)
-            if valid:
-                break
-        if not valid:
-            return False
-
+        q, valid = results.robot.ik(goal.goal_pose, **self.kwargs.copy())
         results.q_goal_pose[goal.id] = q
         return True
 

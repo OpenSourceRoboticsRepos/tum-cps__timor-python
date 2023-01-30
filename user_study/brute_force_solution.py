@@ -13,21 +13,25 @@ def main():
     logging.setLevel('WARN')
     db = prepare_for_user_study(ModulesDB.from_name(DB))
     task = Task.Task.from_json_file(TASK_FILE, None)
-    iterator = Science2019(db, min_dof=6, max_dof=6, max_links_between_joints=1,
+    iterator = Science2019(db, min_dof=0, max_dof=6, max_links_between_joints=1,
                            max_links_after_last_joint=1, max_links_before_first_joint=1,)
     best = float('inf')
+    filters = default_filters(task)
     for assembly in tqdm.tqdm(iterator, total=len(iterator)):
-        if assembly.mass > best:
+        cost = assembly.mass
+        if cost >= best:
             continue  # We will not improve
-        q, suc, cost = evaluate(assembly, task, info=False, strict=True)
-        if suc == len(task.goals):
-            print("Found a valid configuration for all goals!")
-            if cost < best:
-                best = cost
-                print(', '.join(assembly.original_module_ids))
-                print("New best cost: {}".format(best))
-                print("Configurations: {}".format(q))
-                print("-" * 80)
+        results, suc = eval_with_filters(assembly, task, filters)
+        logging.info(f"Cost: {cost}, Success: {suc}")
+        if suc:
+            logging.info(f"New best: {cost}")
+            logging.info(f"Assembly: {', '.join(assembly.original_module_ids)}")
+            print("\nFound a valid configuration for all goals!")
+            best = cost
+            print(', '.join(assembly.original_module_ids))
+            print("New best cost: {}".format(best))
+            print(results)
+            print("-" * 80)
 
 
 if __name__ == '__main__':
