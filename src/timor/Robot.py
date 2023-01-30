@@ -775,6 +775,7 @@ class PinRobot(RobotBase):
             problems it is too inaccurate to converge (quickly) to a solution. Pseudo inverse and damped least squares
             pseudo-inverse are pretty similar, the latter one introduces a "punishment" for the norm of the joint
             velocities and is therefore more resistant against singularities.
+        :param allow_random_restart: whether to restart ik on failure if iters left (default True).
         :return: A tuple of q_solution [np.ndarray], success [boolean]
         """
         # Custom errors to make sure no more deprecated arguments are used for the IK solver
@@ -806,6 +807,11 @@ class PinRobot(RobotBase):
             else:
                 raise ValueError("Unknown argument, kind={}".format(kind))
 
+        def random_restart(iter_left):
+            if kwargs.get("allow_random_restart", True):
+                return self.ik_jacobian(eef_pose, self.random_configuration(), gain, damp, iter_left, kind, **kwargs)
+            return closest_translation.q, False
+
         i = 1
         success = True
         closest_translation = kwargs.get('closest_translation_q', IntermediateIkResult(q, -np.inf))
@@ -823,7 +829,7 @@ class PinRobot(RobotBase):
             except np.linalg.LinAlgError:
                 logging.debug(f"Jacobian ik break due to singularity after {i} iter for q={q}. Trying again.")
                 kwargs['closest_translation_q'] = closest_translation
-                return self.ik_jacobian(eef_pose, self.random_configuration(), gain, damp, max_iter - i, kind, **kwargs)
+                return random_restart(max_iter - i)
             q_dot = J_inv.dot(gain).dot(error_twist)
             q = pin.integrate(self.model, q, q_dot)
             # Python modolo defaults to positive values, but we want to preserve q sign
@@ -835,7 +841,7 @@ class PinRobot(RobotBase):
             if np.inf in q:
                 logging.debug(f"Jacobian ik break due to q approaching inf after {i} iter. Trying again.")
                 kwargs['closest_translation_q'] = closest_translation
-                return self.ik_jacobian(eef_pose, self.random_configuration(), gain, damp, max_iter - i, kind, **kwargs)
+                return random_restart(max_iter - i)
             if i >= max_iter:
                 logging.debug(f"Jacobian ik not successful due to reaching the maximum number of iterations {i}")
                 logging.debug("Returning partial/closest solution.")
@@ -845,7 +851,7 @@ class PinRobot(RobotBase):
         if not self.q_in_joint_limits(q):
             if not kwargs.get('allow_wrapping_joint_angle', True):
                 logging.debug("Wrapping forbidden; retry solving ik.")
-                return self.ik_jacobian(eef_pose, self.random_configuration(), gain, damp, max_iter - i, kind, **kwargs)
+                return random_restart(max_iter - i)
 
             q[rot_join_mask] = spatial.rotation_in_bounds(q[rot_join_mask], self.joint_limits[:, rot_join_mask])
             if self.q_in_joint_limits(q):
@@ -856,7 +862,7 @@ class PinRobot(RobotBase):
                 i += 1
                 logging.info("IK was out of joint limits, re-try")
                 kwargs['closest_translation_q'] = closest_translation
-                return self.ik_jacobian(eef_pose, self.random_configuration(), gain, damp, max_iter - i, kind, **kwargs)
+                return random_restart(max_iter - i)
             else:
                 logging.debug("IK was out of joint limits, but we're out of iterations")
 
@@ -868,7 +874,7 @@ class PinRobot(RobotBase):
                 # Give it another try, starting from a different configuration
                 i += 1
                 kwargs['closest_translation_q'] = closest_translation
-                return self.ik_jacobian(eef_pose, self.random_configuration(), gain, damp, max_iter - i, kind, **kwargs)
+                return random_restart(max_iter - i)
             logging.debug("Jacobian ik not successful after maximum number of iterations, fails with self collision.")
             success = False
         elif 'task' in kwargs and self.has_collisions(kwargs['task']):
@@ -878,7 +884,7 @@ class PinRobot(RobotBase):
                 i += 1
                 logging.debug("Keep the previously best q, but without checking for environment collisions.")
                 kwargs['closest_translation_q'] = closest_translation
-                return self.ik_jacobian(eef_pose, self.random_configuration(), gain, damp, max_iter - i, kind, **kwargs)
+                return random_restart(max_iter - i)
             logging.debug("Jacobian ik not successful after maximum number of iterations, fails due to collision.")
             success = False
 
