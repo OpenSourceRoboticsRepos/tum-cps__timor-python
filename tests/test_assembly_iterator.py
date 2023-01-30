@@ -11,7 +11,7 @@ class AssemblyIteratorTest(unittest.TestCase):
         self.modrob_db = ModulesDB.from_name('PROMODULAR')
 
     def test_liu_iterator(self):
-        modrob_iterator = Science2019(self.modrob_db, max_dof=3, max_in_between_link_modules=1)
+        modrob_iterator = Science2019(self.modrob_db, max_dof=3, max_links_between_joints=1)
         lots_of_assemblies = tuple(modrob_iterator)
         assembly_modules = tuple(assembly.internal_module_ids for assembly in lots_of_assemblies)
         self.assertEqual(len(modrob_iterator), 95418)
@@ -34,7 +34,7 @@ class AssemblyIteratorTest(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             # Make sure to prevent instantiating iterators where the preparations alone already take too long
-            iterator = Science2019(self.modrob_db, max_dof=10, max_in_between_link_modules=5)
+            iterator = Science2019(self.modrob_db, max_dof=10, max_links_between_joints=5)
 
     def test_science_paper_liu(self):
         """

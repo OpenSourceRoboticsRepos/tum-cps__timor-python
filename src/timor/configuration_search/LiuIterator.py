@@ -56,7 +56,7 @@ class Science2019(AssemblyIterator):
 
     min_dof: int  # The minimum number of degrees of freedom for any assembly
     max_dof: int  # The maximum allowed number of degrees of freedom for any assembly
-    max_in_between_links: int  # The maximum number of links between two joints in an assembly
+    max_links_between_joints: int  # The maximum number of links between two joints in an assembly
     bases: Tuple[AtomicModule]  # All "base modules" available  in the underlying modules DB
     links: Tuple[AtomicModule]  # All "link modules" available  in the underlying modules DB
     joints: Tuple[AtomicModule]  # All "joint modules" available  in the underlying modules DB
@@ -78,7 +78,7 @@ class Science2019(AssemblyIterator):
     def __init__(self, db: ModulesDB,
                  min_dof: int = 0,
                  max_dof: int = 6,
-                 max_in_between_link_modules: int = 3,
+                 max_links_between_joints: int = 3,
                  max_links_before_first_joint: int = 0,
                  max_links_after_last_joint: int = 0
                  ):
@@ -92,7 +92,7 @@ class Science2019(AssemblyIterator):
         :param max_dof: The maximum number of joints in the robot. The end-effector is not counted as a degree of
           freedom. Changing the default from 6 to another value would mean to differ from the paper. Other than the
           method from the referenced paper, min_dof is not implicitly equal to max_dof.
-        :param max_in_between_link_modules: The maximum number of links between two joints. Default 3 is from Liu paper.
+        :param max_links_between_joints: The maximum number of links between two joints. Default 3 is from Liu paper.
         :param max_links_before_first_joint: The maximum number of links between a base and the first joint.
         :param max_links_after_last_joint: The maximum number of links between the last joint and the end-effector.
         """
@@ -100,7 +100,7 @@ class Science2019(AssemblyIterator):
             raise ValueError("Minimum number of dof cannot be larger than maximum number of dof.")
         self.min_dof = min_dof
         self.max_dof = max_dof
-        self.max_in_between_links = max_in_between_link_modules
+        self.max_links_between_joints = max_links_between_joints
         super().__init__(db)
         bases, links, joints, end_effectors = module_classification.divide_db_in_types(self.db)
         self.bases = alphanumeric_sort_db(bases)
@@ -109,8 +109,8 @@ class Science2019(AssemblyIterator):
         self.end_effectors = alphanumeric_sort_db(end_effectors)
         self._check_db_valid()
         extra_links = int(bool(max_links_before_first_joint > 0)) + int(bool(max_links_after_last_joint > 0))
-        self.lbfj = max_links_before_first_joint
-        self.lalj = max_links_after_last_joint
+        self.max_links_before_first_joint = max_links_before_first_joint
+        self.max_links_after_last_joint = max_links_after_last_joint
         self._state = Indices(base=0, links=np.zeros((max_dof - 1 + extra_links,), np.ushort), joints=0,
                               valid_joint_combination_id=0, eef=0)
         self.module_connects = self._extract_connections()
@@ -256,8 +256,8 @@ class Science2019(AssemblyIterator):
         :return: A tuple of two tuples. The first tuple contains all possible combinations of base and attached links.
             The second tuple contains all possible combinations of static links and end-effector.
         """
-        candidates_base = tuple(lc for lc in self.link_combinations if len(lc) <= self.lbfj)
-        candidates_eef = tuple(lc for lc in self.link_combinations if len(lc) <= self.lalj)
+        candidates_base = tuple(lc for lc in self.link_combinations if len(lc) <= self.max_links_before_first_joint)
+        candidates_eef = tuple(lc for lc in self.link_combinations if len(lc) <= self.max_links_after_last_joint)
         bases = list()
         eefs = list()
         for base in self.bases:
@@ -282,23 +282,23 @@ class Science2019(AssemblyIterator):
         """Extracts possible tuples of links as they could be built in an assembly.
 
         Note: Without any filters, this will generate
-          sum_over_1_max_in_between_links [num_different_links^max_in_between_links]
-        combinations (which may become infeasible large in max_in_between_links is not chosen carefully).
+          sum_over_1_max_in_between_links [num_different_links^max_links_between_joints]
+        combinations (which may become infeasible large in max_links_between_joints is not chosen carefully).
         Even with filters, this can grow rapidly!
         :return: A tuple with all possible (allowed) combinations of links that can be in between two joints
         """
         # NOTE: The liu paper requires at least 1 link module between joint modules. A future implementation could
         #  allow 0 link modules in between joint modules as well.
-        if len(self.links) ** self.max_in_between_links > 1e8:
+        if len(self.links) ** self.max_links_between_joints > 1e8:
             est_id_size = 100  # 2 char string ~100 bytes
             tuple_size = 24
-            combination_size = (self.max_in_between_links * est_id_size + tuple_size) / 1024 ** 2
-            memory = len(self.links) ** self.max_in_between_links * combination_size
+            combination_size = (self.max_links_between_joints * est_id_size + tuple_size) / 1024 ** 2
+            memory = len(self.links) ** self.max_links_between_joints * combination_size
             raise ValueError("You are trying to set up a very large iterator. Even the preparations could consume"
                              f"too much memory. Rough estimate: {memory} MB")
         link_combinations = tuple(itertools.chain.from_iterable(
             itertools.product((link.id for link in self.links), repeat=i)
-            for i in range(1, self.max_in_between_links + 1)
+            for i in range(1, self.max_links_between_joints + 1)
         ))
         # In a chain, we have to check that the distal (male) connector of a link can connect the proximal (female)
         # connector of its successor
@@ -359,7 +359,7 @@ class Science2019(AssemblyIterator):
          Returns a mapping from every possible combination of parent and child joint to link combinations that can be
          in between.
         :return: A mapping from (parent_joint_id, child_joint_id) to a tuple of tuples, each of which contains between
-          one and max_in_between_links integers that index the classes link modules
+          one and max_links_between_joints integers that index the classes link modules
         """
         mapping = dict()
         joint_ids = (mod.id for mod in self.joints)

@@ -209,7 +209,8 @@ class SerializationTests(unittest.TestCase):
         self.constraints = [goal_order, joint_constraints, base_placement, collision, eef_constraint_pose,
                             eef_constraint_v, eef_constraint_all]
 
-    def test_assembly_to_json(self):
+    def test_assembly_to_serialized(self):
+        """Tests both, assembly to pickle and to json"""
         for db_name in ('IMPROV', 'PROMODULAR', 'modrob-gen2'):
             logging.debug(f"Testing with {db_name}")
             db = ModulesDB.from_name(db_name)
@@ -223,16 +224,17 @@ class SerializationTests(unittest.TestCase):
                 self.assertEqual(assembly_description['moduleSet'], db_name)
 
                 reconstructed_assembly = ModuleAssembly.from_json_data(assembly_description, db)
-                new_json = reconstructed_assembly.to_json_data()
+                reconstructed_pickle = pickle.loads(pickle.dumps(assembly))
+                new_jsons = [reconstructed_assembly.to_json_data(), reconstructed_pickle.to_json_data()]
                 for key in assembly_description.keys():
-                    print(key, end=': ')
-                    if key == 'basePose':
-                        np_test.assert_array_equal(new_json[key][0], assembly_description[key][0])
-                    elif key == 'moduleConnection':
-                        # JSON doesn't know sets, but the order of connections doesn't matter
-                        self.assertEqual(set(new_json[key]), set(assembly_description[key]))
-                    else:
-                        self.assertEqual(new_json[key], assembly_description[key])
+                    for new_json in new_jsons:
+                        if key == 'basePose':
+                            np_test.assert_array_equal(new_json[key][0], assembly_description[key][0])
+                        elif key == 'moduleConnection':
+                            # JSON doesn't know sets, but the order of connections doesn't matter
+                            self.assertEqual(set(new_json[key]), set(assembly_description[key]))
+                        else:
+                            self.assertEqual(new_json[key], assembly_description[key])
 
                 np_test.assert_array_equal(assembly.adjacency_matrix, reconstructed_assembly.adjacency_matrix)
                 self.assertEqual(assembly.base_module.id, reconstructed_assembly.base_module.id)
@@ -361,19 +363,6 @@ class SerializationTests(unittest.TestCase):
                 self.assertEqual(set(g.id for g in task.goals), set(g.id for g in another_copy.goals))
                 self.assertEqual(set(type(c) for c in task.constraints),
                                  set(type(c) for c in another_copy.constraints))
-
-    def test_pickle_assembly(self):
-        """Tests whether an assembly can be pickled and unpickled"""
-        assembly = prebuilt_robots.get_six_axis_assembly()
-        pickled = pickle.dumps(assembly)
-        unpickled = pickle.loads(pickled)
-        self.assertEqual(len(assembly.db), len(unpickled.db))
-        self.assertEqual(set(m.id for m in assembly.db), set(m.id for m in unpickled.db))
-        self.assertEqual(assembly.base_connector.id, unpickled.base_connector.id)
-        self.assertTrue((assembly.adjacency_matrix == unpickled.adjacency_matrix).all())
-        self.assertTrue(pin_models_functionally_equal(assembly.robot.model, unpickled.robot.model))
-        self.assertTrue(pin_geometry_models_structurally_equal(assembly.robot.collision, unpickled.robot.collision))
-        self.assertAlmostEqual(pin_geometry_models_functionally_equal(assembly.robot, unpickled.robot), 0)
 
     def test_pickle_robot(self):
         """Tests whether the kinematic model remains when pickling - geometry cannot be preserved at the moment"""
