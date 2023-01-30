@@ -3,39 +3,39 @@ import random
 import unittest
 
 import numpy as np
-
 from timor.Module import ModuleAssembly, ModulesDB
 from timor.Robot import PinRobot
+from timor.configuration_search import AssemblyFilter
 from timor.task import Goals, Task, Tolerance
 from timor.utilities.dtypes import Trajectory
-from timor.utilities.file_locations import get_module_db_files, get_test_tasks, robots
-from timor.utilities.prebuilt_robots import get_six_axis_modrob
+from timor.utilities.file_locations import get_test_tasks, robots
+from timor.utilities.prebuilt_robots import get_six_axis_assembly
 from timor.utilities.tolerated_pose import ToleratedPose
-from timor.configuration_search import AssemblyFilter
 
 
-class TestFilterAssembliesForTasks(unittest.TestCase):
+class TestFilterRobotsForTasks(unittest.TestCase):
     """Test all robot filters."""
     def setUp(self) -> None:
         random.seed(99)
         np.random.seed(99)
         panda_urdf = robots['panda'].joinpath('urdf').joinpath('panda.urdf')
-        self.panda = PinRobot.from_urdf(panda_urdf, robots['panda'].parent)
-        self.modrob = get_six_axis_modrob()
-        self.panda_fk = tuple(self.panda.fk(q)
-                              for q in (self.panda.random_configuration() for _ in range(30))
-                              if not self.panda.has_self_collision(q)
+        self.panda_assembly = \
+            ModuleAssembly.from_monolithic_robot(PinRobot.from_urdf(panda_urdf, robots['panda'].parent))
+        self.modrob_assembly = get_six_axis_assembly()
+        self.panda_fk = tuple(self.panda_assembly.robot.fk(q)
+                              for q in (self.panda_assembly.robot.random_configuration() for _ in range(30))
+                              if not self.panda_assembly.robot.has_self_collision(q)
                               )
 
-        gen2_db = ModulesDB.from_file(*get_module_db_files('modrob-gen2'))
-        self.zero_joint_robot = ModuleAssembly(gen2_db, ['105']).to_pin_robot()  # This is only a base
+        gen2_db = ModulesDB.from_name('modrob-gen2')
+        self.zero_joint_assembly = ModuleAssembly(gen2_db, ['105'])  # This is only a base
 
         test_data = get_test_tasks()
         self.task_files = test_data["task_files"]
         self.asset_dir = test_data["asset_dir"]
 
     def test_ik_filter(self):
-        test_filter = AssemblyFilter.InverseKinematicsSolvable(max_iter=1500)
+        test_filter = AssemblyFilter.InverseKinematicsSolvable(max_n_tries=5)
         modrob_solved = 0
         num_tests = 20
         for test_task in range(num_tests):
@@ -52,14 +52,16 @@ class TestFilterAssembliesForTasks(unittest.TestCase):
             solves_some = Task.Task(header, goals=goals)
             solves_none = Task.Task(header, goals=goals)
 
-            intermediate_result = AssemblyFilter.IntermediateFilterResults()
-            solves = test_filter.check(self.panda, solves_all, intermediate_result)
+            intermediate_result = AssemblyFilter.IntermediateFilterResults(robot=self.panda_assembly.robot)
+            solves = test_filter.check(self.panda_assembly, solves_all, intermediate_result)
             self.assertTrue(solves)
             self.assertEqual(len(intermediate_result.q_goal_pose), num_goals)
-            self.assertFalse(test_filter.check(self.zero_joint_robot, solves_none,
-                                               AssemblyFilter.IntermediateFilterResults()))
+            self.assertFalse(test_filter.check(self.zero_joint_assembly, solves_none,
+                                               AssemblyFilter.IntermediateFilterResults(
+                                                   robot=self.zero_joint_assembly.robot)))
 
-            solves = test_filter.check(self.modrob, solves_some, AssemblyFilter.IntermediateFilterResults())
+            solves = test_filter.check(self.modrob_assembly, solves_some,
+                                       AssemblyFilter.IntermediateFilterResults(robot=self.modrob_assembly.robot))
             if solves:
                 logging.debug("Was successfully solved")
                 modrob_solved += 1
@@ -72,7 +74,7 @@ class TestFilterAssembliesForTasks(unittest.TestCase):
         test_filter = AssemblyFilter.JointLimitsMet()
 
         time_steps = 1000
-        robot = self.modrob
+        robot = self.modrob_assembly.robot
         dt = .1
         t_wait = Trajectory(t=dt, q=np.zeros((time_steps, robot.njoints)))
         q_edge_case = np.empty((time_steps, robot.njoints), dtype=float)
@@ -96,8 +98,9 @@ class TestFilterAssembliesForTasks(unittest.TestCase):
 
         for trajectory, passes in ((t_wait, True), (t_edge_case, True), (t_failing, False)):
             intermediate_result = AssemblyFilter.IntermediateFilterResults(
-                trajectory=AssemblyFilter.EternalResult({'some_goal_id': trajectory}))
-            self.assertEqual(passes, test_filter._check(robot, None, intermediate_result))
+                trajectory=AssemblyFilter.EternalResult({'some_goal_id': trajectory}),
+                robot=robot)
+            self.assertEqual(passes, test_filter._check(self.modrob_assembly, None, intermediate_result))
 
 
 if __name__ == '__main__':

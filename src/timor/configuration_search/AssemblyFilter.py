@@ -8,9 +8,11 @@ from enum import Enum
 from typing import Collection, Generator, Iterable, List, Tuple, Type, Union
 
 import numpy as np
+
+from timor import ModuleAssembly
 from timor.Robot import RobotBase
 from timor.task import Goals, Task
-from timor.utilities import dtypes, logging
+from timor.utilities import dtypes
 
 GOALS_WITH_POSE = Union[Goals.At, Goals.Reach]
 
@@ -67,12 +69,13 @@ class ResultType(Enum):
     q_goal_pose = 0
     tau_static = 1
     trajectory = 2
+    robot = 3
 
 
 @dataclass
 class IntermediateFilterResults:
     """
-    Keeps track of intermediate results for a robot.
+    Keeps track of intermediate results for a assembly.
 
     E.g. if the inverse kinematics for certain goals were already calculated, but a complete trajectory was not.
     """
@@ -85,6 +88,8 @@ class IntermediateFilterResults:
     #   or maps a Follow-goal id on a trajectory
     trajectory: EternalResult[Union[Tuple[str, str], str], dtypes.Trajectory] = \
         field(default_factory=lambda: EternalResult())
+    # RobotBase object created
+    robot: RobotBase = None
 
     _filters_validated: List[AssemblyFilter] = field(default_factory=lambda: list())
     __allow_overwriting: bool = False
@@ -139,7 +144,6 @@ def _allow_alter_results(intermediate_result: IntermediateFilterResults):
 
     :param intermediate_result: An IntermediateFilterResults object that should be editable within a context
     """
-    logging.debug("Entering context manager to allow changes to intermediate results.")
     try:
         intermediate_result._IntermediateFilterResults__allow_overwriting = True
         yield intermediate_result
@@ -149,16 +153,19 @@ def _allow_alter_results(intermediate_result: IntermediateFilterResults):
 
 class AssemblyFilter(ABC):
     """
-    An interface to define robot filters.
+    An interface to define assembly filters.
 
     An idea derived from the paper "Effortless creation of safe robots from Modules through self-programming and
     self-verification" by Althoff, Giusti, Liu, Pereira [2019]
 
     Assemblies (=partial solutions) to tasks can be piped through a filter that performs specific checks to quickly
-    evaluate obviously infeasible robots before applying an expensive full-check and solution generation.
+    evaluate obviously infeasible assemblies before applying an expensive full-check and solution generation.
 
     They are not intended to solve a problem completely but should be combined with a more powerful but most likely
-    slower optimizer for all robots/module assemblies not discarded by the hierarchical filter.
+    slower optimizer for all module assemblies not discarded by the hierarchical filter.
+
+    Filters are intended to be called by planners - and are designed to be applied hierarchically, passing intermediate
+    results from one to another.
     """
 
     # TODO: Check in Planner that a chain of filters provides coming requirements
@@ -178,7 +185,7 @@ class AssemblyFilter(ABC):
         self._passed: int = 0
         self._failed: int = 0
 
-    def check(self, robot: RobotBase, task: Task.Task, results: IntermediateFilterResults) -> bool:
+    def check(self, assembly: ModuleAssembly, task: Task.Task, results: IntermediateFilterResults) -> bool:
         """
         The default use of a AssemblyFilter.
 
@@ -186,35 +193,33 @@ class AssemblyFilter(ABC):
 
         .. code-block:: python
 
-            if filter_instance.check(robot):
+            if filter_instance.check(assembly):
                 go_on
             else:
                 discard_solution.
 
         All intermediate results obtained when checking will be stored
 
-        :param robot: A robot to be checked
-        :param task: The task that should be solved by the robot
+        :param assembly: A assembly to be checked
+        :param task: The task that should be solved by the assembly
         :param results: An intermediate results object with previous calculations. New calcualtions by this filter will
           be added to this object.
-        :returns: True if the robot is possible valid. False iff the robot is certainly not valid.
+        :returns: True if the assembly is possible valid. False iff the assembly is certainly not valid.
         :raises: FilterNotApplicableException
         """
         if any(self._applies(goal) for goal in task.goals):
-            passes = self._check(robot, task, results)
+            passes = self._check(assembly, task, results)
         elif len(task.goals) == 0:
             passes = True
         else:  # The filter is not applicable to the solution
             if self.skip_not_applicable:
-                logging.debug(f"Filter {self.__class__.__name__} is not applicable to task {task.id}. Skipping.")
                 passes = True
             else:
-                raise FilterNotApplicableException(f"{self.__class__.__name__} not applicable on task {task.id}.")
+                raise FilterNotApplicableException(f"{self.__class__.__name__} not applicable on "
+                                                   f"task {task.header.ID}.")
         if passes:
-            logging.debug(f"Filter {self.__class__.__name__} passed for task {task.id}.")
             self._passed += 1
         else:
-            logging.debug(f"Filter {self.__class__.__name__} failed for task {task.id}.")
             self._failed += 1
         return passes
 
@@ -234,12 +239,12 @@ class AssemblyFilter(ABC):
 
     @property
     def failed(self) -> int:
-        """A counter on how many robots were dropped by this filter."""
+        """A counter on how many assemblies were dropped by this filter."""
         return self._failed
 
     @property
     def passed(self) -> int:
-        """A counter on how many robots passed (including were skipped by) this filter."""
+        """A counter on how many assemblies passed (including were skipped by) this filter."""
         return self._passed
 
     @property
@@ -262,16 +267,32 @@ class AssemblyFilter(ABC):
             return goal_type in self.goal_types_filtered.__args__
 
     @abstractmethod
-    def _check(self, robot: RobotBase, task: Task.Task, results: IntermediateFilterResults) -> bool:
+    def _check(self, assembly: ModuleAssembly, task: Task.Task, results: IntermediateFilterResults) -> bool:
         """
-        The logic of the filter. Returns False if the robot fails, true else. Used only be self.check
+        The logic of the filter. Returns False if the assembly fails, true else. Used only be self.check
         """
+
+
+class RobotCreationFilter(AssemblyFilter):
+    """Filter to explicitly create a robot object for a given assembly."""
+
+    provides = (ResultType.robot, )
+    requires = ()
+
+    def _check(self, assembly: ModuleAssembly, task: Task.Task, results: IntermediateFilterResults) -> bool:
+        """Turns assembly into a robot and stores it in the intermediate results."""
+        results.robot = assembly.robot
+        return True
+
+    def _applies(self, goal: Goals.GoalBase) -> bool:
+        """Robot can be created for any goal"""
+        return True
 
 
 class GoalByGoalFilter(AssemblyFilter, abc.ABC):
     """The superclass for all filters that check a condition in a task goal by goal."""
 
-    def _check(self, robot: RobotBase, task: Task.Task, results: IntermediateFilterResults) -> bool:
+    def _check(self, assembly: ModuleAssembly, task: Task.Task, results: IntermediateFilterResults) -> bool:
         """Perform a validity check on all goals in sequence and interrupts if one fails.
 
         Takes over the looping and separation of goals that are already solved and just need to be checked
@@ -282,15 +303,15 @@ class GoalByGoalFilter(AssemblyFilter, abc.ABC):
             if len(self.provides) > 0 and \
                     all(goal.id in results.__getattribute__(provided.name) for provided in self.provides):
                 # In this case, it is sufficient to check already existing intermediate results
-                valid &= self._check_given(robot, goal, results)
+                valid &= self._check_given(assembly, goal, results)
             else:
-                valid &= self._check_goal(robot, goal, results)
+                valid &= self._check_goal(assembly, goal, results)
             if not valid:
                 return False
         return True
 
     @abstractmethod
-    def _check_given(self, robot: RobotBase, goal: Goals.GoalBase, results: IntermediateFilterResults):
+    def _check_given(self, assembly: ModuleAssembly, goal: Goals.GoalBase, results: IntermediateFilterResults):
         """Checks a predefined solution.
 
         Called when all required calculations for this filter already have been done: In this case, check if they
@@ -298,92 +319,97 @@ class GoalByGoalFilter(AssemblyFilter, abc.ABC):
         """
 
     @abstractmethod
-    def _check_goal(self, robot: RobotBase, goal: Goals.GoalBase, results: IntermediateFilterResults):
+    def _check_goal(self, assembly: ModuleAssembly, goal: Goals.GoalBase, results: IntermediateFilterResults):
         """The same logic as _check, but performed on a single goal that this filter can work with."""
 
 
 class InverseKinematicsSolvable(GoalByGoalFilter):
     """
-    Checks whether all goal poses can be theoretically reached by the robot without colliding with itself.
+    Checks whether all goal poses can be theoretically reached by the assembly without colliding with itself.
 
     Does not check for collisions with the environment.
-    Does only work with goals that have one pose at most. Filtering robots based on target trajectories needs to be
+    Does only work with goals that have one pose at most. Filtering assemblies based on target trajectories needs to be
     done within another class.
     """
 
-    requires: Tuple[ResultType] = ()
+    requires: Tuple[ResultType] = (ResultType.robot,)
     provides: Tuple[ResultType] = (ResultType.q_goal_pose,)
     goal_types_filtered: Collection[Type[Goals.GoalBase]] = GOALS_WITH_POSE
-    max_iter: int
+    max_n_tries: int  # TODO @Jonathan: To be replaced by num_iter as soon as base opt branch is merged
 
-    def __init__(self, max_iter: int = 1000, skip_not_applicable: bool = True):
+    def __init__(self, max_n_tries: int = 3, skip_not_applicable: bool = True):
         """Initialize the filter on inverse kinematics
 
-        :param max_iter: Maximum number of iterations within a numeric inverse kinematics calculations to do before
+        :param max_n_tries: Maximum number of inverse kinematics calculations to do, each with random init q, before
           giving up.
         """
-        assert max_iter >= 1
-        self.max_iter = int(max_iter)
+        assert max_n_tries >= 1
+        self.max_n_tries = max_n_tries
         super().__init__(skip_not_applicable)
 
-    def _check_given(self, robot: RobotBase, goal: Goals.GoalBase, results: IntermediateFilterResults):
+    def _check_given(self, assembly: ModuleAssembly, goal: Goals.GoalBase, results: IntermediateFilterResults):
         """Just checks that the goal pose is reached without self collisions"""
         if not self._applies_to_type(type(goal)):
             return True  # Not applicable, so filter is not invalid
-        is_pose = robot.fk(results.q_goal_pose[goal.id])
-        return goal.goal_pose.valid(is_pose) and not robot.has_self_collision()
+        is_pose = results.robot.fk(results.q_goal_pose[goal.id])
+        return goal.goal_pose.valid(is_pose) and not results.robot.has_self_collision()
 
-    def _check_goal(self, robot: RobotBase, goal: GOALS_WITH_POSE, results: IntermediateFilterResults) -> bool:
+    def _check_goal(self, assembly: ModuleAssembly, goal: GOALS_WITH_POSE, results: IntermediateFilterResults) -> bool:
         """Performs the check whether the goals are valid.
 
-        Robots pass if and only if, for all goal poses, a self-collision free inverse kinematics solution can be
+        Assemblies pass if and only if, for all goal poses, a self-collision free inverse kinematics solution can be
         found. Writes an inverse kinematics solution for the goal pose to the goal, if it finds one.
         """
-        q, valid = robot.ik(goal.goal_pose, q_init=robot.random_configuration(), max_iter=self.max_iter)
-        if valid:
-            results.q_goal_pose[goal.id] = q
-        return valid
+        valid = False
+        for _ in range(self.max_n_tries):
+            q, valid = results.robot.ik(goal.goal_pose, q_init=results.robot.random_configuration())
+            valid &= not results.robot.has_self_collision(q)
+            if valid:
+                break
+        if not valid:
+            return False
+
+        results.q_goal_pose[goal.id] = q
+        return True
 
 
 class StaticTorquesValid(GoalByGoalFilter):
     """
-    Checks whether the static torques for robot joints in a certain configuration are within the torque limits.
+    Checks whether the static torques for assembly joints in a certain configuration are within the torque limits.
 
     Currently, operates without static forces ==> gravity only.
     """
 
-    requires: Tuple[ResultType] = (ResultType.q_goal_pose,)
+    requires: Tuple[ResultType] = (ResultType.q_goal_pose, ResultType.robot)
     provides: Tuple[ResultType] = (ResultType.tau_static,)
     goal_types_filtered: Collection[Type[Goals.GoalBase]] = GOALS_WITH_POSE
 
-    def _check_given(self, robot: RobotBase, goal: Goals.GoalBase, results: IntermediateFilterResults):
+    def _check_given(self, assembly: ModuleAssembly, goal: Goals.GoalBase, results: IntermediateFilterResults):
         tau = results.tau_static[goal.id]
-        return (np.abs(tau) <= robot.joint_torque_limits).all()
+        return (np.abs(tau) <= results.robot.joint_torque_limits).all()
 
-    def _check_goal(self, robot: RobotBase, goal: Goals.GoalBase, results: IntermediateFilterResults):
-        """Calculates static torques in a goal position and compares them to the robot limits.
+    def _check_goal(self, assembly: ModuleAssembly, goal: Goals.GoalBase, results: IntermediateFilterResults):
+        """Calculates static torques in a goal position and compares them to the robot assembly limits.
 
-        Writes the static torques to the intermediate results if the filter passes.
+        Writes the static torques to the intermediate results.
         """
         q = results.q_goal_pose[goal.id]
-        robot.update_configuration(q)
-        tau = robot.static_torque(q)
-        passes = (np.abs(tau) <= robot.joint_torque_limits).all()
-        if passes:
-            results.tau_static[goal.id] = tau
-        return passes
+        results.robot.update_configuration(q)
+        tau = results.robot.static_torque(q)
+        results.tau_static[goal.id] = tau
+        return (np.abs(tau) <= results.robot.joint_torque_limits).all()
 
 
 class JointLimitsMet(AssemblyFilter):
     """
-    Checks whether a robot's joint (position, velocity) and the torque limits are held for a trajectory.
+    Checks whether a assembly's joint (position, velocity) and the torque limits are held for a trajectory.
     """
 
-    requires: Tuple[ResultType] = (ResultType.trajectory,)
+    requires: Tuple[ResultType] = (ResultType.trajectory, ResultType.robot)
     provides: Tuple[ResultType] = ()
-    goal_types_filtered: Collection[Type[Goals.GoalBase]] = tuple()  # Todo: Replace by Follow goal
+    goal_types_filtered: Collection[Type[Goals.GoalBase]] = tuple()  # TODO: Implement trajectory goals
 
-    def _check(self, robot: RobotBase, task: Task.Task, results: IntermediateFilterResults) -> bool:
+    def _check(self, assembly: ModuleAssembly, task: Task.Task, results: IntermediateFilterResults) -> bool:
         """Performs the check whether the joint limits are met.
 
         Returns true if and only if joint limits, velocity limits and torque limits are held for all trajectories in
@@ -393,15 +419,15 @@ class JointLimitsMet(AssemblyFilter):
         valid = True
         for trajectory in results.trajectory.values():
             q, dq, ddq = trajectory.q, trajectory.dq, trajectory.ddq
-            q_valid = robot.q_in_joint_limits(q)
-            dq_valid = np.all(np.abs(dq) <= robot.joint_velocity_limits)
-            ddq_valid = np.all(np.abs(ddq) <= robot.joint_acceleration_limits)
+            q_valid = results.robot.q_in_joint_limits(q)
+            dq_valid = np.all(np.abs(dq) <= results.robot.joint_velocity_limits)
+            ddq_valid = np.all(np.abs(ddq) <= results.robot.joint_acceleration_limits)
             valid = valid and q_valid and dq_valid and ddq_valid
             if not valid:
                 return False
 
-            tau = np.vstack([robot.id(p, v, a) for p, v, a in zip(q, dq, ddq)])
-            valid = valid and (np.abs(tau) < robot.joint_torque_limits).all()
+            tau = np.vstack([results.robot.id(p, v, a) for p, v, a in zip(q, dq, ddq)])
+            valid = valid and (np.abs(tau) < results.robot.joint_torque_limits).all()
 
         return valid
 
