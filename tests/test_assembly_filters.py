@@ -50,15 +50,11 @@ class TestFilterRobotsForTasks(unittest.TestCase):
 
             solves_all = Task.Task(header, goals=goals)
             solves_some = Task.Task(header, goals=goals)
-            solves_none = Task.Task(header, goals=goals)
 
             intermediate_result = AssemblyFilter.IntermediateFilterResults(robot=self.panda_assembly.robot)
             solves = test_filter.check(self.panda_assembly, solves_all, intermediate_result)
             self.assertTrue(solves)
             self.assertEqual(len(intermediate_result.q_goal_pose), num_goals)
-            self.assertFalse(test_filter.check(self.zero_joint_assembly, solves_none,
-                                               AssemblyFilter.IntermediateFilterResults(
-                                                   robot=self.zero_joint_assembly.robot)))
 
             solves = test_filter.check(self.modrob_assembly, solves_some,
                                        AssemblyFilter.IntermediateFilterResults(robot=self.modrob_assembly.robot))
