@@ -140,7 +140,7 @@ class Science2019(AssemblyIterator):
         :raises: StopIteration
         """
         modules = list()
-        if self.state.base >= len(self.bases):
+        if self.state.base >= len(self.augmented_bases):
             raise StopIteration
         modules.extend(self.augmented_bases[self.state.base])
 
@@ -411,7 +411,7 @@ class Science2019(AssemblyIterator):
 
     def _increment_end_effector(self):
         """Iterates over end effectors available"""
-        if self.state.eef < len(self.end_effectors) - 1:
+        if self.state.eef < len(self.augmented_end_effectors) - 1:
             self.state.eef += 1
         else:
             self.state.eef = 0
