@@ -5,7 +5,7 @@ from abc import ABC, abstractmethod
 import contextlib
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Collection, Generator, Iterable, List, Tuple, Type, Union, get_args
+from typing import Collection, Generator, Iterable, List, Tuple, Type, Union
 
 import numpy as np
 from timor.Robot import RobotBase
@@ -255,7 +255,11 @@ class AssemblyFilter(ABC):
 
     def _applies_to_type(self, goal_type: Type[Goals.GoalBase]) -> bool:
         """Utility wrapper: Can this type be filtered by this filter?"""
-        return goal_type in get_args(self.goal_types_filtered)
+        try:
+            goal_type in self.goal_types_filtered
+        except TypeError:
+            # This is the case when goal_types_filtered is of UnionType (which cannot be checked prior to python 3.10)
+            return goal_type in self.goal_types_filtered.__args__
 
     @abstractmethod
     def _check(self, robot: RobotBase, task: Task.Task, results: IntermediateFilterResults) -> bool:
@@ -324,7 +328,7 @@ class InverseKinematicsSolvable(GoalByGoalFilter):
 
     def _check_given(self, robot: RobotBase, goal: Goals.GoalBase, results: IntermediateFilterResults):
         """Just checks that the goal pose is reached without self collisions"""
-        if not isinstance(goal, get_args(GOALS_WITH_POSE)):
+        if not self._applies_to_type(type(goal)):
             return True  # Not applicable, so filter is not invalid
         is_pose = robot.fk(results.q_goal_pose[goal.id])
         return goal.goal_pose.valid(is_pose) and not robot.has_self_collision()
