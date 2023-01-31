@@ -25,7 +25,7 @@ def prepare_for_user_study(db: ModulesDB) -> ModulesDB:
 def default_filters(task: Task.Task) -> Tuple[AssemblyFilter.AssemblyFilter, ...]:
     """Returns the default filters used in the user study."""
     create_robot = AssemblyFilter.RobotCreationFilter()
-    ik_simple = AssemblyFilter.InverseKinematicsSolvable(ignore_self_collision=True)
+    ik_simple = AssemblyFilter.InverseKinematicsSolvable(ignore_self_collision=True, max_iter=150, max_n_tries=3)
     ik_complex = AssemblyFilter.InverseKinematicsSolvable(task=task, max_iter=5000, max_n_tries=100,
                                                           check_static_torques=True)
     return create_robot, ik_simple, ik_complex
