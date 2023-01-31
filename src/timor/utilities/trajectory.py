@@ -7,7 +7,9 @@ import numpy as np
 from pinocchio.visualize import MeshcatVisualizer
 from roboticstoolbox import mstraj
 
-from timor import ToleratedPose
+from timor import ToleratedPose, Transformation
+from timor.task import Tolerance
+from timor.utilities import spatial
 from timor.utilities.errors import TimeNotFoundError
 
 
@@ -281,7 +283,7 @@ class Trajectory:
         for idx in np.linspace(0, len(self) - 1, count_markers, dtype=int):
             self.pose[idx].visualize(viz, name=f"traj_{name_prefix}_{idx}", scale=scale)
 
-        line_positions = np.asarray([p.nominal.translation for ps in zip(self.pose[:-1], self.pose[1:]) for p in ps],
+        line_positions = np.asarray([p.translation for ps in zip(self.nominal_pose[:-1], self.nominal_pose[1:]) for p in ps],
                                     dtype=np.float32).T
         line = meshcat.geometry.LineSegments(
             geometry=meshcat.geometry.PointsGeometry(position=line_positions, color=np.ones(line_positions.shape)),
@@ -301,6 +303,10 @@ class Trajectory:
         return self.pose is not None
 
     @property
+    def is_tolerated_poses(self) -> bool:
+        return self.is_poses and isinstance(self.pose[0], ToleratedPose)
+
+    @property
     def is_q(self) -> bool:
         """Does this trajectory enforce a configuration"""
         return self.q is not None
@@ -309,6 +315,13 @@ class Trajectory:
     def has_goals(self) -> bool:
         """Does this trajectory refer to goal2time"""
         return len(self.goal2time) > 0
+
+    @property
+    def nominal_pose(self) -> np.array:
+        """Return an 1D Array of transformations."""
+        if self.is_tolerated_poses:
+            return np.fromiter((p.nominal for p in self.pose), Transformation, len(self))
+        return self.pose
 
     def get_at_time(self, time: float) -> 'Trajectory':
         """Returns state at desired time."""
@@ -344,3 +357,60 @@ class Trajectory:
         if "pose" in data:
             data["pose"] = np.asarray(tuple(ToleratedPose.from_json_data(P) for P in data.pop("pose")))
         return Trajectory(**data)
+
+    @staticmethod
+    def trapezoidal_poses(via_poses, v_max, a_max, sample_time, tolerance=Tolerance.DEFAULT_SPATIAL):
+        """
+        Create a trapezoidal trajectory that stops at each of the via poses
+
+        and limits to v_max and a_max in translation speed.
+        """
+
+        t_acc = v_max / a_max  # Time to accelerate to sampled velocity given sampled acceleration
+        trap_traj = Trajectory(t=np.asarray((0., )), pose=np.asarray((ToleratedPose(via_poses[0], tolerance), )))
+        for start, stop in zip(via_poses[:-1], via_poses[1:]):
+            distance = stop.distance(start).translation_euclidean
+            # Pure a/deceleration or with coasting phase?
+            if distance < a_max * t_acc ** 2:  # Just a/decelerate if distance <= 2 * 1/2 a t_acc**2
+                t_mid = np.sqrt(2 * distance / 2 / a_max)  # during acceleration: s = 1/2 a_max t**2
+                t_total = 2 * t_mid
+                ts_acc = np.arange(0., t_mid, sample_time)
+                ts_coast = np.asarray(())
+                ts_decc = np.arange(ts_acc[-1] + sample_time, t_total, sample_time)
+            else:  # With coasting
+                t_total = 2 * t_acc + (distance - a_max * t_acc ** 2) / v_max
+                ts_acc = np.arange(0., t_acc, sample_time)
+                ts_coast = np.arange(ts_acc[-1] + sample_time, t_total - t_acc, sample_time)
+                if len(ts_coast) >= 1:  # Special case if t_coast < timeStepSize
+                    ts_decc = np.arange(ts_coast[-1] + sample_time, t_total, sample_time)
+                else:
+                    ts_decc = np.arange(ts_acc[-1] + sample_time, t_total, sample_time)
+
+            assert ts_acc[0] == 0., "Expected acceleration to start at 0 sec."
+            assert ts_acc[-1] < ts_coast[0] if len(ts_coast) > 0 else ts_acc[-1] < ts_decc[0], \
+                "Expected coast / deceleration to start after acceleration."
+            assert ts_coast[-1] < ts_decc[0] if len(ts_coast) > 0 else True, "Expected deceleration after coast."
+
+            # Acceleration equ: s * distance = .5 a_max t**2
+            s_acc = (.5 * a_max * ts_acc ** 2) / distance
+            assert s_acc[0] == 0., "Expected acceleration to start at 0."
+            # Coasting equ: s * distance = .5 a_max t_acc**2 + v_max (t-t_acc)
+            s_coast = (.5 * a_max * t_acc ** 2 + v_max * (ts_coast - t_acc)) / distance
+            assert s_acc[-1] < s_coast[0] if len(s_coast) > 0 else True, "Expected coast to start after acc."
+            # Deceleration equ: start + s * distance = stop - .5 a_max (t_total - t)**2
+            s_decc = 1 - (.5 * a_max * (t_total - ts_decc) ** 2) / distance
+            assert s_coast[-1] < s_decc[0] if len(s_coast) > 0 else s_acc[-1] < s_decc[0], \
+                "Expected deceleration after coast or acceleration."
+            assert s_decc[-1] <= 1., "Expected deceleration to stop at about 1."
+
+            # locally acc starts at 0. but need to be after previous step
+            trap_traj += Trajectory(t=np.asarray(ts_acc), pose=np.asarray(tuple(
+                ToleratedPose(start.interpolate(stop, a), tolerance) for a in s_acc)))
+            trap_traj += Trajectory(t=np.asarray(ts_coast), pose=np.asarray(tuple(
+                ToleratedPose(start.interpolate(stop, a), tolerance) for a in s_coast)))
+            trap_traj += Trajectory(t=np.asarray(ts_decc), pose=np.asarray(tuple(
+                ToleratedPose(start.interpolate(stop, a), tolerance) for a in s_decc)))
+            trap_traj += Trajectory(t=np.asarray((0., )),
+                                    pose=np.asarray((ToleratedPose(stop, tolerance),)))  # Add last step w/out movement
+
+        return trap_traj
