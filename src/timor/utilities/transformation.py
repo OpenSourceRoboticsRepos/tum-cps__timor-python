@@ -328,6 +328,10 @@ class Transformation:
         """Defaults to numpy"""
         return self.homogeneous.__str__()
 
+    def __repr__(self):
+        """Show transformation as homog. matrix in debug mode"""
+        return str(self)
+
     def visualize(self, viz: 'pin.visualize.MeshcatVisualizer', name: str,
                   scale: float = 1., text: Optional[str] = None):
         """

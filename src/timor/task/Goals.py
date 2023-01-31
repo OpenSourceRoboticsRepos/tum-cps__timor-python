@@ -431,6 +431,8 @@ class Follow(GoalWithDuration):
         """
         Follow a given trajectory.
         """
+        if not trajectory.is_poses or not isinstance(trajectory.pose[0], ToleratedPose):
+            raise ValueError("Expect trajectory with tolerated poses")
         if trajectory.is_timed:
             duration = trajectory[-1].t - trajectory[0].t
         else:
