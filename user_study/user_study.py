@@ -100,13 +100,14 @@ def welcome_user() -> None:
 
 
 def main():
+    """Main function of the user study."""
     db = prepare_for_user_study(ModulesDB.from_name(DB))
     timor_logging.setLevel(logging.ERROR)
 
     username = None
     while username is None:
         username = input("Please enter your name: ")
-        letters = string.ascii_lowercase + string.ascii_uppercase
+        letters = string.ascii_lowercase + string.ascii_uppercase + ' -_,'
         if any(letter not in letters for letter in username):
             print("Only ascii letters are allowed for a username.")
             username = None

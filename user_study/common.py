@@ -1,9 +1,9 @@
 from pathlib import Path
-from typing import Iterable, List, Optional, Tuple
+from typing import Iterable, List, Tuple
 
 import numpy as np
 
-from timor import ModulesDB, ModuleAssembly, Task
+from timor import Goals, ModulesDB, ModuleAssembly, Task
 from timor.configuration_search import AssemblyFilter
 
 BASE_MODULE = '103'
@@ -31,6 +31,30 @@ def default_filters(task: Task.Task) -> Tuple[AssemblyFilter.AssemblyFilter, ...
     return create_robot, ik_simple, ik_complex
 
 
+def evaluate(assembly: ModuleAssembly, task: Task.Task, info: bool = True) -> Tuple[List[np.ndarray], int, float]:
+    """Evaluates a user guess and prints the result."""
+    q_goals = []
+    successes = 0
+    cost = sum(m.mass for m in assembly.module_instances)
+    for goal in task.goals:
+        assert isinstance(goal, Goals.At), "Error in the user study, unexpected goal."
+        q, success = assembly.robot.ik(goal.goal_pose, max_iter=1000, ignore_self_collision=True)
+        if success:  # We don't even try if we do not find a solution without collisions
+            q, success = assembly.robot.ik(goal.goal_pose, task=task, q_init=q, max_iter=5000, max_n_tries=100)
+        if success:
+            successes += 1
+            if info:
+                print("You found a valid configuration for goal {}!".format(goal.id))
+        else:
+            if info:
+                print("You did not find a valid configuration for goal {}.".format(goal.id))
+        q_goals.append(q)
+    if info:
+        print("The total cost of your configuration is {}.".format(cost))
+        print("You can see your configuration in the meshcat viewer.")
+    return q_goals, successes, cost
+
+
 def eval_with_filters(assembly: ModuleAssembly, task: Task.Task, filters: Tuple[AssemblyFilter.AssemblyFilter, ...],
                       verbose: bool = False) -> Tuple[AssemblyFilter.IntermediateFilterResults, int]:
     """Evaluates whether the assembly is a valid solution for the task.
@@ -40,7 +64,6 @@ def eval_with_filters(assembly: ModuleAssembly, task: Task.Task, filters: Tuple[
     :param filters: The filters to apply to the assembly in evaluation
     :param verbose: Whether to print information to the console
     """
-    q_goals = []
     success, results = run_filters(filters, assembly, task)
     if verbose:
         raise NotImplementedError("Verbose mode not implemented")
