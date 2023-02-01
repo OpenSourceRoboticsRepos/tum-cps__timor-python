@@ -373,7 +373,10 @@ class InverseKinematicsSolvable(GoalByGoalFilter):
         if not self._applies_to_type(type(goal)):
             return True  # Not applicable, so filter is not invalid
         is_pose = results.robot.fk(results.q_goal_pose[goal.id])
-        return goal.goal_pose.valid(is_pose) and not results.robot.has_self_collision()
+        passes = goal.goal_pose.valid(is_pose) and not results.robot.has_self_collision()
+        if 'task' in self.kwargs:
+            passes &= not results.robot.has_collisions(self.kwargs['task'])
+        return passes
 
     def _check_goal(self, assembly: ModuleAssembly, goal: GOALS_WITH_POSE, results: IntermediateFilterResults) -> bool:
         """Performs the check whether the goals are valid.
@@ -383,7 +386,7 @@ class InverseKinematicsSolvable(GoalByGoalFilter):
         """
         q, valid = results.robot.ik(goal.goal_pose, **self.kwargs.copy())
         results.q_goal_pose[goal.id] = q
-        return True
+        return valid
 
 
 class StaticTorquesValid(GoalByGoalFilter):

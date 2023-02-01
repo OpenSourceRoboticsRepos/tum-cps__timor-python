@@ -321,8 +321,6 @@ class RobotBase(abc.ABC):
         """
         Computes the inverse kinematics (joint angles for a given goal destination).
 
-        :note: Be careful, as this currently only optimizes for position, not orientation!
-
         :param eef_pose: Desired end effector pose with tolerances.
         :param q_init: Initial joint angles to start searching from. If not given, uses current configuration
         :param max_iter: Maximum number of iterations before the algorithm gives up. If max_n_tries is larger than 1,
