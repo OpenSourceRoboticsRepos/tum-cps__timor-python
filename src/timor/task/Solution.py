@@ -5,9 +5,10 @@ from dataclasses import dataclass, field
 import datetime
 import json
 from pathlib import Path
-from typing import Dict, List, Tuple, Union
+from typing import Dict, Iterable, List, Tuple, Union
 
 import jsonschema.exceptions
+from matplotlib import pyplot as plt
 import numpy as np
 import pinocchio as pin
 
@@ -15,13 +16,14 @@ from timor import compress_json_vectors
 from timor.Module import ModuleAssembly
 from timor.Robot import RobotBase
 from timor.task import Constraints, CostFunctions, Goals, Task
+from timor.utilities import logging
 from timor.utilities.dtypes import Lazy, TypedHeader, fuzzy_dict_key_matching, map2path  # noqa: F401
 from timor.utilities.errors import TimeNotFoundError
 from timor.utilities.file_locations import schema_dir
 from timor.utilities.schema import DEFAULT_DATE_FORMAT, get_schema_validator
 from timor.utilities.transformation import Transformation, TransformationLike
 from timor.utilities.trajectory import Trajectory
-from timor.utilities.visualization import MeshcatVisualizerWithAnimation, animation
+from timor.utilities.visualization import MeshcatVisualizerWithAnimation, animation, plot_time_series
 
 
 @dataclass
@@ -355,6 +357,10 @@ class SolutionTrajectory(SolutionBase):
         """The heart of a trajectory solution. Describes robot trajectory to follow in order to solve the task"""
         return self._trajectory
 
+    @property
+    def manipulability(self):
+        return np.asarray(tuple(self.robot.manipulability_index(q) for q in self.trajectory.q))
+
     @trajectory.setter
     def trajectory(self, t: Trajectory):
         """Small type check to prevent invalid solutions. Also resets the validity and calculated cost."""
@@ -363,3 +369,33 @@ class SolutionTrajectory(SolutionBase):
         self._valid.value = None
         self._cost.value = None
         self._trajectory = t
+
+    def plot(self, data: Iterable[str] = ("q", "dq", "ddq")) -> plt.Figure:
+        """
+        Plot time series data about this solution
+
+        :param data: Can be any combination of q, dq, ddq, tau, manipulability, goals
+        :return:
+        """
+        marker = {}
+        time_series = []
+        available = {
+                "q": (self.q, "Configuration q"),
+                "dq": (self.dq, "Joint Velocity dq"),
+                "ddq": (self.ddq, "Joint Acceleration ddq"),
+                "tau": (self.torques, "Joint Torques"),
+                "manipulablility": (self.manipulability, "Manipulability Index"),
+                # "violation":  # Are constraints violated?
+            }
+
+        for d in data:
+            if d == "goals":
+                marker = marker | {t: (g, "red" if g in (failed.id for failed in self.failed_goals) else "green")
+                                   for g, t in self.trajectory.goal2time.items()}
+                logging.info("Showing fulfilled goals in green and failed in red.")
+                continue
+            if d not in available:
+                raise ValueError(f"Cannot plot {d} in solution")
+            time_series.append(available[d])
+
+        return plot_time_series(self.time_steps, time_series, marker)

@@ -256,6 +256,10 @@ class RobotBase(abc.ABC):
         """
 
     @abc.abstractmethod
+    def manipulability_index(self, q: Optional[np.ndarray]):
+        """Calculate the Yoshikawa manipulability index at q."""
+
+    @abc.abstractmethod
     def visualize(self, viz: pin.visualize.MeshcatVisualizer, *args, **kwargs) -> pin.visualize.MeshcatVisualizer:
         """Interface to plot the robot in a meshcat visualizer"""
         return self.plot(viz, *args, **kwargs)
@@ -388,6 +392,13 @@ class PinRobot(RobotBase):
     `Pinocchio <https://github.com/stack-of-tasks/pinocchio>`_ from stack of tasks (pinocchio-python) for modelling
     kinematics and dynamics.
     """
+
+    def manipulability_index(self, q: Optional[np.ndarray] = None):
+        if q is None:
+            q = self.configuration
+
+        J = pin.computeJointJacobian(self.model, self.data, q, self.model.frames[self.tcp].parent)
+        return np.sqrt(np.linalg.det(J @ J.T))
 
     def __init__(self,
                  *,

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # Author: Jonathan Külz
 # Date: 03.03.22
-from typing import Union
+from typing import Dict, Iterable, Tuple, Union
 
+from matplotlib import pyplot as plt
 import meshcat.animation
 import meshcat.geometry
 import numpy as np
@@ -138,7 +139,7 @@ def drawable_coordinate_system(placement: transformation.TransformationLike,
 
 def animation(robot: 'Robot.PinRobot', q: np.ndarray, dt: float,  # pragma: no cover # noqa: F821
               visualizer: Union[pin.visualize.MeshcatVisualizer,
-                                MeshcatVisualizerWithAnimation] = None) -> MeshcatVisualizerWithAnimation:
+              MeshcatVisualizerWithAnimation] = None) -> MeshcatVisualizerWithAnimation:
     """
     Creates an animation of a robot movement.
 
@@ -202,3 +203,38 @@ def scene_text(text: str, size: float = 1., **kwargs):
                                  meshcat.geometry.MeshPhongMaterial(map=TextTexture(text, **kwargs),
                                                                     transparent=True,
                                                                     needsUpdate=True))
+
+
+def plot_time_series(times, data: Iterable[Tuple[np.ndarray, str]], marker: Dict[float, Tuple[str, str]] = None) \
+        -> plt.Figure:
+    """
+    Helper to plot time series data
+
+    :param times: Sample times array of N elements
+    :param data: Timeseries, each containing a NxM array of N samples of M-dimensional data at each time in times and
+      an axis label for this data; creates one subplot per timeseries
+    :param marker: A dictionary where keys are times to draw a marking line with label and color at
+    :return: Figure containing all these
+    """
+    if marker is None:
+        marker = {}
+
+    data = tuple(data)
+    f, axes = plt.subplots(len(data), 1, sharex='all')
+
+    for idx, d in enumerate(data):
+        axes[idx].plot(times, d[0])
+        axes[idx].set(ylabel=d[1])
+
+    axes[-1].set(xlabel="Time t [s]")
+
+    for time, marker in marker.items():
+        name, color = marker
+        for ax in axes:
+            ax.axvline(time, c=color)
+            ax.text(time, .9, name, c=color, transform=ax.get_xaxis_transform())
+
+    plt.tight_layout()
+    plt.show()
+
+    return f

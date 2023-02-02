@@ -11,6 +11,7 @@ from timor import ToleratedPose, Transformation
 from timor.task import Tolerance
 from timor.utilities import spatial
 from timor.utilities.errors import TimeNotFoundError
+from timor.utilities.visualization import plot_time_series
 
 
 @dataclass
@@ -239,29 +240,21 @@ class Trajectory:
         :param show_goals_reached: If set to true, the time at which goals are reached is highlighted in the plot
         :return: Figure with a plot of this trajectory.
         """
-        if not self.is_q:
+        time2goal = {t: (g, "blue") for g, t in self.goal2time.items()} if show_goals_reached else {}
+        if self.is_q:
+            return plot_time_series(self.t,
+                                    ((self.q, "Configuration q"),
+                                     (self.dq, "Velocity dq"),
+                                     (self.ddq, "Acceleration ddq")),
+                                    time2goal)
+        elif self.is_poses:
+            return plot_time_series(self.t,
+                                    ((np.asarray(tuple(p.translation for p in self.nominal_pose)), "Position"),
+                                     (np.asarray(tuple(spatial.rot_mat2axis_angle(p.rotation)
+                                                       for p in self.nominal_pose)), "Orientation")),
+                                    time2goal)
+        else:
             raise NotImplementedError("Plot for trajectory with pose not yet implemented")
-
-        f, (ax1, ax2, ax3) = plt.subplots(3, 1, sharex='all')
-        ax1.plot(self.t, self.q)
-        ax2.plot(self.t, self.dq)
-        ax3.plot(self.t, self.ddq)
-
-        ax1.set(ylabel="Configuration q")
-        ax2.set(ylabel="Velocity dq")
-        ax3.set(xlabel="Time [s]", ylabel="Acceleration ddq")
-
-        if show_goals_reached:
-            t_offset = 0.01 * (max(self.t) - min(self.t))
-            for goal_id, goal_time in self.goal2time.items():
-                for ax in (ax1, ax2, ax3):
-                    ax.axvline(goal_time, c='blue')
-                    ax.text(goal_time + t_offset, .9, goal_id, c='blue', transform=ax.get_xaxis_transform())
-
-        plt.tight_layout()
-        plt.show()
-
-        return f
 
     def visualize(self, viz: MeshcatVisualizer, *,
                   name_prefix: str,
@@ -320,7 +313,7 @@ class Trajectory:
     def nominal_pose(self) -> np.array:
         """Return an 1D Array of transformations."""
         if self.is_tolerated_poses:
-            return np.fromiter((p.nominal for p in self.pose), Transformation, len(self))
+            return np.asarray(tuple(p.nominal for p in self.pose))
         return self.pose
 
     def get_at_time(self, time: float) -> 'Trajectory':
@@ -359,11 +352,17 @@ class Trajectory:
         return Trajectory(**data)
 
     @staticmethod
-    def trapezoidal_poses(via_poses, v_max, a_max, sample_time, tolerance=Tolerance.DEFAULT_SPATIAL):
+    def trapezoidal_poses(via_poses: Iterable[Transformation],
+                          v_max: float, a_max: float,
+                          sample_time: float, tolerance=Tolerance.DEFAULT_SPATIAL,
+                          t_stop_via: float = 1e-10):
         """
         Create a trapezoidal trajectory that stops at each of the via poses
 
         and limits to v_max and a_max in translation speed.
+
+        :param tolerance:
+        :param t_stop_via: How long to stop at each via point (at least one sample time)
         """
 
         t_acc = v_max / a_max  # Time to accelerate to sampled velocity given sampled acceleration
@@ -404,13 +403,11 @@ class Trajectory:
             assert s_decc[-1] <= 1., "Expected deceleration to stop at about 1."
 
             # locally acc starts at 0. but need to be after previous step
-            trap_traj += Trajectory(t=np.asarray(ts_acc), pose=np.asarray(tuple(
-                ToleratedPose(start.interpolate(stop, a), tolerance) for a in s_acc)))
-            trap_traj += Trajectory(t=np.asarray(ts_coast), pose=np.asarray(tuple(
-                ToleratedPose(start.interpolate(stop, a), tolerance) for a in s_coast)))
-            trap_traj += Trajectory(t=np.asarray(ts_decc), pose=np.asarray(tuple(
-                ToleratedPose(start.interpolate(stop, a), tolerance) for a in s_decc)))
-            trap_traj += Trajectory(t=np.asarray((0., )),
-                                    pose=np.asarray((ToleratedPose(stop, tolerance),)))  # Add last step w/out movement
+            ts = np.hstack((ts_acc, ts_coast, ts_decc))
+            poses = (ToleratedPose(start.interpolate(stop, a), tolerance) for a in np.hstack((s_acc, s_coast, s_decc)))
+            trap_traj += Trajectory(t=ts, pose=np.asarray(tuple(poses)))
+            t_stop = np.arange(0., t_stop_via, sample_time)
+            trap_traj += Trajectory(t=t_stop,
+                                    pose=np.repeat(ToleratedPose(stop, tolerance), len(t_stop)))  # Stop at via point
 
         return trap_traj
