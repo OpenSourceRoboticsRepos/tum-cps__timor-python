@@ -16,7 +16,7 @@ from timor import compress_json_vectors
 from timor.Module import ModuleAssembly
 from timor.Robot import RobotBase
 from timor.task import Constraints, CostFunctions, Goals, Task
-from timor.utilities import logging
+from timor.utilities import logging, spatial
 from timor.utilities.dtypes import Lazy, TypedHeader, fuzzy_dict_key_matching, map2path  # noqa: F401
 from timor.utilities.errors import TimeNotFoundError
 from timor.utilities.file_locations import schema_dir
@@ -359,7 +359,13 @@ class SolutionTrajectory(SolutionBase):
 
     @property
     def manipulability(self):
+        """Return manipulability at each time in time_steps."""
         return np.asarray(tuple(self.robot.manipulability_index(q) for q in self.trajectory.q))
+
+    @property
+    def tcp_pose(self):
+        """Return TCP pose at each time in time_steps."""
+        return tuple(self.tcp_pose_at(t) for t in self.time_steps)
 
     @trajectory.setter
     def trajectory(self, t: Trajectory):
@@ -374,7 +380,7 @@ class SolutionTrajectory(SolutionBase):
         """
         Plot time series data about this solution
 
-        :param data: Can be any combination of q, dq, ddq, tau, manipulability, goals
+        :param data: Can be any combination of q, dq, ddq, tau, manipulability, goals, eef_position, eef_rotation
         :return:
         """
         marker = {}
@@ -385,6 +391,9 @@ class SolutionTrajectory(SolutionBase):
                 "ddq": (self.ddq, "Joint Acceleration ddq"),
                 "tau": (self.torques, "Joint Torques"),
                 "manipulablility": (self.manipulability, "Manipulability Index"),
+                "eef_position": (tuple(self.tcp_pose_at(t).translation for t in self.time_steps), "EEF Position"),
+                "eef_rotation": (tuple(spatial.rot_mat2axis_angle(self.tcp_pose_at(t).rotation)
+                                       for t in self.time_steps), "EEF Rotation")
                 # "violation":  # Are constraints violated?
             }
 

@@ -233,11 +233,13 @@ class Trajectory:
 
         return Trajectory(t=t_new, q=q_new, goal2time=goals_new, dq=dq_new, ddq=ddq_new, pose=poses_new)
 
-    def plot(self, show_goals_reached: bool = False) -> plt.Figure:
+    def plot(self, show_goals_reached: bool = False, *args, **kwargs) -> plt.Figure:
         """
         Plot this trajectory
 
         :param show_goals_reached: If set to true, the time at which goals are reached is highlighted in the plot
+        :param args: Passed to plot_time_series
+        :param kwargs: Passed to plot_time_series
         :return: Figure with a plot of this trajectory.
         """
         time2goal = {t: (g, "blue") for g, t in self.goal2time.items()} if show_goals_reached else {}
@@ -246,13 +248,13 @@ class Trajectory:
                                     ((self.q, "Configuration q"),
                                      (self.dq, "Velocity dq"),
                                      (self.ddq, "Acceleration ddq")),
-                                    time2goal)
+                                    time2goal, *args, **kwargs)
         elif self.is_poses:
             return plot_time_series(self.t,
                                     ((np.asarray(tuple(p.translation for p in self.nominal_pose)), "Position"),
                                      (np.asarray(tuple(spatial.rot_mat2axis_angle(p.rotation)
                                                        for p in self.nominal_pose)), "Orientation")),
-                                    time2goal)
+                                    time2goal, *args, **kwargs)
         else:
             raise NotImplementedError("Plot for trajectory with pose not yet implemented")
 

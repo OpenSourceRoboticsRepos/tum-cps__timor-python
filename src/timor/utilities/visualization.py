@@ -205,7 +205,8 @@ def scene_text(text: str, size: float = 1., **kwargs):
                                                                     needsUpdate=True))
 
 
-def plot_time_series(times, data: Iterable[Tuple[np.ndarray, str]], marker: Dict[float, Tuple[str, str]] = None) \
+def plot_time_series(times, data: Iterable[Tuple[np.ndarray, str]], marker: Dict[float, Tuple[str, str]] = None,
+                     additional_subplots: int = 0) \
         -> plt.Figure:
     """
     Helper to plot time series data
@@ -214,13 +215,14 @@ def plot_time_series(times, data: Iterable[Tuple[np.ndarray, str]], marker: Dict
     :param data: Timeseries, each containing a NxM array of N samples of M-dimensional data at each time in times and
       an axis label for this data; creates one subplot per timeseries
     :param marker: A dictionary where keys are times to draw a marking line with label and color at
+    :param additional_subplots: leave space for more subplots
     :return: Figure containing all these
     """
     if marker is None:
         marker = {}
 
     data = tuple(data)
-    f, axes = plt.subplots(len(data), 1, sharex='all')
+    f, axes = plt.subplots(len(data) + additional_subplots, 1, sharex='all')
 
     for idx, d in enumerate(data):
         axes[idx].plot(times, d[0])

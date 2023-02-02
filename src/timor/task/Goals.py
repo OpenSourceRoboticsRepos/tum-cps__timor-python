@@ -4,6 +4,7 @@ import inspect
 import json
 from typing import Dict, Iterable, List, Optional, Tuple, Union
 
+import matplotlib.pyplot as plt
 import meshcat.geometry
 import numpy as np
 from pinocchio.visualize import MeshcatVisualizer
@@ -427,7 +428,7 @@ class Follow(GoalWithDuration):
     def __init__(self,
                  ID: Union[int, str],
                  trajectory: Trajectory,
-                 constraints: Iterable[Constraints.ConstraintBase] = None,):
+                 constraints: Iterable[Constraints.ConstraintBase] = None, ):
         """
         Follow a given trajectory.
         """
@@ -503,3 +504,21 @@ class Follow(GoalWithDuration):
                   count_markers: Optional[int] = 2) -> None:
         """Shows the follow goal with count_markers triads to show desired orientation."""
         self._trajectory.visualize(viz, name_prefix=str(self.id), scale=scale, count_markers=count_markers)
+
+    def error_over_time(self, solution: Solution):
+        """Calculate translation distance to solution over time."""
+        t_offset = solution.t_goals[self.id] - self._duration
+        return np.asarray(tuple(solution.tcp_pose_at(t + t_offset).distance(T_g).translation_euclidean
+                          for t, T_g in zip(self.trajectory.t, self.trajectory.nominal_pose)))
+
+    def plot(self, solution: Optional[Solution] = None) -> plt.Figure:
+        """Plot this goal and compare it optionally with a solution's end-effector poses."""
+        f = self.trajectory.plot(additional_subplots=1)
+        if solution is not None:
+            t_offset = solution.t_goals[self.id] - self._duration
+            f.axes[-1].plot(self.trajectory.t, self.error_over_time(solution))
+            f.axes[-1].set(ylabel="Translation distance executed and intended")
+
+            f.tight_layout()
+            f.show()
+        return f
