@@ -14,18 +14,18 @@ from timor.utilities import logging, module_classification
 from common import *
 
 OPTUNA_NUM_GENERATIONS = 100
-FULL_NUM_GENERATIONS = 200
+FULL_NUM_GENERATIONS = 500
 GA_FILE = Path(__file__).parent.joinpath('GA_results.log')
 STUDY_FILE = Path(__file__).parent / 'hp_optim.pkl'
 
 hp_defaults = {  # These are the result of a previous optimization
-    'population_size': 16,
+    'population_size': 50,
     'num_generations': FULL_NUM_GENERATIONS,
-    'mutation_probability': 0.146,
-    'num_parents_mating': 1,
-    'keep_parents': 1,
-    'crossover_type': 'two_points',
-    'keep_elitism': 1,
+    'mutation_probability': 0.237,
+    'num_parents_mating': 5,
+    'keep_parents': 4,
+    'crossover_type': 'single_point',
+    'keep_elitism': 5,
     'save_best_solutions': True,
     'save_solutions': True
 }
