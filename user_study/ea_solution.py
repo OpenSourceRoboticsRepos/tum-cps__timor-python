@@ -6,6 +6,7 @@ import itertools
 import json
 import pickle
 
+import matplotlib.pyplot as plt
 import optuna
 import random
 import pygad
@@ -16,6 +17,7 @@ from common import *
 OPTUNA_NUM_GENERATIONS = 100
 FULL_NUM_GENERATIONS = 500
 GA_FILE = Path(__file__).parent.joinpath('GA_results.log')
+HISTORY = Path(__file__).parent.joinpath('fitness_history')
 STUDY_FILE = Path(__file__).parent / 'hp_optim.pkl'
 
 hp_defaults = {  # These are the result of a previous optimization
@@ -121,8 +123,15 @@ def main(trial=None) -> float:
     local_log("Best solution:", ', '.join(names_for_best_solution), console=to_console)
     local_log("Best solution cost:", 1 / ga_instance.best_solution()[1], console=to_console)
     local_log("Best solution found in generation:", ga_instance.best_solution_generation, console=to_console)
+
+    fitness_hist = ga_instance.best_solutions_fitness
+    savefile = HISTORY.joinpath('best_solutions_fitness_' + datetime.now().strftime('%m-%d-%M-S') + '.pkl')
+    with savefile.open('wb') as f:
+        pickle.dump(fitness_hist, f)
+
     if to_console:
         # Let's see some visuals
+        plt.close('all')
         ga_instance.plot_fitness()
         ga_instance.plot_genes()
         ga_instance.plot_new_solution_rate()
@@ -154,6 +163,7 @@ def hp_tuning():
 
 if __name__ == '__main__':
     """Run the evolutionary algorithm."""
-    hp_tuning()  # Runs the hyperparameter tuning, but be aware that it takes a long time
-    # for _ in range(5):
-    #     main()  # Runs the main function with default hyperparameters
+    # hp_tuning()  # Runs the hyperparameter tuning, but be aware that it takes a long time
+    HISTORY.mkdir(exist_ok=True)
+    for _ in range(50):
+        main()  # Runs the main function with default hyperparameters
