@@ -125,7 +125,7 @@ def main(trial=None) -> float:
     local_log("Best solution found in generation:", ga_instance.best_solution_generation, console=to_console)
 
     fitness_hist = ga_instance.best_solutions_fitness
-    savefile = HISTORY.joinpath('best_solutions_fitness_' + datetime.now().strftime('%m-%d-%M-S') + '.pkl')
+    savefile = HISTORY.joinpath('best_solutions_fitness_' + datetime.now().strftime('%m-%d-%H-%M-%S') + '.pkl')
     with savefile.open('wb') as f:
         pickle.dump(fitness_hist, f)
 
