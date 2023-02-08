@@ -23,8 +23,8 @@ def main():
     logging.setLevel('WARN')
     db = prepare_for_user_study(ModulesDB.from_name(DB))
     task = Task.Task.from_json_file(TASK_FILE, None)
-    iterator = Science2019(db, min_dof=0, max_dof=6, max_links_between_joints=1,
-                           max_links_after_last_joint=1, max_links_before_first_joint=1,)
+    iterator = Science2019(db, min_dof=1, max_dof=5, max_links_between_joints=1,
+                           max_links_after_last_joint=1, max_links_before_first_joint=0)
     best = float('inf')
     filters = default_filters(task)
     for assembly in tqdm.tqdm(iterator, total=len(iterator)):

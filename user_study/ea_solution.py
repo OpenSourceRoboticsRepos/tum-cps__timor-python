@@ -36,7 +36,7 @@ hp_defaults = {  # These are the result of a previous optimization
 def local_log(*msg, console=True):
     """Log to file and console"""
     msg = ' '.join(map(str, msg))
-    dt = datetime.today().strftime('%Y-%m-%d-%M')
+    dt = datetime.today().strftime('%m-%d-%H-%M-%S')
     with GA_FILE.open('a') as f:
         f.write(f"{dt}: {msg}")
         f.write('\n')
@@ -129,12 +129,12 @@ def main(trial=None) -> float:
     with savefile.open('wb') as f:
         pickle.dump(fitness_hist, f)
 
-    if to_console:
+    # if to_console:
         # Let's see some visuals
-        plt.close('all')
-        ga_instance.plot_fitness()
-        ga_instance.plot_genes()
-        ga_instance.plot_new_solution_rate()
+        # plt.close('all')
+        # ga_instance.plot_fitness()
+        # ga_instance.plot_genes()
+        # ga_instance.plot_new_solution_rate()
 
     return 1 / ga_instance.best_solution()[1]
 
@@ -165,5 +165,5 @@ if __name__ == '__main__':
     """Run the evolutionary algorithm."""
     # hp_tuning()  # Runs the hyperparameter tuning, but be aware that it takes a long time
     HISTORY.mkdir(exist_ok=True)
-    for _ in range(50):
+    for _ in range(76):
         main()  # Runs the main function with default hyperparameters
