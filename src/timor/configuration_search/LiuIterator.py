@@ -71,6 +71,9 @@ class Science2019(AssemblyIterator):
     # Maps (parent_id, child_id) to a tuple of tuples of link IDs that can be used between them
     links_between_joints: Dict[Tuple[str, str], Tuple[Tuple[int, ...], ...]]
 
+    # Maps (augmented_base, augmented_eef) tuples to indices of valid joint combinations that can go in between
+    joint_combinations_for_base_eef: Dict[Tuple[str, str], Tuple[int]]
+
     _state: Indices  # Holds all information necessary to determine where the iterator is currently
     _current_joint_combination: Tuple[str, ...]  # Unpacked from _state to decrease access time
     _current_num_joint_combinations: int  # The length of the current entry in "joint_combinations_for_base_eef"
@@ -268,7 +271,6 @@ class Science2019(AssemblyIterator):
         candidates_eef = tuple(lc for lc in self.link_combinations if len(lc) <= self.max_links_after_last_joint)
         bases = list()
         eefs = list()
-
         for base in self.bases:
             after_base = ((),) + tuple(lc for lc in candidates_base
                                        if len(lc) > 0

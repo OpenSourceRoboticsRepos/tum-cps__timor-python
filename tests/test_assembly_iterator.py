@@ -46,7 +46,7 @@ class AssemblyIteratorTest(unittest.TestCase):
         not_in_paper = ('L7', 'L10', 'PB22', 'PB24')
         for module_name in not_in_paper:
             schunk_db.remove(schunk_db.by_name[module_name])
-        iterator = Science2019(schunk_db, min_dof=1, max_dof=6, max_links_after_last_joint=1)
+        iterator = Science2019(schunk_db, max_dof=6, max_links_after_last_joint=1)
 
         # The possible combination of powerballs is actually hard coded in the paper
         iterator.joint_combinations = (('21', '21', '23'), ('21', '21', '21'))
@@ -75,7 +75,6 @@ class AssemblyIteratorTest(unittest.TestCase):
         iterator._current_num_joint_modules = len(iterator.joint_combinations[iterator.state.joints])
 
         expected_num_assemblies = 32768  # Number taken from published MATLAB implementation
-        # Multiplication by 4 as the MATLAB implementation allows to add one of 3 extensions (or none) after last joint
         self.assertEqual(len(iterator), expected_num_assemblies)
 
         i = 0

@@ -30,6 +30,7 @@ from timor.utilities.dtypes import Lazy, SingleSet, TypedHeader, map2path, rando
 import timor.utilities.errors as err
 from timor.utilities.file_locations import get_module_db_files
 from timor.utilities.json_serialization_formatting import compress_json_vectors, possibly_nest_as_list
+from timor.utilities.jsonable import JSONable_mixin
 from timor.utilities.schema import DEFAULT_DATE_FORMAT
 from timor.utilities.transformation import Transformation, TransformationLike
 
@@ -47,7 +48,7 @@ class ModuleHeader(TypedHeader):
     cost: float = 0.
 
 
-class ModuleBase(abc.ABC):
+class ModuleBase(abc.ABC, JSONable_mixin):
     """Base class for any robot module."""
 
     def __init__(self,
@@ -76,6 +77,7 @@ class ModuleBase(abc.ABC):
             joint.in_module = self
         self._joints: JointSet = JointSet(joints)
         self._check_unique_connectors()
+        self._module_graph: nx.DiGraph = self._build_module_graph()
 
     def __copy__(self):
         """Disable builtin copy, there should be no use case for two instances of a module with the same ID."""
@@ -105,23 +107,7 @@ class ModuleBase(abc.ABC):
         anti-parallel, s.t. for every edge between two nodes (u, v), there exists an edge between (v, u) for which
         the transform attribute is the inverse of the first edge's transform.
         """
-        G_m = nx.DiGraph()
-        for body in self.bodies:
-            G_m.add_node(body)
-        for jnt in self.joints:
-            G_m.add_node(jnt)
-            # If a node is defined twice, networkx just interprets it as the same node
-            G_m.add_edge(jnt.parent_body, jnt, transform=jnt.parent2joint)
-            G_m.add_edge(jnt, jnt.child_body, transform=jnt.joint2child)
-
-        for connector_id, connector in self.available_connectors.items():
-            G_m.add_edge(connector.parent, connector, transform=connector.body2connector)
-
-        for u, v, t in G_m.edges.data('transform'):
-            # Generate the edges in opposing directing
-            G_m.add_edge(v, u, transform=t.inv)
-
-        return G_m
+        return self._module_graph
 
     @property
     def available_connectors(self) -> Dict[Tuple[str, str, str], Connector]:
@@ -168,6 +154,26 @@ class ModuleBase(abc.ABC):
     def name(self) -> str:
         """Returns the unique name of this module."""
         return self.header.name
+
+    def _build_module_graph(self) -> nx.DiGraph:
+        """Builds the directed graph of atomic module elements. See module_graph property for more information."""
+        G_m = nx.DiGraph()
+        for body in self.bodies:
+            G_m.add_node(body)
+        for jnt in self.joints:
+            G_m.add_node(jnt)
+            # If a node is defined twice, networkx just interprets it as the same node
+            G_m.add_edge(jnt.parent_body, jnt, transform=jnt.parent2joint)
+            G_m.add_edge(jnt, jnt.child_body, transform=jnt.joint2child)
+
+        for connector_id, connector in self.available_connectors.items():
+            G_m.add_edge(connector.parent, connector, transform=connector.body2connector)
+
+        for u, v, t in G_m.edges.data('transform'):
+            # Generate the edges in opposing directing
+            G_m.add_edge(v, u, transform=t.inv)
+
+        return G_m
 
     def _check_unique_connectors(self):
         """Sanity check that all connectors are unique"""
@@ -241,14 +247,6 @@ class ModuleBase(abc.ABC):
             'bodies': [body.to_json_data() for body in sorted(self.bodies, key=lambda b: b.id)],
             'joints': [joint.to_json_data() for joint in sorted(self.joints, key=lambda j: j.id)]
         }
-
-    def to_json_string(self) -> str:
-        """
-        Write a json in that fully describes this module.
-
-        :return: Returns the module specification in a json-ready dictionary
-        """
-        return json.dumps(self.to_json_data(), indent=2)
 
 
 class AtomicModule(ModuleBase):
@@ -342,7 +340,7 @@ class AtomicModule(ModuleBase):
         return cls.from_json_data(json.loads(s), package_dir)
 
 
-class ModulesDB(SingleSet):
+class ModulesDB(SingleSet, JSONable_mixin):
     """
     A Database of Modules. The inheritance from SingleSet ensures no duplicates are within one DB.
 
@@ -603,7 +601,7 @@ class ModulesDB(SingleSet):
         return viz
 
 
-class ModuleAssembly:
+class ModuleAssembly(JSONable_mixin):
     """
     A combination of modules with defined connections between each another.
 
@@ -942,7 +940,7 @@ class ModuleAssembly:
         from timor.parameterized import ParameterizableModule  # local import necessary to avoid circular imports
         if any(isinstance(mod, ParameterizableModule) for mod in self.module_instances):
             logging.info("An assembly with parameterized modules must be re-evaluated every time it is used.")
-            return self._robot.reset()
+            return self._robot.func()
         return self._robot()
 
     def add(self,
@@ -1028,11 +1026,11 @@ class ModuleAssembly:
         plt.show()
 
     @classmethod
-    def from_json_data(cls, description: Dict[str, any], module_db: Optional[ModulesDB] = None) -> ModuleAssembly:
+    def from_json_data(cls, d: Dict[str, any], module_db: Optional[ModulesDB] = None) -> ModuleAssembly:
         """
         Create an assembly from description found in serialized solutions.
 
-        :param description: dictionary with keys from solution that allow to reconstruct a module assembly.
+        :param d: dictionary with keys from solution that allow to reconstruct a module assembly.
           Always needs moduleSet field if no additional module_db given.
           Always needs moduleOrder.
           Supported combinations:
@@ -1041,23 +1039,22 @@ class ModuleAssembly:
             - default: moduleOrder + moduleConnection + baseConnection
         :param module_db: Optional db if generated adhoc or to recycle already loaded
         """
-        db = module_db if module_db else ModulesDB.from_name(description["moduleSet"])
+        db = module_db if module_db else ModulesDB.from_name(d["moduleSet"])
 
-        if 'moduleConnection' not in description:
+        if 'moduleConnection' not in d:
             warnings.warn("Module Order should be replaced by proper module arrangement definition",
                           DeprecationWarning)
-            assembly = cls.from_serial_modules(db, tuple(map(str, description['moduleOrder'])))
+            assembly = cls.from_serial_modules(db, tuple(map(str, d['moduleOrder'])))
         else:
-            if 'baseConnection' not in description or len(description['baseConnection']) == 0:
+            if 'baseConnection' not in d or len(d['baseConnection']) == 0:
                 warnings.warn("Complete assembly specification should include baseConnection; trying to find open ...")
-                assembly = cls(db, description['moduleOrder'], description['moduleConnection'])
-            elif len(description['baseConnection']) > 1:
+                assembly = cls(db, d['moduleOrder'], d['moduleConnection'])
+            elif len(d['baseConnection']) > 1:
                 raise NotImplementedError("Can only instantiate robot with single base connection")
             else:
-                assembly = cls(db, description['moduleOrder'], description['moduleConnection'],
-                               description['baseConnection'][0][:2])
+                assembly = cls(db, d['moduleOrder'], d['moduleConnection'], d['baseConnection'][0][:2])
 
-        assembly.robot.set_base_placement(Transformation(description['basePose'][0]))
+        assembly.robot.set_base_placement(Transformation(d['basePose'][0]))
         return assembly
 
     def to_json_data(self) -> Dict[str, any]:
@@ -1075,14 +1072,6 @@ class ModuleAssembly:
                 # For now assumed only one base
                 'baseConnection': [(self.internal_module_ids.index(self.base_module.id), self.base_connector.id[2], 0)],
                 'basePose': [self.robot.placement.homogeneous]}
-
-    def to_json_string(self) -> str:
-        """
-        Writes the ModulesAssembly to a json string.
-
-        :return: The json string
-        """
-        return json.dumps(self.to_json_data(), indent=2)
 
     def to_pin_robot(self,
                      base_placement: TransformationLike = Transformation.neutral(),
@@ -1110,7 +1099,7 @@ class ModuleAssembly:
         if ignore_collisions not in ['rigid', 'via_joint', 'rigid_via_joint']:
             raise ValueError("Invalid collision mode: " + ignore_collisions)
         G = self.assembly_graph
-        edges = self.assembly_graph.edges
+        edges = G.edges
         robot = Robot.PinRobot(wrapper=pin.RobotWrapper(pin.Model()))
         body_collision_geometries = dict()
 
@@ -1225,14 +1214,12 @@ class ModuleAssembly:
         :param replace_wrl: Whether to replace wrl geometries with visual geometry (if available).
         """
         G = self.assembly_graph
-        edges = self.assembly_graph.edges
+        edges = G.edges
         if name is None:
             name = 'Auto-Generated: ' + uuid.uuid4().hex  # Random Name
 
         def get_urdf_joint_type(joint_instance: Joint) -> str:
             pin2urdf = {pin.JointModelRZ: 'revolute', pin.JointModelPZ: 'prismatic'}
-            if joint_instance.pin_joint_type not in pin2urdf:
-                raise NotImplementedError()
             return pin2urdf[joint_instance.pin_joint_type]
 
         urdf = ET.Element('robot', {'name': name})
@@ -1242,7 +1229,7 @@ class ModuleAssembly:
         transforms = {self.base_connector.id: spatial.rotX(np.pi)}
         for node, successors in nx.bfs_successors(G, self.base_connector):
             for successor in successors:
-                transform = transforms[node.id] @ edges[node, successor]['transform'].homogeneous
+                transform = (transforms[node.id] @ edges[node, successor]['transform'].homogeneous).round(14)
                 transforms[successor.id] = transform
                 if isinstance(successor, BodyBase):
                     if not isinstance(successor, Body):
