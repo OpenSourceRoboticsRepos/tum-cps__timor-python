@@ -14,7 +14,6 @@ from warnings import warn
 from hppfcl.hppfcl import CollisionObject, CollisionRequest, CollisionResult, Transform3f, collide
 from matplotlib import colors
 import numpy as np
-from numpy.linalg import norm
 import pinocchio as pin
 import scipy.optimize as optimize
 
@@ -218,10 +217,6 @@ class RobotBase(abc.ABC):
         """
 
     @abc.abstractmethod
-    def plot(self, viz: pin.visualize.MeshcatVisualizer, *args, **kwargs) -> pin.visualize.MeshcatVisualizer:
-        """Interface to plot the robot in a meshcat visualizer"""
-
-    @abc.abstractmethod
     def random_configuration(self) -> np.ndarray:
         """
         Returns a random configuration for the robot
@@ -262,7 +257,7 @@ class RobotBase(abc.ABC):
     @abc.abstractmethod
     def visualize(self, viz: pin.visualize.MeshcatVisualizer, *args, **kwargs) -> pin.visualize.MeshcatVisualizer:
         """Interface to plot the robot in a meshcat visualizer"""
-        return self.plot(viz, *args, **kwargs)
+
     # ---------- Properties and Aliases----------
 
     @property
@@ -336,27 +331,26 @@ class RobotBase(abc.ABC):
         :param restore_config: If True, the current robot configuration will be kept. If false, the found solution for
             the inverse kinematics will be kept
         :param max_n_tries: Maximum number of runs with a new random init configuration before the algorithm gives up
-        :return: A tuple of q_solution [np.ndarray], success [boolean]
+        :return: A tuple of q_solution [np.ndarray], success [boolean]. If success is False, q_solution is the
+            configuration with minimal self._ik_cost_function amongst all seen in between iterations if this method.
         """
-        # Custom errors to make sure no more deprecated arguments are used for the IK solver
         if 'tolerance' in kwargs:
             raise ValueError("The pose needs to be tolerated - providing an extra tolerance is deprecated.")
 
         if self.njoints == 0:
             return self.configuration, eef_pose.valid(self.fk())
 
-        previous_config = self.configuration
+        def _cost(_q: np.ndarray):
+            return self._ik_cost_function(_q, eef_pose.nominal)
 
+        previous_config = self.configuration
         if q_init is None:
             q = self.configuration
         else:
             q = q_init
-
-        def _cost(_q: np.ndarray):
-            return self._ik_cost_function(_q, eef_pose.nominal)
+        lowest_cost = kwargs.get('lowest_cost', IntermediateIkResult(q, _cost(q)))
 
         bounds = optimize.Bounds(self.joint_limits[0, :], self.joint_limits[1, :])
-
         sol = optimize.minimize(
             _cost,
             q,
@@ -365,18 +359,33 @@ class RobotBase(abc.ABC):
             options={'maxiter': max_iter, 'ftol': 1e-12}
         )
 
+        if sol.fun < lowest_cost.distance:
+            lowest_cost = IntermediateIkResult(sol.x, sol.fun)
+
         if restore_config:
             self.update_configuration(previous_config)  # Restore the old configuration
 
         # sol.success gives information about successfull termination, but we are not interested in that
         success = eef_pose.valid(self.fk(sol.x))
 
-        if not success and max_n_tries > 0:
-            q_init = self.random_configuration()
-            return self.ik_scipy(eef_pose, q_init, max_iter - sol.nit, restore_config, max_n_tries - 1)
+        if self.has_self_collision() and kwargs.get('ignore_self_collision', False):
+            success = False
+        elif 'task' in kwargs and self.has_collisions(kwargs['task']):
+            success = False
 
-        # sol.message gives information about the reason for termination, good for debugging
-        return sol.x, success
+        logging.debug("Scipy IK ends with message: %s", sol.message)
+        if not success and max_n_tries > 0:
+            logging.debug("Scipy IK failed, trying again with new random init configuration")
+            q_init = self.random_configuration()
+            kwargs['lowest_cost'] = lowest_cost
+            return self.ik_scipy(eef_pose, q_init, max_iter - sol.nit, restore_config, max_n_tries - 1, **kwargs)
+
+        if success or 'lowest_cost' not in kwargs:
+            q = sol.x
+        else:
+            logging.debug("Scipy IK failed, using lowest cost solution from all tries")
+            q = lowest_cost.q
+        return q, success
 
     def q_in_joint_limits(self, q: np.ndarray) -> bool:
         """Returns true if a configuration q is within the joint limits of the robot"""
@@ -394,6 +403,7 @@ class PinRobot(RobotBase):
     """
 
     def manipulability_index(self, q: Optional[np.ndarray] = None):
+        """Calculate the Yoshikawa manipulability index at q."""
         if q is None:
             q = self.configuration
 
@@ -603,10 +613,10 @@ class PinRobot(RobotBase):
     def _ik_cost_function(self, q: np.ndarray, goal: Transformation) -> float:
         """A custom cost function to evaluate the quality of an inverse kinematic solution."""
         current = self.fk(q, kind='tcp')
-        translation_error = norm(current[:3, 3] - goal[:3, 3])
-        rotation_error = (current.inv @ goal).projection.axis_angles[-1]
+        translation_error = current.distance(goal).translation_euclidean
+        rotation_error = current.distance(goal).rotation_angle
         translation_weight = 1.
-        rotation_weight = .1 / np.pi  # .1 meter displacement ~ 180 degree orientation error
+        rotation_weight = .5 / np.pi  # .5 meter displacement ~ 180 degree orientation error
         return (translation_weight * translation_error + rotation_weight * rotation_error) / \
             (translation_weight + rotation_weight)
 
@@ -878,9 +888,9 @@ class PinRobot(RobotBase):
                 logging.debug("IK was out of joint limits, but we're out of iterations")
 
         if self.has_self_collision(q):
-            logging.info("IK solution had self-collisions, re-try")
             if kwargs.get('ignore_self_collision', False):
                 return q, success
+            logging.info("IK solution had self-collisions, re-try")
             if i < max_iter:
                 # Give it another try, starting from a different configuration
                 i += 1
@@ -1107,11 +1117,11 @@ class PinRobot(RobotBase):
         """Updates the placement of visual geometry objects"""
         pin.updateGeometryPlacements(self.model, self.data, self.visual, self.visual_data)
 
-    def plot(self,
-             visualizer: pin.visualize.BaseVisualizer = None,
-             coordinate_systems: Union[str, None] = None,
-             show_collision_data: Optional[bool] = True
-             ) -> pin.visualize.MeshcatVisualizer:
+    def visualize(self,
+                  visualizer: pin.visualize.BaseVisualizer = None,
+                  coordinate_systems: Union[str, None] = None,
+                  show_collision_data: Optional[bool] = True
+                  ) -> pin.visualize.MeshcatVisualizer:
         """
         Displays the robot in its current environment using a Meshcat Visualizer in the browser
 
@@ -1124,18 +1134,19 @@ class PinRobot(RobotBase):
             raise ValueError("Invalid Value for coordinate system argument: {}".format(coordinate_systems))
 
         if visualizer is None:
-            visualizer = pin.visualize.MeshcatVisualizer(self.model, self.collision, self.visual,
-                                                         copy_models=False,
-                                                         data=self.data,
-                                                         collision_data=self.collision_data,
-                                                         visual_data=self.visual_data)
+            visualizer = pin.visualize.MeshcatVisualizer(
+                self.model, self.collision, self.visual,
+                copy_models=False,
+                data=self.data,
+                collision_data=self.collision_data if show_collision_data else None,
+                visual_data=self.visual_data)
         elif visualizer.model is not self.model:
             # Copy everything, s.t. robot updates are transferred to the visualizer!
             visualizer.model = self.model
             visualizer.collision_model = self.collision
             visualizer.visual_model = self.visual
             visualizer.data = self.data
-            visualizer.collision_data = self.collision_data
+            visualizer.collision_data = self.collision_data if show_collision_data else None
             visualizer.visual_data = self.visual_data
 
         if not hasattr(visualizer, 'viewer'):
@@ -1143,7 +1154,8 @@ class PinRobot(RobotBase):
 
         visualizer.loadViewerModel(rootNodeName=self.name)
         # Force update of collision meshes; otherwise toggle shows them not at current configuration
-        visualizer.displayCollisions(show_collision_data)
+        if show_collision_data:
+            visualizer.updatePlacements(pin.COLLISION)
 
         visualizer.display(self.configuration)
         if coordinate_systems is not None:
@@ -1156,11 +1168,10 @@ class PinRobot(RobotBase):
 
         if not show_collision_data:
             logging.info("Collisions toggle in meshcat interface will show collision meshes only at origin.")
-
         return visualizer
 
-    def plot_self_collisions(self,
-                             visualizer: pin.visualize.MeshcatVisualizer = None) -> pin.visualize.MeshcatVisualizer:
+    def visualize_self_collisions(self, visualizer: pin.visualize.MeshcatVisualizer = None) \
+            -> pin.visualize.MeshcatVisualizer:
         """
         Computes all collisions and visualizes them in a different color for every collision pair in contact.
 
@@ -1209,14 +1220,6 @@ class PinRobot(RobotBase):
             visualizer.loadViewerGeometryObject(cp[1], pin.GeometryType.COLLISION)
 
         return visualizer
-
-    def visualize(self,
-                  visualizer: pin.visualize.BaseVisualizer = None,
-                  coordinate_systems: Union[str, None] = None,
-                  show_collision_data: Optional[bool] = True
-                  ) -> pin.visualize.MeshcatVisualizer:
-        """An alias for plot"""
-        return self.plot(visualizer, coordinate_systems, show_collision_data)
 
     # ---------- Morphology / Configuration changes ----------
     def _add_body(self,

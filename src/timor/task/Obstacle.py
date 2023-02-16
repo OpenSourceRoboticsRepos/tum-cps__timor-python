@@ -3,7 +3,6 @@
 # Date: 17.01.22
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Dict, Optional, Union
 
@@ -12,9 +11,10 @@ import meshcat.geometry
 import pinocchio as pin
 
 from timor import Geometry
+from timor.utilities.jsonable import JSONable_mixin
 
 
-class Obstacle:
+class Obstacle(JSONable_mixin):
     """
     A wrapper class to integrate hppfcl obstacles in custom Environments.
     """
@@ -56,7 +56,9 @@ class Obstacle:
         """
         ID = d['ID']
         collision = d['collision']
-        package_dir = Path(d['package_dir']) if 'package_dir' in d else None
+        package_dir = d['package_dir'] if 'package_dir' in d else None
+        if isinstance(package_dir, str):
+            package_dir = Path(package_dir)
         collision_geometry = Geometry.Geometry.from_json_data(collision, package_dir=package_dir)
         if 'visual' in d:
             visual_geometry = Geometry.Geometry.from_json_data(d['visual'], package_dir=package_dir)
@@ -64,16 +66,6 @@ class Obstacle:
             visual_geometry = None
 
         return cls(ID, collision_geometry, visual_geometry, name=d.get('name', None))
-
-    @classmethod
-    def from_json_string(cls, json_string: str) -> Obstacle:
-        """
-        Create an obstacle from a json string.
-
-        :param json_string: The json string
-        :return: The obstacle
-        """
-        return cls.from_json_data(json.loads(json_string))
 
     @classmethod
     def from_hppfcl(cls, ID: str, fcl: hppfcl.CollisionObject,
@@ -131,35 +123,30 @@ class Obstacle:
             serialized['visual'] = self._visual.serialized
         return serialized
 
-    def to_json_string(self) -> str:
-        """
-        Serialize the obstacle to a json string.
-
-        :return: The json string
-        """
-        return json.dumps(self.to_json_data())
-
     def visualize(self, viz: pin.visualize.MeshcatVisualizer,
                   material: Optional[meshcat.geometry.Material] = None):
         """
         A custom visualization should be implemented by children.
 
         :param viz: MeshcatVisualizer to add this obstacle to.
-        :param material: Material to use for this obstacle; default: light red
+        :param material: Material to use for this obstacle; default: light red / mesh color if provided
         """
+        overwrite_mesh_color = False
         if material is None:
             material = self.mesh_material
+        else:
+            overwrite_mesh_color = True
         if isinstance(self.visual, Geometry.ComposedGeometry):
             for i, geom in enumerate(self.visual.composing_geometries):
                 viz_geometry, transform = geom.viz_object
-                if viz_geometry.color is None:
+                if not hasattr(viz_geometry, 'color') or viz_geometry.color is None or overwrite_mesh_color:
                     viz.viewer[self.display_name + f'_{i}'].set_object(viz_geometry, material)
                 else:
                     viz.viewer[self.display_name + f'_{i}'].set_object(viz_geometry, self.mesh_material_vertex_color)
                 viz.viewer[self.display_name + f'_{i}'].set_transform(transform.homogeneous)
         else:
             viz_geometry, transform = self.visual.viz_object
-            if viz_geometry.color is None:
+            if not hasattr(viz_geometry, 'color') or viz_geometry.color is None or overwrite_mesh_color:
                 viz.viewer[self.display_name].set_object(viz_geometry, material)
             else:
                 viz.viewer[self.display_name].set_object(viz_geometry, self.mesh_material_vertex_color)

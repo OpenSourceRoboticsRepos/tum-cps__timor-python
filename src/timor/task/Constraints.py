@@ -1,8 +1,8 @@
 from __future__ import annotations
+
 from abc import ABC, abstractmethod
-import json
 import math
-from typing import Dict, Iterable, Optional, Tuple, Union
+from typing import Any, Dict, Iterable, Optional, Tuple, Union
 from warnings import warn
 
 import numpy as np
@@ -10,38 +10,38 @@ import pinocchio
 
 from timor.task import Solution, Tolerance
 from timor.utilities import logging
+from timor.utilities.jsonable import JSONable_mixin
 from timor.utilities.tolerated_pose import ToleratedPose
 from timor.utilities.transformation import Transformation
 
 
-class ConstraintBase(ABC):
+class ConstraintBase(ABC, JSONable_mixin):
     """Base class defining the interface all Constraints must implement."""
 
     global_only: bool = False  # If this is True, the constraint cannot be used as a local goal constraint.
 
     @classmethod
-    def from_json_data(cls, description: Union[Iterable[Dict[str, any]], Dict[str, any]]) \
-            -> Tuple[ConstraintBase]:
+    def from_json_data(cls, d: Dict[str, Any]) -> ConstraintBase:
         """
         Converts a description (string, parsed from json) to a constraint
 
-        :param description: A description (or multiple), that contain specification(s) for constraint(s)
+        :param d: A description, mapping a constraint name to one or more constraint specifications
         """
-        if not isinstance(description, dict):
-            description = tuple(description)  # Make sure to make iterable persistent
-            if description and any(not isinstance(d, dict) for d in description):
+        if not isinstance(d, dict):
+            ds = tuple(d)  # Make sure to make iterable persistent
+            if ds and any(not isinstance(d, dict) for d in ds):
                 raise ValueError("Constraints.from_json_data can at most unpack list of serialized constraints.")
-            return tuple(c for d in description for c in ConstraintBase.from_json_data(d))
+            return tuple(c for d in ds for c in ConstraintBase.from_json_data(d))
 
         try:
-            constraint_type = description.pop('type')
+            constraint_type = d.pop('type')
         except KeyError:
-            if len(description) == 0:
-                return (AlwaysTrueConstraint(), )
+            if len(d) == 0:
+                return AlwaysTrueConstraint()
             raise KeyError("Any constraint description must contain type information.")
 
         type2class = {
-            'allGoalsFulfilled': AlwaysTrueConstraint,
+            'allGoalsFulfilled': AllGoalsFulfilled,
             'allGoalsFulfilledInOrder': GoalOrderConstraint,
             'alwaysTrue': AlwaysTrueConstraint,
             'collisionFree': CollisionFree,
@@ -56,14 +56,14 @@ class ConstraintBase(ABC):
         # Shortcut to _from_json_data if used on subclasses to return Error or expected type if possible
         if cls is not ConstraintBase:
             if cls is type2class[constraint_type]:
-                return (cls._from_json_data(description),)
+                return cls._from_json_data(d)
             raise ValueError(f"Want to create {type(cls)} with description of type {constraint_type}.")
         try:
             class_ref = type2class[constraint_type]
         except KeyError as e:
             raise NotImplementedError(f"Unknown constraint of type {constraint_type}!") from e
 
-        return (class_ref._from_json_data(description),)
+        return class_ref._from_json_data(d)
 
     @classmethod
     def _from_json_data(cls, description: Dict[str, any]) -> ConstraintBase:
@@ -74,18 +74,9 @@ class ConstraintBase(ABC):
         """
         return cls(**description)
 
-    @classmethod
-    def from_json_string(cls, description: str) -> Tuple[ConstraintBase]:
-        """
-        Converts a description (string, parsed from json) to a constraint
-
-        :param description: A description, mapping a constraint name to one or more constraint specifications
-        """
-        return cls.from_json_data(json.loads(description))
-
     @abstractmethod
-    def is_valid_at(self, solution: Solution.SolutionBase, t: float) -> bool:
-        """Should be implemented to check for a constraint on a subset of a solution only"""
+    def is_valid_until(self, solution: Solution.SolutionBase, t: float) -> bool:
+        """Should be implemented to check a constraint on a subset of a solution until time t."""
         pass
 
     @abstractmethod
@@ -96,10 +87,6 @@ class ConstraintBase(ABC):
     @abstractmethod
     def to_json_data(self) -> Dict[str, any]:
         """Should be implemented to convert the constraint to a json-serializable dictionary"""
-
-    def to_json_string(self) -> str:
-        """Returns a json-serialized string of the constraint"""
-        return json.dumps(self.to_json_data(), indent=2)
 
     def visualize(self, viz: pinocchio.visualize.MeshcatVisualizer, scale: float = 1.) -> None:
         """Visualize the constraint in an existing meshcat window.
@@ -119,7 +106,7 @@ class AlwaysTrueConstraint(ConstraintBase):
     This constraint is always true and can be used for constraints ensured by the software library before evaluation.
     """
 
-    def is_valid_at(self, solution: Solution.SolutionBase, t: float) -> bool:
+    def is_valid_until(self, solution: Solution.SolutionBase, t: float) -> bool:
         """As the name says, this constraint is always valid"""
         return True
 
@@ -145,7 +132,7 @@ class GoalsBySameRobot(ConstraintBase):
         self.goals = set(goals)
         raise NotImplementedError("Goals by same robot not yet specified nor implemented")
 
-    def is_valid_at(self, solution: Solution.SolutionBase, t: float) -> bool:
+    def is_valid_until(self, solution: Solution.SolutionBase, t: float) -> bool:
         """Evaluates the solution up to time t"""
         # goal_ids, times = map(tuple, zip(*sorted(solution.t_goals.items(), key=lambda x: x[1])))
         # goals = [solution.task.goals_by_id[gid] for gid in goal_ids]
@@ -180,7 +167,7 @@ class GoalOrderConstraint(ConstraintBase):
         """
         self.order: Tuple[str, ...] = tuple(map(str, order))
 
-    def is_valid_at(self, solution: Solution.SolutionBase, t: float) -> bool:
+    def is_valid_until(self, solution: Solution.SolutionBase, t: float) -> bool:
         """Evaluates the solution up to time t"""
         goal_ids, times = map(tuple, zip(*sorted(solution.t_goals.items(), key=lambda x: x[1])))
         check_for = tuple(gid for i, gid in enumerate(goal_ids) if gid in self.order and times[t] <= t)
@@ -197,6 +184,24 @@ class GoalOrderConstraint(ConstraintBase):
             'type': 'allGoalsFulfilledInOrder',
             'order': self.order
         }
+
+
+class AllGoalsFulfilled(ConstraintBase):
+    """Checks whether all goals are fulfilled"""
+
+    global_only = True
+
+    def is_valid_until(self, solution: Solution.SolutionBase, t: float) -> bool:
+        """Test if all goals can still be fulfilled up to time t."""
+        return True
+
+    def fulfilled(self, solution: Solution.SolutionBase) -> bool:
+        """Check if all goals are fulfilled by this solution."""
+        return all(g.achieved(solution) for g in solution.task.goals)
+
+    def to_json_data(self) -> Dict[str, any]:
+        """Return json-able dict of this constraint."""
+        return {'type': 'allGoalsFulfilled'}
 
 
 class JointLimits(ConstraintBase):
@@ -221,7 +226,7 @@ class JointLimits(ConstraintBase):
         self.ddq = 'ddq' in parts
         self.tau = 'tau' in parts
 
-    def is_valid_at(self, solution: Solution.SolutionBase, t: float) -> bool:
+    def is_valid_until(self, solution: Solution.SolutionBase, t: float) -> bool:
         """Evaluates the solution up to time t"""
         valid = True
         for kind, robot_att in zip(self.robot_limit_types, self._robot_attributs):
@@ -304,7 +309,7 @@ class BasePlacement(ConstraintBase):
 
         return sample
 
-    def is_valid_at(self, solution: Solution.SolutionBase, t: float) -> bool:
+    def is_valid_until(self, solution: Solution.SolutionBase, t: float) -> bool:
         """We assume the base placement does not change, so this method makes no sense."""
         raise NotImplementedError("Assuming fixed base for now - use fulfilled method.")
 
@@ -317,7 +322,7 @@ class BasePlacement(ConstraintBase):
         """Dumps this constraint to a dictionary"""
         return {
             "type": "basePlacement",
-            "pose": self.base_pose.serialized
+            "pose": self.base_pose.to_json_data()
         }
 
     def visualize(self, viz: pinocchio.visualize.MeshcatVisualizer, scale: float = 1.) -> None:
@@ -357,7 +362,7 @@ class CoterminalJointAngles(ConstraintBase):
         q = self.map(q)
         return all(self.limits[0, :] <= q) and all(self.limits[1, :] >= q)
 
-    def is_valid_at(self, solution: Solution.SolutionBase, t: float) -> bool:
+    def is_valid_until(self, solution: Solution.SolutionBase, t: float) -> bool:
         """Checks whether the given joint angles are within the defined limits at time t."""
         q = solution.q[solution.get_time_id(t)]
         return self._validate(q)
@@ -393,7 +398,7 @@ class JointAngles(CoterminalJointAngles):
 class CollisionFree(ConstraintBase):
     """A constraint that checks whether the robot is in collision with the environment or itself."""
 
-    def is_valid_at(self, solution: Solution.SolutionBase, t: float) -> bool:
+    def is_valid_until(self, solution: Solution.SolutionBase, t: float) -> bool:
         """Checks whether the robot is in collision with the environment or itself at time t."""
         q = solution.q[solution.get_time_id(t)]
         solution.robot.update_configuration(q)
@@ -401,7 +406,7 @@ class CollisionFree(ConstraintBase):
 
     def fulfilled(self, solution: Solution.SolutionBase) -> bool:
         """Evaluates the whole solution for collision-freeness."""
-        return all(self.is_valid_at(solution, t) for t in solution.time_steps)
+        return all(self.is_valid_until(solution, t) for t in solution.time_steps)
 
     def to_json_data(self) -> Dict:
         """Dumps this constraint to a dictionary"""
@@ -411,7 +416,7 @@ class CollisionFree(ConstraintBase):
 class SelfCollisionFree(CollisionFree):
     """A constraint that checks whether the robot is in collision with itself."""
 
-    def is_valid_at(self, solution: Solution.SolutionBase, t: float) -> bool:
+    def is_valid_until(self, solution: Solution.SolutionBase, t: float) -> bool:
         """Checks whether the robot is in collision with itself at time t."""
         q = solution.q[solution.get_time_id(t)]
         return not solution.robot.has_self_collision(q)
@@ -455,7 +460,7 @@ class EndEffector(ConstraintBase):
         rotation_velocity_lim = np.asarray((description.pop('o_min', -math.inf), description.pop('o_max', math.inf)))
         return cls(pose=pose, velocity_lim=velocity_lim, rotation_velocity_lim=rotation_velocity_lim)
 
-    def is_valid_at(self, solution: Solution.SolutionBase, t: float) -> bool:
+    def is_valid_until(self, solution: Solution.SolutionBase, t: float) -> bool:
         """Checks whether the robot obeys eef velocity and pose constraints at time t."""
         q = solution.q[solution.get_time_id(t)]
         dq = solution.dq[solution.get_time_id(t)]
@@ -475,7 +480,7 @@ class EndEffector(ConstraintBase):
 
     def fulfilled(self, solution: Solution.SolutionBase) -> bool:
         """Evaluates the whole solution for obeying the eef constraint."""
-        return all(self.is_valid_at(solution, t) for t in solution.time_steps)
+        return all(self.is_valid_until(solution, t) for t in solution.time_steps)
 
     def to_json_data(self) -> Dict[str, any]:
         """Dumps this constraint to a dictionary."""
@@ -485,5 +490,5 @@ class EndEffector(ConstraintBase):
             if abs(v) < math.inf:
                 data[k] = v
         if self.pose is not None:
-            data['pose'] = self.pose.serialized
+            data['pose'] = self.pose.to_json_data()
         return data

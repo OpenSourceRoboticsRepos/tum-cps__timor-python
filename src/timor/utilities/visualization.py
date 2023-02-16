@@ -138,8 +138,8 @@ def drawable_coordinate_system(placement: transformation.TransformationLike,
 
 
 def animation(robot: 'Robot.PinRobot', q: np.ndarray, dt: float,  # pragma: no cover # noqa: F821
-              visualizer: Union[pin.visualize.MeshcatVisualizer,
-              MeshcatVisualizerWithAnimation] = None) -> MeshcatVisualizerWithAnimation:
+              visualizer: Union[pin.visualize.MeshcatVisualizer, MeshcatVisualizerWithAnimation] = None) -> \
+        MeshcatVisualizerWithAnimation:
     """
     Creates an animation of a robot movement.
 

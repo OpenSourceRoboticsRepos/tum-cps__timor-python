@@ -118,6 +118,24 @@ def axis_angle2rot_mat(axis_angle: np.ndarray) -> np.ndarray:
 # ----- Projections End -----
 
 
+def axis_angle_rotation(vec: np.ndarray, axis_angle: np.ndarray) -> np.ndarray:
+    """
+    Rotates a vector by a given axis-angle representation.
+
+    Equivalent to spatial.axis_angle2rot_mat(axis_angle) @ vec, but computationally more efficient.
+    :source: https://en.wikipedia.org/wiki/Axis%E2%80%93angle_representation
+    """
+    if vec.squeeze().shape == (3,):
+        theta = np.linalg.norm(axis_angle)
+        axis = axis_angle / theta
+    else:
+        theta = axis_angle[3]
+        axis = axis_angle[:3]
+    if theta == 0:
+        return vec
+    return np.cos(theta) * vec + np.sin(theta) * np.cross(axis, vec) + (1 - np.cos(theta)) * np.dot(axis, vec) * axis
+
+
 def clone_collision_object(co: hppfcl.CollisionObject) -> hppfcl.CollisionObject:
     """Deep copy of a hppfcl collision object"""
     return hppfcl.CollisionObject(co.collisionGeometry().clone(), co.getTransform())
@@ -185,6 +203,14 @@ def mat2euler(R: np.ndarray, seq: str = 'xyz') -> np.ndarray:
     :param seq: Any ordering of {xyz}[intrinsic] or {XYZ}[extrinsic] axes. Defaults to roll-pitch-yaw
     :return: The rotations around the axes specified in seq that lead to R
     """
+    if seq == 'xyz':
+        shortcuts = (
+            (NO_ROTATION, np.zeros(3)),
+            (np.array([[1, 0, 0], [0, -1, 0], [0, 0, -1]]), np.array([np.pi, 0, 0])),
+        )
+        for shortcut, angles in shortcuts:  # This saves a lot of time for the common cases
+            if (R == shortcut).all():
+                return angles
     return Rotation.from_matrix(R.copy()).as_euler(seq)  # Calling copy to being able working with read-only arrays
 
 

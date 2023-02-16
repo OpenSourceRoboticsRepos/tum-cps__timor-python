@@ -35,7 +35,7 @@ class RotationVolumeError(ValueError):
 
 
 class TimeNotFoundError(IndexError):
-    """Raised when a point in time could not be found in the trajectory, solution, etc."""
+    """Raised when a time step t can not be found in a trajectory, solution, etc. that is indexed at this time t."""
 
 
 def assert_has_3d_point(p: np.ndarray):

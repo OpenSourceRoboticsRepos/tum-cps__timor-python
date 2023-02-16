@@ -210,7 +210,8 @@ class SerializationTests(unittest.TestCase):
         self.constraints = [goal_order, joint_constraints, base_placement, collision, eef_constraint_pose,
                             eef_constraint_v, eef_constraint_all]
 
-    def test_assembly_to_json(self):
+    def test_assembly_to_serialized(self):
+        """Tests both, assembly to pickle and to json"""
         for db_name in ('IMPROV', 'PROMODULAR', 'modrob-gen2'):
             logging.debug(f"Testing with {db_name}")
             db = ModulesDB.from_name(db_name)
@@ -224,16 +225,17 @@ class SerializationTests(unittest.TestCase):
                 self.assertEqual(assembly_description['moduleSet'], db_name)
 
                 reconstructed_assembly = ModuleAssembly.from_json_data(assembly_description, db)
-                new_json = reconstructed_assembly.to_json_data()
+                reconstructed_pickle = pickle.loads(pickle.dumps(assembly))
+                new_jsons = [reconstructed_assembly.to_json_data(), reconstructed_pickle.to_json_data()]
                 for key in assembly_description.keys():
-                    print(key, end=': ')
-                    if key == 'basePose':
-                        np_test.assert_array_equal(new_json[key][0], assembly_description[key][0])
-                    elif key == 'moduleConnection':
-                        # JSON doesn't know sets, but the order of connections doesn't matter
-                        self.assertEqual(set(new_json[key]), set(assembly_description[key]))
-                    else:
-                        self.assertEqual(new_json[key], assembly_description[key])
+                    for new_json in new_jsons:
+                        if key == 'basePose':
+                            np_test.assert_array_equal(new_json[key][0], assembly_description[key][0])
+                        elif key == 'moduleConnection':
+                            # JSON doesn't know sets, but the order of connections doesn't matter
+                            self.assertEqual(set(new_json[key]), set(assembly_description[key]))
+                        else:
+                            self.assertEqual(new_json[key], assembly_description[key])
 
                 np_test.assert_array_equal(assembly.adjacency_matrix, reconstructed_assembly.adjacency_matrix)
                 self.assertEqual(assembly.base_module.id, reconstructed_assembly.base_module.id)
@@ -277,11 +279,11 @@ class SerializationTests(unittest.TestCase):
 
         for constraint in self.constraints:
             as_json = json.dumps(constraint.to_json_data())
-            new = Constraints.ConstraintBase.from_json_data(json.loads(as_json))[0]
+
+            new = Constraints.ConstraintBase.from_json_data(json.loads(as_json))
             # Also ensure 1-time readable Iterators are parsed
-            new_with_generator = Constraints.ConstraintBase.from_json_data(c for c in (json.loads(as_json),))[0]
-            from_string = Constraints.ConstraintBase.from_json_string(constraint.to_json_string())[0]
-            for n in (new, new_with_generator, from_string):
+            from_string = Constraints.ConstraintBase.from_json_string(constraint.to_json_string())
+            for n in (new, from_string):
                 self.assertIs(type(n), type(constraint))
                 for key in constraint.__dict__:
                     if isinstance(constraint.__dict__[key], np.ndarray):
@@ -290,12 +292,12 @@ class SerializationTests(unittest.TestCase):
                         self.assertEqual(constraint.__dict__[key], n.__dict__[key])
 
                 if isinstance(constraint, Constraints.BasePlacement):  # Test that redirect for from_json_string works
-                    from_string_2 = Constraints.BasePlacement.from_json_string(constraint.to_json_string())[0]
+                    from_string_2 = Constraints.BasePlacement.from_json_string(constraint.to_json_string())
                     self.assertIsNotNone(from_string_2)
                     with self.assertRaises(ValueError):
                         Constraints.EndEffector.from_json_string(constraint.to_json_string())
 
-    def test_de_serialize_solution(self):
+    def test_de_serialize_solution_and_task(self):
         assembly = prebuilt_robots.get_six_axis_assembly()
         q1 = assembly.robot.random_configuration()
         q2 = assembly.robot.random_configuration()
@@ -329,6 +331,11 @@ class SerializationTests(unittest.TestCase):
             with open(t.name) as f:
                 validator.validate(json.load(f))
             loaded_sol = Solution.SolutionBase.from_json_file(Path(t.name), Path("/"), {task.id: task})
+
+        # Also check the custom task
+        with tempfile.NamedTemporaryFile(mode="w+") as t:
+            task.to_json_file(t.name)
+            t.flush()
 
         self.assertEqual(solution.valid, loaded_sol.valid)
         # Depends on robot, trajectory, position, cost function -> most important parts of solution tested

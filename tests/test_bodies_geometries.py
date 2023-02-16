@@ -1,10 +1,13 @@
 from copy import copy, deepcopy
+import logging
 import pickle
 import unittest
 
 from hppfcl import CollisionRequest, CollisionResult, collide
 import meshcat
 import numpy as np
+import pinocchio as pin
+import pytest
 
 from timor import Bodies, Geometry, Obstacle, Transformation
 from timor.Geometry import Mesh
@@ -190,7 +193,13 @@ class TestBodiesAndGeometries(unittest.TestCase):
                                         mesh_wrl.as_hppfcl_collision_object[0], request, result),
                                 f"Overapprox. wrl did not collide @ x = {x}")
 
+    @pytest.mark.full
     def test_mesh_color(self):
+        """
+        Cannot check that actual intended colors are used as we cannot get data back from the meshcat viewer.
+
+        Just tests API; correct render must be checked manually.
+        """
         mesh_ply = Mesh({'file': test_data.joinpath('sample_tasks').joinpath('assets').
                         joinpath('IWB Hermle UWF 900_only.ply'),
                          'package_dir': test_data.joinpath('sample_tasks').joinpath('assets')})
@@ -198,8 +207,17 @@ class TestBodiesAndGeometries(unittest.TestCase):
         self.assertTupleEqual(mesh_ply.viz_object[0].vertices.shape, mesh_ply._colors.shape)
         self.assertTupleEqual(mesh_ply.viz_object[0].vertices.shape, mesh_ply.viz_object[0].color.shape)
 
-        v = meshcat.visualizer.Visualizer()
-        v["test_wrl"].set_object(mesh_ply.viz_object[0], meshcat.geometry.MeshPhongMaterial(vertexColors=True))
+        v = pin.visualize.MeshcatVisualizer()
+        v.initViewer()
+        v.viewer["test_ply"].set_object(mesh_ply.viz_object[0], meshcat.geometry.MeshPhongMaterial(vertexColors=True))
+
+        obstacle = Obstacle.Obstacle("test", mesh_ply)
+        obstacle.visualize(v)
+
+        obstacle_red = Obstacle.Obstacle("test_red", mesh_ply)
+        obstacle_red.visualize(v, meshcat.geometry.MeshPhongMaterial(color=0xFF0000))
+
+        logging.info("Colors need to be checked manually.")
 
 
 if __name__ == '__main__':

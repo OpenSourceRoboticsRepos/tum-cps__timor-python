@@ -1,23 +1,25 @@
 from __future__ import annotations
+
 from abc import ABC, abstractmethod
 import inspect
-import json
-from typing import Dict, Iterable, List, Optional, Tuple, Union
+from typing import Dict, List, Optional, Tuple, Union, Iterable
 
 import matplotlib.pyplot as plt
 import meshcat.geometry
 import numpy as np
 from pinocchio.visualize import MeshcatVisualizer
 
+from timor import task
 from timor.task import Constraints, Solution, Tolerance
 from timor.utilities.dtypes import fuzzy_dict_key_matching
 from timor.utilities.errors import TimeNotFoundError
+from timor.utilities.jsonable import JSONable_mixin
 import timor.utilities.logging as logging
 from timor.utilities.tolerated_pose import ToleratedPose
 from timor.utilities.trajectory import Trajectory
 
 
-class GoalBase(ABC):
+class GoalBase(ABC, JSONable_mixin):
     """The base implementation for a task goal."""
 
     green_material = meshcat.geometry.MeshBasicMaterial(color=0x90ee90)  # for visualization of goals
@@ -64,7 +66,7 @@ class GoalBase(ABC):
         return self._id
 
     @abstractmethod
-    def _achieved(self, solution: Solution.SolutionBase) -> bool:
+    def _achieved(self, solution: task.Solution.SolutionBase, t_goal: float, idx_goal: int) -> bool:
         """Needs to be implemented by children according to the goal"""
         pass
 
@@ -73,21 +75,12 @@ class GoalBase(ABC):
     def from_json_data(cls, d: Dict[str, any]):
         """Deserializes a goal from a dictionary"""
 
-    @classmethod
-    def from_json_string(cls, s: str):
-        """Deserializes a goal from a string"""
-        return cls.from_json_data(json.loads(s))
-
     @abstractmethod
     def to_json_data(self) -> Dict[str, any]:
         """
         Returns a json-compatible dictionary representation of the goal.
         """
         pass
-
-    def to_json_string(self) -> str:
-        """Serializes the goal to a json string"""
-        return json.dumps(self.to_json_data(), indent=2)
 
     @abstractmethod
     def visualize(self, viz: MeshcatVisualizer, scale: float = .33) -> None:
@@ -100,14 +93,18 @@ class GoalBase(ABC):
         """
         pass
 
-    def _valid(self, solution: Solution.SolutionBase) -> bool:
+    def _valid(self, solution: task.Solution.SolutionBase, t_goal: float, idx_goal: int) -> bool:
         """Checks all goal-level constraints"""
-        t = solution.t_goals[self.id]
-        return all(c.is_valid_at(solution, t) for c in self.constraints)
+        return all(c.is_valid_until(solution, t_goal) for c in self.constraints)
 
     def achieved(self, solution: Solution.SolutionBase) -> bool:
         """Calls the custom _achieved method and checks that constraints are held"""
-        return self._achieved(solution) and self._valid(solution)
+        try:
+            t_goal, idx_goal = self._get_t_idx_goal(solution)
+        except KeyError:
+            logging.debug(f"Goal {self.id} not in solution trajectory and therefore not achieved.")
+            return False
+        return self._achieved(solution, t_goal, idx_goal) and self._valid(solution, t_goal, idx_goal)
 
     def _assert_constraints_local(self):
         """Checks that the constraints of this goal have a "local meaning".
@@ -154,7 +151,7 @@ class GoalWithDuration(GoalBase, ABC):
     This also includes checking the goal constraints at any point of the goal's duration.
     """
 
-    epsilon: float = 1e-9  # Precision error: Goal is allowed to be epsilon shorter than self._duration
+    epsilon: float = 1e-9  # Precision error: Goal is allowed to be epsilon shorter than self.duration
 
     def __init__(self,
                  ID: Union[int, str],
@@ -186,9 +183,10 @@ class GoalWithDuration(GoalBase, ABC):
             "Solution should be sampled every timeStepSize"
         return ts, range(id_start, id_goal + 1)  # id_goal should be included in goal range
 
-    def _valid(self, solution: Solution.SolutionBase) -> bool:
+    def _valid(self, solution: task.Solution.SolutionBase, t_goal: float, idx_goal: int) -> bool:
         """A goal with duration needs to ensure that its constraints hold at all time-steps within this duration."""
-        return all(c.is_valid_at(solution, t) for c in self.constraints for t in self._get_time_range_goal(solution)[0])
+        return all(c.is_valid_until(solution, t) for c in self.constraints
+                   for t in self._get_time_range_goal(solution)[0])
 
 
 class At(GoalBase):
@@ -210,6 +208,8 @@ class At(GoalBase):
         :param constraints: A list of constraints that need to be satisfied for the goal to be achieved.
         """
         super().__init__(ID, constraints)
+        if not isinstance(goalPose, ToleratedPose):
+            raise ValueError(f"Goal {ID} needs a ToleratedPose, got a variably of type {type(goalPose)}.")
         self.goal_pose: ToleratedPose = goalPose
 
     def visualize(self, viz: MeshcatVisualizer, scale: float = .33, show_name: bool = False) -> None:
@@ -222,7 +222,7 @@ class At(GoalBase):
         return cls(
             ID=d['ID'],
             goalPose=ToleratedPose.from_json_data(d['goalPose']),
-            constraints=Constraints.ConstraintBase.from_json_data(d.get('constraints', ()))
+            constraints=[Constraints.ConstraintBase.from_json_data(c) for c in d.get('constraints', [])]
         )
 
     @property
@@ -236,21 +236,16 @@ class At(GoalBase):
             'ID': self.id,
             'type': 'at',
             'constraints': self._constraints_serialized(),
-            'goalPose': self.goal_pose.serialized,
+            'goalPose': self.goal_pose.to_json_data(),
         }
 
-    def _achieved(self, solution: Solution.SolutionBase) -> bool:
+    def _achieved(self, solution: task.Solution.SolutionBase, t_goal: float, idx_goal: int) -> bool:
         """
         Returns true, if the solution satisfies this goal.
 
         :param solution: Any solution instance that must contain a time at which this goal was solved
         :return: True if the end effector placement at time t is within the defined tolerances for the desired pose
         """
-        try:
-            t_goal, id_goal = self._get_t_idx_goal(solution)
-        except KeyError:
-            logging.debug(f"Goal {self.id} not in solution trajectory and therefore not achieved.")
-            return False
         is_pose = solution.tcp_pose_at(t_goal)
         return self.goal_pose.valid(is_pose)
 
@@ -282,7 +277,7 @@ class Reach(At):
             ID=d['ID'],
             goalPose=ToleratedPose.from_json_data(d['goalPose']),
             velocity_tolerance=Tolerance.Abs6dPoseTolerance.default(),
-            constraints=Constraints.ConstraintBase.from_json_data(d.get('constraints', ()))
+            constraints=[Constraints.ConstraintBase.from_json_data(c) for c in d.get('constraints', [])]
         )
 
     def to_json_data(self) -> Dict[str, any]:
@@ -291,17 +286,16 @@ class Reach(At):
             'ID': self.id,
             'type': 'reach',
             'constraints': self._constraints_serialized(),
-            'goalPose': self.goal_pose.serialized,
+            'goalPose': self.goal_pose.to_json_data(),
         }
 
-    def _achieved(self, solution: Solution.SolutionBase) -> bool:
+    def _achieved(self, solution: task.Solution.SolutionBase, t_goal: float, idx_goal: int) -> bool:
         """
         Returns true, if position and velocity are within the defined tolerances
         """
-        at_achieved = super()._achieved(solution)
+        at_achieved = super()._achieved(solution, t_goal, idx_goal)
         if not at_achieved:
             return False
-        t_goal, id_goal = self._get_t_idx_goal(solution)
         is_velocity = solution.tcp_velocity_at(t_goal)
         return at_achieved and self.velocity_tolerance.valid(np.zeros(is_velocity.shape), is_velocity)
 
@@ -334,7 +328,7 @@ class ReturnTo(GoalBase):
         return cls(
             ID=d['ID'],
             returnToGoal=d.get('returnToGoal', None),
-            constraints=Constraints.ConstraintBase.from_json_data(d.get('constraints', ()))
+            constraints=[Constraints.ConstraintBase.from_json_data(c) for c in d.get('constraints', [])]
         )
 
     def to_json_data(self) -> Dict[str, any]:
@@ -351,11 +345,10 @@ class ReturnTo(GoalBase):
         """Shows an error pointing towards the desired position"""
         logging.info("ReturnTo Goals cannot be visualized (yet)")
 
-    def _achieved(self, solution: Solution.SolutionBase) -> bool:
+    def _achieved(self, solution: task.Solution.SolutionBase, t_goal: float, idx_goal: int) -> bool:
         """
         Returns true, if position, velocity and acceleration are (almost) equal to those at t=return_to_t
         """
-        t_goal, id_goal = self._get_t_idx_goal(solution)
         goal_idx = solution.get_time_id(t_goal)
         other_idx = solution.get_time_id(solution.t_goals[self.return_to_goal]) if self.return_to_goal is not None \
             else solution.get_time_id(0)
@@ -393,7 +386,7 @@ class Pause(GoalWithDuration):
         return cls(
             ID=d['ID'],
             duration=d['duration'],
-            constraints=Constraints.ConstraintBase.from_json_data(d.get('constraints', ()))
+            constraints=[Constraints.ConstraintBase.from_json_data(c) for c in d.get('constraints', [])]
         )
 
     def to_json_data(self) -> Dict[str, any]:
@@ -405,14 +398,14 @@ class Pause(GoalWithDuration):
             'constraints': self._constraints_serialized()
         }
 
-    def _achieved(self, solution: Solution.SolutionBase) -> bool:
+    def _achieved(self, solution: task.Solution.SolutionBase, t_goal: float, idx_goal: int) -> bool:
         """
         Returns true, if the robot does not move for a preconfigured duration, starting at t_goal.
         """
         try:
             sol_times, sol_idx = self._get_time_range_goal(solution)
         except ValueError as e:
-            logging.info(f"Duration not covered by trajectory; {e}")
+            logging.debug(f"Duration not covered by trajectory; {e}")
             return False
         return all((solution.q[sol_idx[0]] == solution.q[idx]).all()
                    and not solution.dq[idx].any()
@@ -428,12 +421,12 @@ class Follow(GoalWithDuration):
     def __init__(self,
                  ID: Union[int, str],
                  trajectory: Trajectory,
-                 constraints: Iterable[Constraints.ConstraintBase] = None, ):
+                 constraints: List[Constraints.ConstraintBase] = None,):
         """
         Follow a given trajectory.
         """
-        if not trajectory.is_poses or not isinstance(trajectory.pose[0], ToleratedPose):
-            raise ValueError("Expect trajectory with tolerated poses")
+        if not trajectory.has_poses:
+            raise ValueError("Follow goal needs trajectory of workspace poses.")
         if trajectory.is_timed:
             duration = trajectory[-1].t - trajectory[0].t
         else:
@@ -446,48 +439,13 @@ class Follow(GoalWithDuration):
         """The trajectory to follow along"""
         return self._trajectory
 
-    def _achieved(self, solution: Solution.TrajectorySolution) -> bool:
-        """
-        Implements check if goal achieved at claimed time
-
-        :note: Side-effect if desired trajectory is not timed: Will set `self.duration` to the goal duration in this
-          concrete solution such that constraint checking in _valid considers correct time-frame.
-        """
-        t_goal, idx_goal = self._get_t_idx_goal(solution)
-        if self.trajectory.is_timed:
-            # With timed trajectory we can just go over all time steps and make sure the desired pose is reached
-            t_start_follow = t_goal - self.trajectory[-1].t
-            for step in self.trajectory:
-                try:
-                    if not step.pose[0].valid(solution.tcp_pose_at(t_start_follow + step.t[0])):
-                        logging.debug(
-                            f"Follow not fulfilled at time {step.t[0]} "
-                            f"after start of trajectory at time {t_start_follow}")
-                        return False
-                except TimeNotFoundError:  # Happens if time not found in solution
-                    return False
-            return True
-
-        else:
-            # Without time given the trajectory must just pass through all desired pose - follow backwards
-            id_goal_start = idx_goal
-            for p in self.trajectory[::-1].pose:
-                while not p.valid(solution.tcp_pose_at(solution.time_steps[id_goal_start])):
-                    id_goal_start -= 1
-                    if id_goal_start < 0:
-                        logging.debug("Followed trajectory till start; follow was not fulfilled.")
-                        self._duration = float('inf')
-                        return False
-            self._duration = solution.time_steps[idx_goal] - solution.time_steps[id_goal_start]
-            return True
-
     @classmethod
     def from_json_data(cls, d: Dict[str, any]):
         """Loads the Follow goal from a dictionary description."""
         return cls(
             ID=d['ID'],
             trajectory=Trajectory.from_json_data(d['trajectory']),
-            constraints=Constraints.ConstraintBase.from_json_data(d.get('constraints', ()))
+            constraints=[Constraints.ConstraintBase.from_json_data(c) for c in d.get('constraints', [])]
         )
 
     def to_json_data(self) -> Dict[str, any]:
@@ -501,9 +459,50 @@ class Follow(GoalWithDuration):
 
     def visualize(self, viz: MeshcatVisualizer, *,
                   scale: float = .33,
-                  count_markers: Optional[int] = 2) -> None:
-        """Shows the follow goal with count_markers triads to show desired orientation."""
-        self._trajectory.visualize(viz, name_prefix=str(self.id), scale=scale, count_markers=count_markers)
+                  num_markers: Optional[int] = 2) -> None:
+        """
+        Shows the follow goal with num_markers triads to show desired orientation.
+
+        :param num_markers: How many triads to display along the desired trajectory
+          (2 = show at start and end of trajectory)
+        """
+        self._trajectory.visualize(viz, name_prefix=str(self.id), scale=scale, num_markers=num_markers)
+
+    def _achieved(self, solution: Solution.TrajectorySolution, t_goal: float, idx_goal: int) -> bool:
+        """
+        Implements check if goal achieved at claimed time
+
+        :note: Side-effect if desired trajectory is not timed: Will set `self.duration` such that the trajectory is
+          followed in the time-interval [t_goal-duration, t_goal]. This allows constraint checking in _valid to know
+          all time-steps within this goal.
+        """
+        if self.trajectory.is_timed:
+            # With timed trajectory we can just go over all time steps and make sure the desired pose is reached
+            t_start_follow = t_goal - self.trajectory[-1].t
+            for step in self.trajectory:
+                try:
+                    if not step.pose[0].valid(solution.tcp_pose_at(t_start_follow + step.t[0])):
+                        logging.info(
+                            f"Follow not fulfilled at time {step.t[0]} "
+                            f"after start of trajectory at time {t_start_follow}")
+                        return False
+                except TimeNotFoundError:  # e.g. happens if solution is shorter than the trajectories duration
+                    return False
+            return True
+
+        else:
+            # Without fixed trajectory times we need to go backwards from t_goal till either the solution starts or all
+            # trajectory poses have been fulfilled.
+            idx_goal_start = idx_goal  # at which solution index does this trajectory start
+            for p in self.trajectory[::-1].pose:
+                while not p.valid(solution.tcp_pose_at(solution.time_steps[idx_goal_start])):
+                    idx_goal_start -= 1
+                    if idx_goal_start < 0:
+                        logging.info(f"Followed trajectory till start; follow was not fulfilled for pose {p}.")
+                        self._duration = float('inf')
+                        return False
+            self._duration = solution.time_steps[idx_goal] - solution.time_steps[idx_goal_start]
+            return True
 
     def error_over_time(self, solution: Solution):
         """Calculate translation distance to solution over time."""
@@ -515,7 +514,6 @@ class Follow(GoalWithDuration):
         """Plot this goal and compare it optionally with a solution's end-effector poses."""
         f = self.trajectory.plot(additional_subplots=1)
         if solution is not None:
-            t_offset = solution.t_goals[self.id] - self._duration
             f.axes[-1].plot(self.trajectory.t, self.error_over_time(solution))
             f.axes[-1].set(ylabel="Translation distance executed and intended")
 

@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import abc
 from enum import Enum, EnumMeta
+import importlib.util
 from inspect import isclass
 import io
 import itertools
 import json
-from meshlib import mrmeshpy as mm
 from pathlib import Path
 import re
 from typing import Dict, Iterable, List, Optional, Tuple, Type, Union
@@ -17,6 +17,7 @@ import numpy as np
 import pinocchio as pin
 
 from timor.utilities import logging
+from timor.utilities.jsonable import JSONable_mixin
 from timor.utilities.spatial import rotX
 from timor.utilities.transformation import Transformation, TransformationLike
 
@@ -86,7 +87,7 @@ def _geometry_type2class(geometry_type: GeometryType) -> Type[Geometry]:
         return mapping[GeometryType[geometry_type]]
 
 
-class Geometry(abc.ABC):
+class Geometry(abc.ABC, JSONable_mixin):
     """A class describing geometries.
 
     A geometry is defined by a type (see GeometryType), an expansion (defined by custom parameters) and a
@@ -124,23 +125,22 @@ class Geometry(abc.ABC):
         return json.dumps(self.serialized, indent=2)
 
     @classmethod
-    def from_json_data(cls, description: Union[List, Dict[str, any]],
-                       package_dir: Optional[Path] = None) -> Geometry:
+    def from_json_data(cls, d: Union[List, Dict[str, any]], package_dir: Optional[Path] = None) -> Geometry:
         """
         Takes a serialized geometry specification and returns the according Geometry instance.
 
-        :param description: A serialized geometry
+        :param d: A serialized geometry
         :param package_dir: The top directory to which the mesh file paths are relative to. Necessary for meshes (only).
         """
-        if isinstance(description, (list, tuple, set)):
-            if len(description) == 1:
-                description = description[0]
+        if isinstance(d, (list, tuple, set)):
+            if len(d) == 1:
+                d = d[0]
             else:
-                return ComposedGeometry((cls.from_json_data(d, package_dir) for d in description))
+                return ComposedGeometry((cls.from_json_data(d, package_dir) for d in d))
 
         if cls is not Geometry:
             raise AttributeError("Class {} does not support this method. Call it on the Geometry class.".format(cls))
-        desc = description.copy()
+        desc = d.copy()
         class_ref = _geometry_type2class(desc.pop('type'))
 
         if class_ref is Mesh:
@@ -473,11 +473,14 @@ class Mesh(Geometry):
             return geom
         else:
             mesh_loader = hppfcl.MeshLoader()
-            if self.abs_filepath.suffix in {".ply"}:  # ".obj" fails
-                vert_color_map = mm.VertColorMap()
-                _ = mm.loadPoints(str(self.abs_filepath), vert_color_map)
-                cs = tuple((v.r, v.g, v.b) for v in vert_color_map.vec)
-                self._colors = np.asarray(cs) / 255  # Map uint8 to 0. .. 1. float value
+            if self.abs_filepath.suffix == ".ply":
+                if importlib.util.find_spec("trimesh"):
+                    import trimesh
+                    m = trimesh.load(self.abs_filepath)
+                    # Map uint8 to 0. .. 1. float value; cut of alpha
+                    self._colors = m.visual.vertex_colors[:, :3] / 255
+                else:
+                    logging.info("Install trimesh / timor full to enable color meshes.")
             return mesh_loader.load(str(self.abs_filepath), self.scale)
 
     @property
@@ -541,6 +544,12 @@ class Mesh(Geometry):
         if isinstance(self._scale, float) or self._scale.size == 1:
             return np.array([self._scale, self._scale, self._scale])
         return self._scale
+
+    def __deepcopy__(self, memodict={}):
+        """Must be implemented for Geometries, as hppfcl does not natively support it."""
+        params = self.parameters
+        params['package_dir'] = self.package_dir
+        return self.__class__(params, self.placement)
 
 
 class ComposedGeometry(Geometry):

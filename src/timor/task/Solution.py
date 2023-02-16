@@ -11,16 +11,19 @@ import jsonschema.exceptions
 from matplotlib import pyplot as plt
 import numpy as np
 import pinocchio as pin
+import scipy.interpolate
 
-from timor import compress_json_vectors
 from timor.Module import ModuleAssembly
 from timor.Robot import RobotBase
 from timor.task import Constraints, CostFunctions, Goals, Task
-from timor.utilities import logging, spatial
 from timor.utilities.dtypes import Lazy, TypedHeader, fuzzy_dict_key_matching, map2path  # noqa: F401
 from timor.utilities.errors import TimeNotFoundError
 from timor.utilities.file_locations import schema_dir
+from timor.utilities.json_serialization_formatting import compress_json_vectors
+from timor.utilities.jsonable import JSONable_mixin
+from timor.utilities import logging
 from timor.utilities.schema import DEFAULT_DATE_FORMAT, get_schema_validator
+from timor.utilities import spatial
 from timor.utilities.transformation import Transformation, TransformationLike
 from timor.utilities.trajectory import Trajectory
 from timor.utilities.visualization import MeshcatVisualizerWithAnimation, animation, plot_time_series
@@ -41,7 +44,7 @@ class SolutionHeader(TypedHeader):
     processorName: str = ''
 
 
-class SolutionBase(abc.ABC):
+class SolutionBase(abc.ABC, JSONable_mixin):
     """A solution describes an assembly and a trajectory it follows in order to reach all goals in a task"""
 
     def __init__(self,
@@ -197,13 +200,12 @@ class SolutionBase(abc.ABC):
 
     def _check_valid(self) -> bool:
         """
-        Returns true if all goals of the internal task are solved while all constraints
+        Returns true if all all constraints are fulfilled by this solution.
 
-        are fulfilled by this solution.
+        :note: add allGoalsFulfilled Constraint if you want to ensure all goals and their constraints are fulfilled
         """
-        goals = all(goal.achieved(self) for goal in self.task.goals)
         global_constraints = all(constraint.fulfilled(self) for constraint in self.task.constraints)
-        return goals and global_constraints
+        return global_constraints
 
     def _evaluate_cost(self) -> float:
         """Evaluates the cost function - without checking validity though"""
@@ -212,8 +214,8 @@ class SolutionBase(abc.ABC):
     def get_time_id(self, t: float) -> int:
         """Get the index of the time step at which the given time is located"""
         idx_candidates = np.argwhere(np.isclose(self.time_steps, t))
-        if idx_candidates.shape[0] == 0:
-            raise TimeNotFoundError(f"Time {t} is not in the time steps of the solution.")
+        if idx_candidates.shape[0] != 1:
+            raise TimeNotFoundError(f"Time {t} is found at index {idx_candidates}.")
         return int(idx_candidates)
 
     def tcp_pose_at(self, t: float) -> Transformation:
@@ -254,7 +256,8 @@ class SolutionBase(abc.ABC):
         return self.robot.tcp_acceleration
 
     def visualize(self,
-                  viz: Union[pin.visualize.MeshcatVisualizer, MeshcatVisualizerWithAnimation] = None) \
+                  viz: Union[pin.visualize.MeshcatVisualizer, MeshcatVisualizerWithAnimation] = None,
+                  fps: float = 30.) \
             -> pin.visualize.MeshcatVisualizer:
         """Visualize a solution trajectory"""
         if viz is None:
@@ -268,8 +271,10 @@ class SolutionBase(abc.ABC):
         for goal in self.task.goals:
             goal.visualize(viz)
 
-        dt = (self.time_steps[-1] - self.time_steps[0]) / len(self.time_steps)
-        animation(self.robot, self.q, dt, visualizer=viz)
+        # resample to capture statics better
+        q_new = scipy.interpolate.interp1d(
+            self.time_steps, self.q, axis=0)(np.arange(self.time_steps[0], self.time_steps[-1], 1 / fps))
+        animation(self.robot, q_new, 1 / fps, visualizer=viz)
 
         return viz
 
@@ -386,16 +391,16 @@ class SolutionTrajectory(SolutionBase):
         marker = {}
         time_series = []
         available = {
-                "q": (self.q, "Configuration q"),
-                "dq": (self.dq, "Joint Velocity dq"),
-                "ddq": (self.ddq, "Joint Acceleration ddq"),
-                "tau": (self.torques, "Joint Torques"),
-                "manipulablility": (self.manipulability, "Manipulability Index"),
-                "eef_position": (tuple(self.tcp_pose_at(t).translation for t in self.time_steps), "EEF Position"),
-                "eef_rotation": (tuple(spatial.rot_mat2axis_angle(self.tcp_pose_at(t).rotation)
-                                       for t in self.time_steps), "EEF Rotation")
-                # "violation":  # Are constraints violated?
-            }
+            "q": (self.q, "Configuration q"),
+            "dq": (self.dq, "Joint Velocity dq"),
+            "ddq": (self.ddq, "Joint Acceleration ddq"),
+            "tau": (self.torques, "Joint Torques"),
+            "manipulablility": (self.manipulability, "Manipulability Index"),
+            "eef_position": (tuple(self.tcp_pose_at(t).translation for t in self.time_steps), "EEF Position"),
+            "eef_rotation": (tuple(spatial.rot_mat2axis_angle(self.tcp_pose_at(t).rotation)
+                                   for t in self.time_steps), "EEF Rotation")
+            # "violation":  # Are constraints violated?
+        }
 
         for d in data:
             if d == "goals":
