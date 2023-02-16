@@ -279,7 +279,6 @@ class SerializationTests(unittest.TestCase):
 
         for constraint in self.constraints:
             as_json = json.dumps(constraint.to_json_data())
-
             new = Constraints.ConstraintBase.from_json_data(json.loads(as_json))
             # Also ensure 1-time readable Iterators are parsed
             from_string = Constraints.ConstraintBase.from_json_string(constraint.to_json_string())

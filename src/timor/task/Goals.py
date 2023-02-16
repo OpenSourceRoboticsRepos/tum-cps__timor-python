@@ -394,7 +394,7 @@ class Pause(GoalWithDuration):
         return {
             'ID': self.id,
             'type': 'pause',
-            'duration': self._duration,
+            'duration': self.duration,
             'constraints': self._constraints_serialized()
         }
 
@@ -510,13 +510,18 @@ class Follow(GoalWithDuration):
         return np.asarray(tuple(solution.tcp_pose_at(t + t_offset).distance(T_g).translation_euclidean
                           for t, T_g in zip(self.trajectory.t, self.trajectory.nominal_pose)))
 
-    def plot(self, solution: Optional[Solution] = None) -> plt.Figure:
-        """Plot this goal and compare it optionally with a solution's end-effector poses."""
+    def plot(self, solution: Optional[Solution] = None, show_figure: bool = True) -> plt.Figure:
+        """
+        Plot this goal and compare it optionally with a solution's end-effector poses.
+
+        :param show_figure: Call show() on returned figure which restricts later interactions with this figure.
+        """
         f = self.trajectory.plot(additional_subplots=1)
         if solution is not None:
             f.axes[-1].plot(self.trajectory.t, self.error_over_time(solution))
             f.axes[-1].set(ylabel="Translation distance executed and intended")
 
             f.tight_layout()
-            f.show()
+            if show_figure:
+                f.show()
         return f

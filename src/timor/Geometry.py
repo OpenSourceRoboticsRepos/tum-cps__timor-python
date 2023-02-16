@@ -245,10 +245,7 @@ class Geometry(abc.ABC, JSONable_mixin):
 
     def __deepcopy__(self, memodict={}):
         """Must be implemented for Geometries, as hppfcl does not natively support it."""
-        params = self.parameters
-        if 'package_dir' in self.__dict__:  # Hack to allow deepcopy of meshes aswell
-            params['package_dir'] = self.package_dir
-        return self.__class__(params, self.placement)
+        return self.__class__(self.parameters, self.placement)
 
 
 class Box(Geometry):
@@ -520,7 +517,7 @@ class Mesh(Geometry):
             if geom[0].vertices.shape == self._colors.shape:
                 geom[0].color = self._colors
             else:
-                logging.debug("Color shape seems to not fit vertices.")
+                logging.warning("Color shape seems to not fit vertices.")
         return geom
 
     @property

@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import abc
 import itertools
-import math
 from pathlib import Path
 import string
 from typing import Collection, Dict, List, Optional, Tuple, Union
@@ -446,7 +445,6 @@ class PinRobot(RobotBase):
             self.move(base_placement)
 
         self._tcp = self.model.nframes - 1
-        self._acceleration_limit = []
 
     def __deepcopy__(self, memodict={}):
         """Pin Robot cannot be deep-copied without losing the information on how bodies are connected."""
@@ -551,7 +549,8 @@ class PinRobot(RobotBase):
     @property
     def joint_acceleration_limits(self) -> np.ndarray:
         """Numpy array where arr[0,:] are the lower joint limits and arr[1,:] are the upper acceleration limits."""
-        return np.asarray(self._acceleration_limit)
+        warn("Acceleration Limits not Implemented for Robots! Set to infinity")
+        return np.ones((self.njoints,), float) * np.inf
 
     @property
     def joint_torque_limits(self) -> np.ndarray:
@@ -1167,7 +1166,8 @@ class PinRobot(RobotBase):
                     transform.visualize(visualizer, name=name, scale=.3)
 
         if not show_collision_data:
-            logging.info("Collisions toggle in meshcat interface will show collision meshes only at origin.")
+            logging.debug("Collisions toggle in meshcat interface will show collision meshes only at origin.")
+
         return visualizer
 
     def visualize_self_collisions(self, visualizer: pin.visualize.MeshcatVisualizer = None) \
@@ -1326,8 +1326,6 @@ class PinRobot(RobotBase):
 
         gear_ratio = kwargs.pop('gearRatio', 1.)
         rotor_inertia = kwargs.pop('motorInertia', 0.)
-        acceleration_limit = kwargs.pop('max_acceleration', math.inf)
-        self._acceleration_limit.append(acceleration_limit)
 
         # First add the joint
         idx = self.model.addJoint(parent_id, joint, **kwargs)

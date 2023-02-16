@@ -2,12 +2,12 @@
 # Author: Jonathan Külz
 # Date: 17.01.22
 from copy import deepcopy
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 import datetime
 import itertools
 import json
 from pathlib import Path
-from typing import Any, Collection, Dict, Iterable, List, Optional, Sequence, Tuple, Union
+from typing import Collection, Dict, Iterable, List, Optional, Sequence, Tuple, Union
 import warnings
 
 from hppfcl import hppfcl
@@ -41,13 +41,6 @@ class TaskHeader(TypedHeader):
     author: List[str] = TypedHeader.string_list_factory()
     email: List[str] = TypedHeader.string_list_factory()
     affiliation: List[str] = TypedHeader.string_list_factory()
-
-    def asdict(self) -> Dict[str, Any]:
-        """Returns a dictionary representation of this object"""
-        d = asdict(self)
-        if "gravity" in d and isinstance(d["gravity"], np.ndarray):
-            d["gravity"] = d["gravity"].tolist()
-        return d
 
 
 class Task(JSONable_mixin):
