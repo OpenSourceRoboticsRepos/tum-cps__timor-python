@@ -12,10 +12,13 @@ from pinocchio.visualize import MeshcatVisualizer
 from roboticstoolbox import mstraj
 
 from timor import ModuleAssembly
+from timor.task import Tolerance
 from timor.utilities.dtypes import Lazy
 from timor.utilities.errors import TimeNotFoundError
 from timor.utilities.jsonable import JSONable_mixin
+from timor.utilities import spatial
 from timor.utilities.tolerated_pose import ToleratedPose
+from timor.utilities.transformation import Transformation
 from timor.utilities.visualization import plot_time_series
 
 
