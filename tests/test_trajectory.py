@@ -1,3 +1,4 @@
+import itertools
 import random
 import unittest
 
@@ -5,6 +6,7 @@ import numpy as np
 import numpy.testing as np_test
 
 from timor import Transformation
+from timor.utilities import spatial
 from timor.utilities.dtypes import Lazy
 from timor.utilities.tolerated_pose import ToleratedPose
 from timor.utilities.trajectory import Trajectory
@@ -107,6 +109,36 @@ class TestTrajectoryClasses(unittest.TestCase):
         t_timed_new = Trajectory.from_json_data(example_timed_pose_trajectory.to_json_data())
         self.assertEqual(example_timed_pose_trajectory, t_timed_new)
         self.assertNotEqual(example_pose_trajectory, example_timed_pose_trajectory)
+
+    def test_trapezoidal_trajectory(self, epsilon: float = 1e-10):
+        movement_directions = (np.asarray((1., 0., 0.)), np.asarray((0., 1., 0.)), np.asarray((0., 0., 1.)),
+                               np.asarray((-1., 1., 1.)))
+        start_poses = (Transformation.neutral(), Transformation(spatial.rotX(np.pi / 4)))
+
+        for direction, start_pose in itertools.product(movement_directions, start_poses):
+            direction = direction / np.linalg.norm(direction)
+            global_direction = start_pose.rotation @ direction
+            v_max = random.random()
+            a_max = random.random()
+            traj = Trajectory.trapezoidal_poses([start_pose, start_pose @ Transformation.from_translation(direction)],
+                                                v_max, a_max, 1e-2)
+
+            np_test.assert_array_less(np.linalg.norm(traj.nominal_pose_translation_velocity, axis=1), v_max + epsilon)
+            np_test.assert_array_less(
+                np.linalg.norm(traj.nominal_pose_translation_acceleration, axis=1), a_max + epsilon)
+
+            # Check velocity parallel to direction; use that scalar_product(x, y) = cos(x, y) |x| |y|
+            cos_direction_velocity = \
+                np.inner(traj.nominal_pose_translation_velocity[1:-1, :], global_direction) / \
+                np.linalg.norm(traj.nominal_pose_translation_velocity, axis=1)[1:-1]
+            np_test.assert_allclose(cos_direction_velocity, 1.)
+
+            # Check Acceleration zero or (anti)parallel to direction
+            accelerating = np.linalg.norm(traj.nominal_pose_translation_acceleration, axis=1) > epsilon
+            cos_direction_acceleration = \
+                np.inner(traj.nominal_pose_translation_acceleration[accelerating, :], global_direction) / \
+                np.linalg.norm(traj.nominal_pose_translation_acceleration + epsilon, axis=1)[accelerating]
+            np_test.assert_allclose(np.abs(cos_direction_acceleration), 1., rtol=1e-5, atol=1e-5)
 
 
 if __name__ == '__main__':

@@ -40,6 +40,8 @@ class Trajectory(JSONable_mixin):
     ddq: Optional[np.ndarray] = None
     _ddq: Union[Lazy, np.ndarray] = field(init=False, repr=False)
     pose: Optional[np.ndarray] = None
+    _pose_velocity: Lazy = field(init=False, repr=False)
+    _pose_acceleration: Lazy = field(init=False, repr=False)
     goal2time: Dict[str, float] = field(default_factory=lambda: dict())
     # What time difference is considered the same time; should not need to change
     _allowed_deviation_in_time: float = 1e-12
@@ -281,6 +283,29 @@ class Trajectory(JSONable_mixin):
         if self.has_tolerated_poses:
             return np.asarray(tuple(p.nominal for p in self.pose))
         return self.pose
+
+    @property
+    def nominal_pose_translation_velocity(self) -> np.ndarray:
+        """
+        Return the velocity of the pose as :math:`[v_x, v_y, v_z]`
+
+        :note: Velocity in global frame
+        """
+        if not hasattr(self, "_pose_velocity"):
+            self._pose_velocity = Lazy(
+                lambda: np.gradient(np.asarray(tuple(p.translation for p in self.nominal_pose)), self.t, axis=0))
+        return self._pose_velocity()
+
+    @property
+    def nominal_pose_translation_acceleration(self) -> np.ndarray:
+        """
+        Return the velocity of the pose as :math:`[a_x, a_y, a_z]`
+
+        :note: Acceleration in global frame
+        """
+        if not hasattr(self, "_pose_acceleration"):
+            self._pose_acceleration = Lazy(lambda: np.gradient(self.nominal_pose_translation_velocity, self.t, axis=0))
+        return self._pose_acceleration()
 
     def plot(self, show_goals_reached: bool = False, *args, **kwargs) -> plt.Figure:
         """
