@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import abc
+from copy import deepcopy
 from dataclasses import dataclass, field
 import datetime
 import json
@@ -363,12 +364,12 @@ class SolutionTrajectory(SolutionBase):
         return self._trajectory
 
     @property
-    def manipulability(self):
-        """Return manipulability at each time in time_steps."""
+    def manipulability_indices(self) -> np.ndarray:
+        """Return manipulability index at each time in time_steps."""
         return np.asarray(tuple(self.robot.manipulability_index(q) for q in self.trajectory.q))
 
     @property
-    def tcp_pose(self):
+    def tcp_poses(self) -> Tuple[Transformation]:
         """Return TCP pose at each time in time_steps."""
         return tuple(self.tcp_pose_at(t) for t in self.time_steps)
 
@@ -381,7 +382,7 @@ class SolutionTrajectory(SolutionBase):
         self._cost.value = None
         self._trajectory = t
 
-    def plot(self, data: Iterable[str] = ("q", "dq", "ddq")) -> plt.Figure:
+    def plot(self, data: Iterable[str] = ("q", "dq", "ddq"), show_figure: bool = True) -> plt.Figure:
         """
         Plot time series data about this solution
 
@@ -390,26 +391,41 @@ class SolutionTrajectory(SolutionBase):
         """
         marker = {}
         time_series = []
+        legends = []
         available = {
-            "q": (self.q, "Configuration q"),
-            "dq": (self.dq, "Joint Velocity dq"),
-            "ddq": (self.ddq, "Joint Acceleration ddq"),
-            "tau": (self.torques, "Joint Torques"),
-            "manipulablility": (self.manipulability, "Manipulability Index"),
-            "eef_position": (tuple(self.tcp_pose_at(t).translation for t in self.time_steps), "EEF Position"),
+            "q": (self.q, "Configuration q", tuple(r"$q_{" + str(i) + "}$" for i in range(self.trajectory.DoF))),
+            "dq": (self.dq, "Joint Velocity dq",
+                   tuple(r"$\dot{{q}}_{" + str(i) + "}$" for i in range(self.trajectory.DoF))),
+            "ddq": (self.ddq, "Joint Acceleration ddq",
+                    tuple(r"$\ddot{{q}}_{" + str(i) + "}$" for i in range(self.trajectory.DoF))),
+            "tau": (self.torques, "Joint Torques",
+                    tuple(r"$\tau_{" + str(i) + "}$" for i in range(self.trajectory.DoF))),
+            "manipulablility": (self.manipulability_indices, "Manipulability Index", ("Manipulability", )),
+            "eef_position": (tuple(self.tcp_pose_at(t).translation for t in self.time_steps), "EEF Position",
+                             (r"$x$", r"$y$", r"$z$")),
             "eef_rotation": (tuple(spatial.rot_mat2axis_angle(self.tcp_pose_at(t).rotation)
-                                   for t in self.time_steps), "EEF Rotation")
+                                   for t in self.time_steps), "EEF Rotation",
+                             (r"$n_x$", r"$n_y$", "$n_z$", r"$\theta_R$"))
             # "violation":  # Are constraints violated?
         }
 
         for d in data:
             if d == "goals":
-                marker = marker | {t: (g, "red" if g in (failed.id for failed in self.failed_goals) else "green")
-                                   for g, t in self.trajectory.goal2time.items()}
+                marker = deepcopy(marker)
+                marker.update({t: (g, "red" if g in (failed.id for failed in self.failed_goals) else "green")
+                               for g, t in self.trajectory.goal2time.items()})
                 logging.info("Showing fulfilled goals in green and failed in red.")
                 continue
             if d not in available:
                 raise ValueError(f"Cannot plot {d} in solution")
-            time_series.append(available[d])
+            time_series.append(available[d][:2])
+            legends.append(available[d][2])
 
-        return plot_time_series(self.time_steps, time_series, marker)
+        f = plot_time_series(self.time_steps, time_series, marker)
+        for i, l in enumerate(legends):
+            f.axes[i].legend(l, loc="upper right")
+
+        if show_figure:
+            f.show()
+
+        return f
