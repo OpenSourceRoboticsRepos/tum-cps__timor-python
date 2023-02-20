@@ -227,6 +227,13 @@ class Trajectory(JSONable_mixin):
         return trap_traj
 
     @property
+    def DoF(self):
+        """Number of degrees of freedom encoded by this trajectory."""
+        if not self.has_q:
+            raise NotImplementedError
+        return self.q.shape[1]
+
+    @property
     def dq(self) -> np.ndarray:
         """The joint velocities."""
         if isinstance(self._dq, Lazy):
@@ -307,30 +314,49 @@ class Trajectory(JSONable_mixin):
             self._pose_acceleration = Lazy(lambda: np.gradient(self.nominal_pose_translation_velocity, self.t, axis=0))
         return self._pose_acceleration()
 
-    def plot(self, show_goals_reached: bool = False, *args, **kwargs) -> plt.Figure:
+    def plot(self, show_goals_reached: bool = False, show_figure: bool = True, *args, **kwargs) -> plt.Figure:
         """
         Plot this trajectory
 
         :param show_goals_reached: If set to true, the time at which goals are reached is highlighted in the plot
+        :param show_plot: Call show on figure
         :param args: Passed to plot_time_series
         :param kwargs: Passed to plot_time_series
         :return: Figure with a plot of this trajectory.
         """
         time2goal = {t: (g, "blue") for g, t in self.goal2time.items()} if show_goals_reached else {}
+        if self.is_timed:
+            x = self.t
+        else:
+            x = range(len(self))
+
         if self.has_q:
-            return plot_time_series(self.t,
-                                    ((self.q, "Configuration q"),
-                                     (self.dq, "Velocity dq"),
-                                     (self.ddq, "Acceleration ddq")),
-                                    time2goal, *args, **kwargs)
+            f = plot_time_series(x,
+                                 ((self.q, "Configuration q"),
+                                  (self.dq, "Velocity dq"),
+                                  (self.ddq, "Acceleration ddq")),
+                                 time2goal, *args, **kwargs)
+            f.axes[0].legend(tuple(f"$q_{i}$" for i in range(self.DoF)))
+            f.axes[1].legend(tuple(r"$\dot{{q}}_{" + str(i) + "}$" for i in range(self.DoF)))
+            f.axes[2].legend(tuple(r"$\ddot{{q}}_{" + str(i) + "}$" for i in range(self.DoF)))
         elif self.has_poses:
-            return plot_time_series(self.t,
-                                    ((np.asarray(tuple(p.translation for p in self.nominal_pose)), "Position"),
-                                     (np.asarray(tuple(spatial.rot_mat2axis_angle(p.rotation)
-                                                       for p in self.nominal_pose)), "Orientation")),
-                                    time2goal, *args, **kwargs)
+            f = plot_time_series(x,
+                                 ((np.asarray(tuple(p.translation for p in self.nominal_pose)), "Position"),
+                                  (np.asarray(tuple(spatial.rot_mat2axis_angle(p.rotation)
+                                                    for p in self.nominal_pose)), "Orientation")),
+                                 time2goal, *args, **kwargs)
+            f.axes[0].legend((r"$x$", r"$y$", r"$z$"), loc="upper right")
+            f.axes[1].legend((r"$n_x$", r"$n_y$", "$n_z$", r"$\theta_R$"), loc="upper right")
         else:
             raise NotImplementedError("Plot for trajectory with pose not yet implemented")
+
+        if not self.is_timed:
+            f.axes[-1].set(ylabel="Time step")
+
+        if show_figure:
+            f.show()
+
+        return f
 
     def visualize(self, viz: MeshcatVisualizer, *,
                   name_prefix: Optional[str] = None,

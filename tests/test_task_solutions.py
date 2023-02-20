@@ -399,8 +399,15 @@ class TestSolution(unittest.TestCase):
                                                       goal2time={"0": 0.3}),
                                            SolutionHeader("tmp"), task, robot_assembly,
                                            QDist(), Transformation.neutral())
+
             self.assertTrue(follow_goal.achieved(valid_sol))
             self.assertEqual(follow_goal._duration, 0.3)
+            if traj.is_timed:
+                follow_goal.plot(valid_sol, show_figure=False)
+                follow_goal.plot(show_figure=False)
+            else:
+                with self.assertRaises(NotImplementedError):
+                    follow_goal.plot(valid_sol)
 
             # Still ok with additional qs
             valid_sol = SolutionTrajectory(

@@ -37,6 +37,8 @@ class TestTrajectoryClasses(unittest.TestCase):
         self.assertEqual(traj_with_lazy_dq.t.size, t.size)
         self.assertEqual(traj_with_lazy_dq.q.size, traj_with_lazy_dq.dq.size)
         self.assertEqual(traj_with_lazy_dq.q.size, traj_with_lazy_dq.ddq.size)
+        traj_with_lazy_dq.plot(show_figure=False)
+        traj_with_lazy_dq.plot(show_figure=False, show_goals_reached=True)
 
         # test de-serialize pipeline
         traj_with_dq_array = Trajectory.from_json_data(traj_with_lazy_dq.to_json_data())
@@ -139,6 +141,8 @@ class TestTrajectoryClasses(unittest.TestCase):
                 np.inner(traj.nominal_pose_translation_acceleration[accelerating, :], global_direction) / \
                 np.linalg.norm(traj.nominal_pose_translation_acceleration + epsilon, axis=1)[accelerating]
             np_test.assert_allclose(np.abs(cos_direction_acceleration), 1., rtol=1e-5, atol=1e-5)
+
+            traj.plot(show_figure=False)
 
 
 if __name__ == '__main__':

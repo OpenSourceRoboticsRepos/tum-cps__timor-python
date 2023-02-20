@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 import inspect
+import math
 from typing import Dict, List, Optional, Tuple, Union, Iterable
 
 import matplotlib.pyplot as plt
@@ -504,22 +505,34 @@ class Follow(GoalWithDuration):
             self._duration = solution.time_steps[idx_goal] - solution.time_steps[idx_goal_start]
             return True
 
-    def error_over_time(self, solution: Solution):
-        """Calculate translation distance to solution over time."""
+    def local_error(self, solution: Solution) -> np.ndarray:
+        """
+        Calculate translation distance to the solution at each time step.
+
+        :return: A euclidean translation distance between the solution tcp and desired tcp
+        """
+        if self._duration == math.inf:  # Duration not yet calculated
+            self.achieved(solution)
+
         t_offset = solution.t_goals[self.id] - self._duration
-        return np.asarray(tuple(solution.tcp_pose_at(t + t_offset).distance(T_g).translation_euclidean
-                          for t, T_g in zip(self.trajectory.t, self.trajectory.nominal_pose)))
+        if self.trajectory.is_timed:
+            return np.fromiter((solution.tcp_pose_at(t + t_offset).distance(T_g).translation_euclidean
+                                for t, T_g in zip(self.trajectory.t, self.trajectory.nominal_pose)),
+                               float, count=len(solution.trajectory))
+        else:
+            raise NotImplementedError
 
     def plot(self, solution: Optional[Solution] = None, show_figure: bool = True) -> plt.Figure:
         """
         Plot this goal and compare it optionally with a solution's end-effector poses.
 
+        :param solution: Optional solution to calculate and plot distance to.
         :param show_figure: Call show() on returned figure which restricts later interactions with this figure.
         """
-        f = self.trajectory.plot(additional_subplots=1)
+        f = self.trajectory.plot(additional_subplots=1 * (solution is not None))
         if solution is not None:
-            f.axes[-1].plot(self.trajectory.t, self.error_over_time(solution))
-            f.axes[-1].set(ylabel="Translation distance executed and intended")
+            f.axes[-1].plot(self.trajectory.t, self.local_error(solution))
+            f.axes[-1].set(ylabel="Local trans. error")
 
             f.tight_layout()
             if show_figure:
