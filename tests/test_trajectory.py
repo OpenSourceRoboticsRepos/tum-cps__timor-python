@@ -1,4 +1,5 @@
 import itertools
+import math
 import random
 import unittest
 
@@ -122,12 +123,19 @@ class TestTrajectoryClasses(unittest.TestCase):
             global_direction = start_pose.rotation @ direction
             v_max = random.random()
             a_max = random.random()
-            traj = Trajectory.trapezoidal_poses([start_pose, start_pose @ Transformation.from_translation(direction)],
-                                                v_max, a_max, 1e-2)
+            traj = Trajectory.trapezoidal_poses_trajectory(
+                [start_pose, start_pose @ Transformation.from_translation(direction)], v_max, a_max, 1e-2)
+            with self.assertRaises(ValueError):
+                Trajectory.trapezoidal_poses_trajectory(
+                    [start_pose, start_pose @ Transformation.from_translation(direction)], v_max, math.inf, 1e-2)
+            traj_v_inf = Trajectory.trapezoidal_poses_trajectory(
+                [start_pose, start_pose @ Transformation.from_translation(direction)], math.inf, a_max, 1e-2)
 
             np_test.assert_array_less(np.linalg.norm(traj.nominal_pose_translation_velocity, axis=1), v_max + epsilon)
             np_test.assert_array_less(
                 np.linalg.norm(traj.nominal_pose_translation_acceleration, axis=1), a_max + epsilon)
+            np_test.assert_array_less(
+                np.linalg.norm(traj_v_inf.nominal_pose_translation_acceleration, axis=1), a_max + epsilon)
 
             # Check velocity parallel to direction; use that scalar_product(x, y) = cos(x, y) |x| |y|
             cos_direction_velocity = \

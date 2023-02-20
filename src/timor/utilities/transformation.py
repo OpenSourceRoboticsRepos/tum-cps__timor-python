@@ -329,13 +329,17 @@ class Transformation:
             return self.__class__(self.homogeneous @ other)
         return NotImplemented
 
-    def __str__(self):
-        """Defaults to numpy"""
-        return self.homogeneous.__str__()
+    def __str__(self, precision: int = 3) -> str:
+        """
+        Defaults to numpy homogeneous.
 
-    def __repr__(self):
+        :param precision: How many decimals to show.
+        """
+        return np.around(self.homogeneous, precision).__str__()
+
+    def __repr__(self) -> str:
         """Show transformation as homog. matrix in debug mode"""
-        return str(self)
+        return self.__str__(3)
 
     def visualize(self, viz: 'pin.visualize.MeshcatVisualizer', name: str,
                   scale: float = 1., text: Optional[str] = None):

@@ -250,8 +250,12 @@ class RobotBase(abc.ABC):
         """
 
     @abc.abstractmethod
-    def manipulability_index(self, q: Optional[np.ndarray]):
-        """Calculate the Yoshikawa manipulability index at q."""
+    def manipulability_index(self, q: Optional[np.ndarray]) -> float:
+        """
+        Calculate the Yoshikawa manipulability index at joint position q or current one.
+
+        :param q: Joint position to calculate at (default current robot configuration)
+        """
 
     @abc.abstractmethod
     def visualize(self, viz: pin.visualize.MeshcatVisualizer, *args, **kwargs) -> pin.visualize.MeshcatVisualizer:
@@ -401,8 +405,12 @@ class PinRobot(RobotBase):
     kinematics and dynamics.
     """
 
-    def manipulability_index(self, q: Optional[np.ndarray] = None):
-        """Calculate the Yoshikawa manipulability index at q."""
+    def manipulability_index(self, q: Optional[np.ndarray] = None) -> float:
+        """
+        Calculate the Yoshikawa manipulability index at joint position q or current one.
+
+        :param q: Joint position to calculate at (default current robot configuration)
+        """
         if q is None:
             q = self.configuration
 
@@ -795,7 +803,8 @@ class PinRobot(RobotBase):
             problems it is too inaccurate to converge (quickly) to a solution. Pseudo inverse and damped least squares
             pseudo-inverse are pretty similar, the latter one introduces a "punishment" for the norm of the joint
             velocities and is therefore more resistant against singularities.
-        :param allow_random_restart: whether to restart ik on failure if iters left (default True).
+        :param allow_random_restart: whether to restart ik from random configuration on failure if less than max_iter
+            used (default True).
         :return: A tuple of q_solution [np.ndarray], success [boolean]
         """
         # Custom errors to make sure no more deprecated arguments are used for the IK solver
@@ -827,14 +836,21 @@ class PinRobot(RobotBase):
             else:
                 raise ValueError("Unknown argument, kind={}".format(kind))
 
-        def random_restart(iter_left):
-            if kwargs.get("allow_random_restart", True):
-                return self.ik_jacobian(eef_pose, self.random_configuration(), gain, damp, iter_left, kind, **kwargs)
-            return closest_translation.q, False
-
         i = 1
         success = True
         closest_translation = kwargs.get('closest_translation_q', IntermediateIkResult(q, -np.inf))
+
+        def random_restart(iter_left: int) -> Tuple[np.ndarray, bool]:
+            """
+            Evaluate a random restart given the number of iterations left and whether restarts are allowed.
+
+            :param iter_left: number of iterations left till iter_max
+            :return: Same as parent method
+            """
+            if kwargs.get("allow_random_restart", False):
+                return closest_translation.q, False
+            return self.ik_jacobian(eef_pose, self.random_configuration(), gain, damp, iter_left, kind, **kwargs)
+
         while not eef_pose.valid(self.fk(q)):
             joint_current = self.data.oMi[joint_idx_pin]
             diff = joint_current.actInv(joint_desired)

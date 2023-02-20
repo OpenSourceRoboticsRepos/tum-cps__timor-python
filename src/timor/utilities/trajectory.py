@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import logging
+import math
 import string
 from typing import Dict, Iterable, Optional, Union
 
@@ -167,28 +168,35 @@ class Trajectory(JSONable_mixin):
             return Trajectory(t=t, pose=np.asarray((pose, pose)))
 
     @staticmethod
-    def trapezoidal_poses(via_poses: Iterable[Transformation],
-                          v_max: float, a_max: float,
-                          sample_time: float, tolerance=Tolerance.DEFAULT_SPATIAL,
-                          t_stop_via: float = 1e-10):
+    def trapezoidal_poses_trajectory(via_poses: Iterable[Transformation], v_max: float, a_max: float,
+                                     sample_time: float, tolerance=Tolerance.DEFAULT_SPATIAL,
+                                     t_stop_via: float = 1e-10) -> Trajectory:
         """
-        Create a trapezoidal trajectory that stops at each of the via poses
+        Create a trapezoidal trajectory that stops at each of the via poses and limits to v_max, a_max in translation.
 
-        and limits to v_max and a_max in translation speed.
-
-        :param tolerance:
+        :param via_poses: Poses to stop at
+        :param v_max: Maximum translational velocity (must be >0 otherwise no movement possible)
+        :param a_max: Maximum translational acceleration (must be >0 & <inf otherwise no movement possible)
+        :param sample_time: Time between samples
+        :param tolerance: Applied to every sub-step
         :param t_stop_via: How long to stop at each via point (at least one sample time)
+        :note: Based on Ch. 9.2.2.2ff of Lynch et al., Modern Robotics, 2017.
         """
+        if a_max == math.inf:
+            raise ValueError("Infinite acceleration trajectory is ill-defined; just concatenate goal poses.")
         t_acc = v_max / a_max  # Time to accelerate to sampled velocity given sampled acceleration
-        trap_traj = Trajectory(t=np.asarray((0., )), pose=np.asarray((ToleratedPose(via_poses[0], tolerance), )))
+        via_poses = tuple(via_poses)
+
+        trap_traj = Trajectory(t=np.asarray((0.,)), pose=np.asarray((ToleratedPose(via_poses[0], tolerance),)))
         for start, stop in zip(via_poses[:-1], via_poses[1:]):
             distance = stop.distance(start).translation_euclidean
             # Pure a/deceleration or with coasting phase?
             if distance < a_max * t_acc ** 2:  # Just a/decelerate if distance <= 2 * 1/2 a t_acc**2
-                t_mid = np.sqrt(2 * distance / 2 / a_max)  # during acceleration: s = 1/2 a_max t**2
+                # during acceleration: s = 1/2 a_max t**2; happens twice (accelerate, break)
+                t_mid = np.sqrt(distance / a_max)
                 t_total = 2 * t_mid
                 ts_acc = np.arange(0., t_mid, sample_time)
-                ts_coast = np.asarray(())
+                ts_coast = np.empty(0)
                 ts_decc = np.arange(ts_acc[-1] + sample_time, t_total, sample_time)
             else:  # With coasting
                 t_total = 2 * t_acc + (distance - a_max * t_acc ** 2) / v_max
