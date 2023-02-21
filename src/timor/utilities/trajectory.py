@@ -317,7 +317,7 @@ class Trajectory(JSONable_mixin):
         return self.pose
 
     @property
-    def translation_velocity(self) -> np.ndarray:
+    def work_space_velocity(self) -> np.ndarray:
         """
         Return the translational velocity of the described pose as :math:`[v_x, v_y, v_z]`
 
@@ -329,14 +329,14 @@ class Trajectory(JSONable_mixin):
         return self._pose_velocity()
 
     @property
-    def translation_acceleration(self) -> np.ndarray:
+    def work_space_acceleration(self) -> np.ndarray:
         """
         Return the translational acceleration of the described pose as :math:`[a_x, a_y, a_z]`
 
         :note: Acceleration in global frame
         """
         if not hasattr(self, "_pose_acceleration"):
-            self._pose_acceleration = Lazy(lambda: np.gradient(self.translation_velocity, self.t, axis=0))
+            self._pose_acceleration = Lazy(lambda: np.gradient(self.work_space_velocity, self.t, axis=0))
         return self._pose_acceleration()
 
     def plot(self, show_goals_reached: bool = False, show_figure: bool = True, *args, **kwargs) -> plt.Figure:

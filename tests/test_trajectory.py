@@ -195,23 +195,23 @@ class TestTrajectoryClasses(unittest.TestCase):
             traj_v_inf = Trajectory.trapezoidal_poses_trajectory(
                 [start_pose, start_pose @ Transformation.from_translation(direction)], math.inf, a_max, 1e-2)
 
-            np_test.assert_array_less(np.linalg.norm(traj.translation_velocity, axis=1), v_max + epsilon)
+            np_test.assert_array_less(np.linalg.norm(traj.work_space_velocity, axis=1), v_max + epsilon)
             np_test.assert_array_less(
-                np.linalg.norm(traj.translation_acceleration, axis=1), a_max + epsilon)
+                np.linalg.norm(traj.work_space_acceleration, axis=1), a_max + epsilon)
             np_test.assert_array_less(
-                np.linalg.norm(traj_v_inf.translation_acceleration, axis=1), a_max + epsilon)
+                np.linalg.norm(traj_v_inf.work_space_acceleration, axis=1), a_max + epsilon)
 
             # Check velocity parallel to direction; use that scalar_product(x, y) = cos(x, y) |x| |y|
             cos_direction_velocity = \
-                np.inner(traj.translation_velocity[1:-1, :], global_direction) / \
-                np.linalg.norm(traj.translation_velocity, axis=1)[1:-1]
+                np.inner(traj.work_space_velocity[1:-1, :], global_direction) / \
+                np.linalg.norm(traj.work_space_velocity, axis=1)[1:-1]
             np_test.assert_allclose(cos_direction_velocity, 1.)
 
             # Check Acceleration zero or (anti)parallel to direction
-            accelerating = np.linalg.norm(traj.translation_acceleration, axis=1) > epsilon
+            accelerating = np.linalg.norm(traj.work_space_acceleration, axis=1) > epsilon
             cos_direction_acceleration = \
-                np.inner(traj.translation_acceleration[accelerating, :], global_direction) / \
-                np.linalg.norm(traj.translation_acceleration + epsilon, axis=1)[accelerating]
+                np.inner(traj.work_space_acceleration[accelerating, :], global_direction) / \
+                np.linalg.norm(traj.work_space_acceleration + epsilon, axis=1)[accelerating]
             np_test.assert_allclose(np.abs(cos_direction_acceleration), 1., rtol=1e-5, atol=1e-5)
 
             traj.plot(show_figure=False)
