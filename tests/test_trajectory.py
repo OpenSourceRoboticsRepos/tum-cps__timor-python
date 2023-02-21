@@ -91,7 +91,7 @@ class TestTrajectoryClasses(unittest.TestCase):
         arr = np.random.rand(100, 1)
         t = Trajectory(q=arr)
         logging.debug(t.dq)
-        t.plot()
+        t.plot(show_figure=False)
         self.assertEqual(t, t)
         self.assertEqual(t, Trajectory.from_json_data(t.to_json_data()))
         t2 = t + t
