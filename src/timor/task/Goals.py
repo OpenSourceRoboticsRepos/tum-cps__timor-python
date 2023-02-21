@@ -530,14 +530,15 @@ class Follow(GoalWithDuration):
         :param show_figure: Call show() on returned figure which restricts later interactions with this figure.
         """
         if solution is None:
-            f = self.trajectory.plot(additional_subplots=0)
+            f = self.trajectory.plot(additional_subplots=0, show_figure=False)
         else:
-            f = self.trajectory.plot(additional_subplots=1)
+            f = self.trajectory.plot(additional_subplots=1, show_figure=False)
         if solution is not None:
             f.axes[-1].plot(self.trajectory.t, self.local_error(solution))
             f.axes[-1].set(ylabel="Local trans. error")
 
             f.tight_layout()
-            if show_figure:
-                f.show()
+
+        if show_figure:
+            f.show()
         return f

@@ -410,7 +410,7 @@ class TestSolution(unittest.TestCase):
                 follow_goal.plot(show_figure=False)
             else:
                 with self.assertRaises(NotImplementedError):
-                    follow_goal.plot(valid_sol)
+                    follow_goal.plot(valid_sol, show_figure=False)
 
             # Still ok with additional qs
             valid_sol = SolutionTrajectory(
