@@ -520,7 +520,7 @@ class Follow(GoalWithDuration):
                                 for t, T_g in zip(self.trajectory.t, self.trajectory.nominal_pose)),
                                float, count=len(solution.trajectory))
         else:
-            raise NotImplementedError
+            raise NotImplementedError("Need to reuse logic from _achieved for non-timed goals")
 
     def plot(self, solution: Optional[Solution] = None, show_figure: bool = True) -> plt.Figure:
         """
@@ -529,7 +529,10 @@ class Follow(GoalWithDuration):
         :param solution: Optional solution to calculate and plot distance to.
         :param show_figure: Call show() on returned figure which restricts later interactions with this figure.
         """
-        f = self.trajectory.plot(additional_subplots=1 * (solution is not None))
+        if solution is None:
+            f = self.trajectory.plot(additional_subplots=0)
+        else:
+            f = self.trajectory.plot(additional_subplots=1)
         if solution is not None:
             f.axes[-1].plot(self.trajectory.t, self.local_error(solution))
             f.axes[-1].set(ylabel="Local trans. error")

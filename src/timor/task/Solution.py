@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import abc
-from copy import deepcopy
+from copy import copy
 from dataclasses import dataclass, field
 import datetime
 import json
@@ -411,7 +411,7 @@ class SolutionTrajectory(SolutionBase):
 
         for d in data:
             if d == "goals":
-                marker = deepcopy(marker)
+                marker = copy(marker)
                 marker.update({t: (g, "red" if g in (failed.id for failed in self.failed_goals) else "green")
                                for g, t in self.trajectory.goal2time.items()})
                 logging.info("Showing fulfilled goals in green and failed in red.")
@@ -426,6 +426,7 @@ class SolutionTrajectory(SolutionBase):
             f.axes[i].legend(l, loc="upper right")
 
         if show_figure:
+            plt.rcParams['text.usetex'] = True
             f.show()
 
         return f

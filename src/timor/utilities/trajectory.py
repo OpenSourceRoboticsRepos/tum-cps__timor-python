@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import logging
-import math
 import string
 from typing import Dict, Iterable, Optional, Union
 
@@ -182,7 +181,7 @@ class Trajectory(JSONable_mixin):
         :param t_stop_via: How long to stop at each via point (at least one sample time)
         :note: Based on Ch. 9.2.2.2ff of Lynch et al., Modern Robotics, 2017.
         """
-        if a_max == math.inf:
+        if a_max == np.inf:
             raise ValueError("Infinite acceleration trajectory is ill-defined; just concatenate goal poses.")
         t_acc = v_max / a_max  # Time to accelerate to sampled velocity given sampled acceleration
         via_poses = tuple(via_poses)
@@ -362,6 +361,7 @@ class Trajectory(JSONable_mixin):
             f.axes[-1].set(ylabel="Time step")
 
         if show_figure:
+            plt.rcParams['text.usetex'] = True
             f.show()
 
         return f
