@@ -27,12 +27,6 @@ class ConstraintBase(ABC, JSONable_mixin):
 
         :param d: A description, mapping a constraint name to one or more constraint specifications
         """
-        if not isinstance(d, dict):
-            ds = tuple(d)  # Make sure to make iterable persistent
-            if ds and any(not isinstance(d, dict) for d in ds):
-                raise ValueError("Constraints.from_json_data can at most unpack list of serialized constraints.")
-            return tuple(c for d in ds for c in ConstraintBase.from_json_data(d))
-
         try:
             constraint_type = d.pop('type')
         except KeyError:
