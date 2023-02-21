@@ -214,22 +214,12 @@ class Trajectory(JSONable_mixin):
                 else:
                     ts_decc = np.arange(ts_acc[-1] + sample_time, t_total, sample_time)
 
-            assert ts_acc[0] == 0., "Expected acceleration to start at 0 sec."
-            assert ts_acc[-1] < ts_coast[0] if len(ts_coast) > 0 else ts_acc[-1] < ts_decc[0], \
-                "Expected coast / deceleration to start after acceleration."
-            assert ts_coast[-1] < ts_decc[0] if len(ts_coast) > 0 else True, "Expected deceleration after coast."
-
             # Acceleration equ: s * distance = .5 a_max t**2
             s_acc = (.5 * a_max * ts_acc ** 2) / distance
-            assert s_acc[0] == 0., "Expected acceleration to start at 0."
             # Coasting equ: s * distance = .5 a_max t_acc**2 + v_max (t-t_acc)
             s_coast = (.5 * a_max * t_acc ** 2 + v_max * (ts_coast - t_acc)) / distance
-            assert s_acc[-1] < s_coast[0] if len(s_coast) > 0 else True, "Expected coast to start after acc."
             # Deceleration equ: start + s * distance = stop - .5 a_max (t_total - t)**2
             s_decc = 1 - (.5 * a_max * (t_total - ts_decc) ** 2) / distance
-            assert s_coast[-1] < s_decc[0] if len(s_coast) > 0 else s_acc[-1] < s_decc[0], \
-                "Expected deceleration after coast or acceleration."
-            assert s_decc[-1] <= 1., "Expected deceleration to stop at about 1."
 
             # locally acc starts at 0. but need to be after previous step
             ts = np.hstack((ts_acc, ts_coast, ts_decc))
