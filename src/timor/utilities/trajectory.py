@@ -356,14 +356,17 @@ class Trajectory(JSONable_mixin):
             x = range(len(self))
 
         if self.has_q:
-            f = plot_time_series(x,
-                                 ((self.q, "Configuration q"),
-                                  (self.dq, "Velocity dq"),
-                                  (self.ddq, "Acceleration ddq")),
-                                 time2goal, *args, **kwargs)
+            if self.is_timed:
+                f = plot_time_series(x,
+                                     ((self.q, "Configuration q"),
+                                      (self.dq, "Velocity dq"),
+                                      (self.ddq, "Acceleration ddq")),
+                                     time2goal, *args, **kwargs)
+                f.axes[1].legend(tuple(r"$\dot{{q}}_{" + str(i) + "}$" for i in range(self.DoF)), loc="upper right")
+                f.axes[2].legend(tuple(r"$\ddot{{q}}_{" + str(i) + "}$" for i in range(self.DoF)), loc="upper right")
+            else:
+                f = plot_time_series(x, ((self.q, "Configuration q"), ), time2goal, *args, **kwargs)
             f.axes[0].legend(tuple(f"$q_{i}$" for i in range(self.DoF)), loc="upper right")
-            f.axes[1].legend(tuple(r"$\dot{{q}}_{" + str(i) + "}$" for i in range(self.DoF)), loc="upper right")
-            f.axes[2].legend(tuple(r"$\ddot{{q}}_{" + str(i) + "}$" for i in range(self.DoF)), loc="upper right")
         elif self.has_poses:
             f = plot_time_series(x,
                                  ((np.asarray(tuple(p.translation for p in self.nominal_pose)), "Position"),

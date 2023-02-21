@@ -282,6 +282,8 @@ def plot_time_series(times, data: Iterable[Tuple[np.ndarray, str]], marker: Dict
 
     data = tuple(data)
     f, axes = plt.subplots(len(data) + additional_subplots, 1, sharex='all')
+    if not isinstance(axes, Iterable):
+        axes = (axes, )
 
     for idx, d in enumerate(data):
         axes[idx].plot(times, d[0])
