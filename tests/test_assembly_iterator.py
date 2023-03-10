@@ -1,7 +1,6 @@
 import unittest
 
 from timor.Module import ModulesDB
-from timor.utilities.file_locations import get_module_db_files
 from timor.configuration_search.LiuIterator import Science2019
 
 
@@ -42,7 +41,7 @@ class AssemblyIteratorTest(unittest.TestCase):
         Applies some fixes not really intended to do with this iterator, but necessary to get to the same combinations.
         This is mostly due to the domain knowledge applied by liu et al. which is specific to the schunk robot...
         """
-        schunk_db = ModulesDB.from_file(*get_module_db_files('IMPROV'))
+        schunk_db = ModulesDB.from_name('IMPROV')
         not_in_paper = ('L7', 'L10', 'PB22', 'PB24')
         for module_name in not_in_paper:
             schunk_db.remove(schunk_db.by_name[module_name])
