@@ -15,8 +15,8 @@ TASK_FILE = Path(__file__).parent.joinpath("user_study_task.json")
 def prepare_for_user_study(db: ModulesDB) -> ModulesDB:
     """Prepares the database for the user study by adding a base module."""
     keep_connectors = {c.id for c in db.all_connectors if c.size in ([80], [])}
-    removed_bases = {'104', '105', '105'}
-    removed_links = {'21', '22', '10', '17', '8', '15', '14', '8'}  # There are a lot of links that are quite similar
+    removed_bases = {'104', '105'}
+    removed_links = {'21', '22', '10', '17', '8', '15', '14'}  # There are a lot of links that are quite similar
     discard = removed_bases | removed_links | {'61'}  # 61 is a test module
     modules = {m for m in db if all(c in keep_connectors for c in m.available_connectors) and m.id not in discard}
     return ModulesDB(modules, name='User Study Modules', package_dir=db._package_dir)
