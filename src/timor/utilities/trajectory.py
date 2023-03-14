@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import string
-from typing import Dict, Iterable, Optional, Union
+from typing import Dict, Iterable, Optional, Tuple, Union
 
 import matplotlib.pyplot as plt
 import meshcat
@@ -142,7 +142,9 @@ class Trajectory(JSONable_mixin):
     def from_json_data(cls, d: Dict, **kwargs) -> Trajectory:
         """Load from dict"""
         if "pose" in d:
-            d["pose"] = np.asarray(tuple(ToleratedPose.from_json_data(P) for P in d.pop("pose")))
+            if isinstance(d["pose"][0], dict):
+                logging.warning("Seems you parse tolerated poses try ToleratedTrajectory")
+            d["pose"] = np.asarray(tuple(Transformation(P) for P in d.pop("pose")))
         return cls(**d)
 
     @classmethod
@@ -163,13 +165,14 @@ class Trajectory(JSONable_mixin):
         return cls(t=traj.t, q=traj.q, goal2time={})
 
     @classmethod
-    def stationary(cls, time: float, *, q: np.array = None, pose: ToleratedPose = None) -> Trajectory:
+    def stationary(cls, time: float, *,
+                   q: np.array = None, pose: Transformation = None) -> Trajectory:
         """
         Create a trajectory that stays in place for time seconds.
 
         :param time: Time period to stay at this configuration.
         :param q: Configuration to stay in (mutually exclusive with pose).
-        :param pose: Tolerated pose to stay in (mutually exclusive with configuration).
+        :param pose: (Tolerated) Pose to stay in (mutually exclusive with configuration).
         :return: The stationary trajectory, composed of two configurations / pose and a zero velocity / acceleration
         """
         if (pose is None) == (q is None):
@@ -183,64 +186,9 @@ class Trajectory(JSONable_mixin):
             ddq = np.zeros_like(q)
             return cls(t=t, q=q, dq=dq, ddq=ddq, goal2time={})
         else:
+            if isinstance(pose, ToleratedPose):
+                logging.warning("Try with ToleratedTrajectory")
             return cls(t=t, pose=np.asarray((pose, pose)))
-
-    @staticmethod
-    def trapezoidal_poses_trajectory(via_poses: Iterable[Transformation], v_max: float, a_max: float,
-                                     sample_time: float, tolerance=Tolerance.DEFAULT_SPATIAL,
-                                     t_stop_via: float = 1e-10) -> Trajectory:
-        """
-        Create a trapezoidal trajectory that stops at each of the via poses and limits to v_max, a_max in translation.
-
-        :param via_poses: Poses to stop at
-        :param v_max: Maximum translational velocity (must be >0 otherwise no movement possible)
-        :param a_max: Maximum translational acceleration (must be >0 & <inf otherwise no movement possible)
-        :param sample_time: Time between samples
-        :param tolerance: Applied to every sub-step
-        :param t_stop_via: How long to stop at each via point (at least one sample time)
-        :note: Based on Ch. 9.2.2.2ff of Lynch et al., Modern Robotics, 2017.
-        """
-        if a_max == np.inf:
-            raise ValueError("Infinite acceleration trajectory is ill-defined; just concatenate goal poses.")
-        t_acc = v_max / a_max  # Time to accelerate to sampled velocity given sampled acceleration
-        via_poses = tuple(via_poses)
-
-        trap_traj = Trajectory(t=np.asarray((0.,)), pose=np.asarray((ToleratedPose(via_poses[0], tolerance),)))
-        for start, stop in zip(via_poses[:-1], via_poses[1:]):
-            distance = stop.distance(start).translation_euclidean
-            # Pure a/deceleration or with coasting phase?
-            if distance < a_max * t_acc ** 2:  # Just a/decelerate if distance <= 2 * 1/2 a t_acc**2
-                # during acceleration: s = 1/2 a_max t**2; happens twice (accelerate, break)
-                t_mid = np.sqrt(distance / a_max)
-                t_total = 2 * t_mid
-                ts_acc = np.arange(0., t_mid, sample_time)
-                ts_coast = np.empty(0)
-                ts_decc = np.arange(ts_acc[-1] + sample_time, t_total, sample_time)
-            else:  # With coasting
-                t_total = 2 * t_acc + (distance - a_max * t_acc ** 2) / v_max
-                ts_acc = np.arange(0., t_acc, sample_time)
-                ts_coast = np.arange(ts_acc[-1] + sample_time, t_total - t_acc, sample_time)
-                if len(ts_coast) >= 1:  # Special case if t_coast < timeStepSize
-                    ts_decc = np.arange(ts_coast[-1] + sample_time, t_total, sample_time)
-                else:
-                    ts_decc = np.arange(ts_acc[-1] + sample_time, t_total, sample_time)
-
-            # Acceleration equ: s * distance = .5 a_max t**2
-            s_acc = (.5 * a_max * ts_acc ** 2) / distance
-            # Coasting equ: s * distance = .5 a_max t_acc**2 + v_max (t-t_acc)
-            s_coast = (.5 * a_max * t_acc ** 2 + v_max * (ts_coast - t_acc)) / distance
-            # Deceleration equ: start + s * distance = stop - .5 a_max (t_total - t)**2
-            s_decc = 1 - (.5 * a_max * (t_total - ts_decc) ** 2) / distance
-
-            # locally acc starts at 0. but need to be after previous step
-            ts = np.hstack((ts_acc, ts_coast, ts_decc))
-            poses = (ToleratedPose(start.interpolate(stop, a), tolerance) for a in np.hstack((s_acc, s_coast, s_decc)))
-            trap_traj += Trajectory(t=ts, pose=np.asarray(tuple(poses)))
-            t_stop = np.arange(0., t_stop_via, sample_time)
-            trap_traj += Trajectory(t=t_stop,
-                                    pose=np.repeat(ToleratedPose(stop, tolerance), len(t_stop)))  # Stop at via point
-
-        return trap_traj
 
     @property
     def DoF(self):
@@ -296,11 +244,6 @@ class Trajectory(JSONable_mixin):
         return self.pose is not None
 
     @property
-    def has_tolerated_poses(self) -> bool:
-        """Does this trajectory enforce a pose with tolerance."""
-        return self.has_poses and isinstance(self.pose[0], ToleratedPose)
-
-    @property
     def has_q(self) -> bool:
         """Does this trajectory enforce a configuration"""
         return self.q is not None
@@ -323,8 +266,6 @@ class Trajectory(JSONable_mixin):
     @property
     def nominal_pose(self) -> np.array:
         """Return an 1D Array of transformations."""
-        if self.has_tolerated_poses:
-            return np.asarray(tuple(p.nominal for p in self.pose))
         return self.pose
 
     @property
@@ -421,9 +362,9 @@ class Trajectory(JSONable_mixin):
             if num_markers > len(self):
                 raise ValueError("Cannot draw more markers then there are pose in the trajectory.")
             for idx in np.linspace(0, len(self) - 1, num_markers, dtype=int):
-                self.pose[idx].visualize(viz, name=f"traj_{name_prefix}_{idx}", scale=scale)
+                self.nominal_pose[idx].visualize(viz, name=f"traj_{name_prefix}_{idx}", scale=scale)
 
-            line_segments = np.asarray([p.nominal.translation for ps in zip(self.pose[:-1], self.pose[1:])
+            line_segments = np.asarray([p.translation for ps in zip(self.nominal_pose[:-1], self.nominal_pose[1:])
                                         for p in ps], dtype=np.float32).T
 
         elif self.has_q:
@@ -466,7 +407,7 @@ class Trajectory(JSONable_mixin):
                 ret[k] = getattr(self, k).tolist()
         ret["goal2time"] = self.goal2time
         if self.has_poses:
-            ret["pose"] = tuple(p.to_json_data() for p in self.pose)
+            ret["pose"] = self._to_json_data_pose()
         for k, v in self.__dict__.items():
             assert k in ret.keys() or k[0] == "_" or v is None or len(v) == 0, \
                 "Serialization should mention all non-None, non-private parts"
@@ -478,9 +419,13 @@ class Trajectory(JSONable_mixin):
 
         return ret
 
+    def _to_json_data_pose(self) -> Tuple:
+        """Create list of poses."""
+        return tuple(p.serialized for p in self.pose)
+
     def __add__(self, other) -> Trajectory:
         """Appends other trajectory to self."""
-        if not isinstance(other, Trajectory):
+        if not isinstance(other, self.__class__):
             return NotImplemented
 
         if self.has_q != other.has_q:
@@ -588,3 +533,105 @@ class Trajectory(JSONable_mixin):
         """Custom set state, e.g. for pickle / deepcopy."""
         cpy = self.__class__.from_json_data(state)
         self.__dict__ = cpy.__dict__
+
+
+class ToleratedTrajectory(Trajectory):
+    """Special Trajectory supporting tolerated poses."""
+
+    def __post_init__(self):
+        """Make sure only tolerated poses used."""
+        super().__post_init__()
+        if not self.has_poses:
+            raise NotImplementedError("Tolerated trajectory on joint state not yet implemented")
+        if not all(isinstance(t, ToleratedPose) for t in self.pose):
+            raise ValueError("ToleratedTrajectory needs tolerated poses")
+
+    @classmethod
+    def from_json_data(cls, d: Dict, **kwargs) -> ToleratedTrajectory:
+        """Load from dict"""
+        if "pose" in d:
+            d["pose"] = np.asarray(tuple(ToleratedPose.from_json_data(P) for P in d.pop("pose")))
+        return cls(**d)
+
+    @staticmethod
+    def trapezoidal_poses_trajectory(via_poses: Iterable[Transformation], v_max: float, a_max: float,
+                                     sample_time: float, tolerance=Tolerance.DEFAULT_SPATIAL,
+                                     t_stop_via: float = 1e-10) -> ToleratedTrajectory:
+        """
+        Create a trapezoidal trajectory that stops at each of the via poses and limits to v_max, a_max in translation.
+
+        :param via_poses: Poses to stop at
+        :param v_max: Maximum translational velocity (must be >0 otherwise no movement possible)
+        :param a_max: Maximum translational acceleration (must be >0 & <inf otherwise no movement possible)
+        :param sample_time: Time between samples
+        :param tolerance: Applied to every sub-step
+        :param t_stop_via: How long to stop at each via point (at least one sample time)
+        :note: Based on Ch. 9.2.2.2ff of Lynch et al., Modern Robotics, 2017.
+        """
+        if a_max == np.inf:
+            raise ValueError("Infinite acceleration trajectory is ill-defined; just concatenate goal poses.")
+        t_acc = v_max / a_max  # Time to accelerate to sampled velocity given sampled acceleration
+        via_poses = tuple(via_poses)
+
+        trap_traj = ToleratedTrajectory(t=np.asarray((0.,)), pose=np.asarray((ToleratedPose(via_poses[0], tolerance),)))
+        for start, stop in zip(via_poses[:-1], via_poses[1:]):
+            distance = stop.distance(start).translation_euclidean
+            # Pure a/deceleration or with coasting phase?
+            if distance < a_max * t_acc ** 2:  # Just a/decelerate if distance <= 2 * 1/2 a t_acc**2
+                # during acceleration: s = 1/2 a_max t**2; happens twice (accelerate, break)
+                t_mid = np.sqrt(distance / a_max)
+                t_total = 2 * t_mid
+                ts_acc = np.arange(0., t_mid, sample_time)
+                ts_coast = np.empty(0)
+                ts_decc = np.arange(ts_acc[-1] + sample_time, t_total, sample_time)
+            else:  # With coasting
+                t_total = 2 * t_acc + (distance - a_max * t_acc ** 2) / v_max
+                ts_acc = np.arange(0., t_acc, sample_time)
+                ts_coast = np.arange(ts_acc[-1] + sample_time, t_total - t_acc, sample_time)
+                if len(ts_coast) >= 1:  # Special case if t_coast < timeStepSize
+                    ts_decc = np.arange(ts_coast[-1] + sample_time, t_total, sample_time)
+                else:
+                    ts_decc = np.arange(ts_acc[-1] + sample_time, t_total, sample_time)
+
+            # Acceleration equ: s * distance = .5 a_max t**2
+            s_acc = (.5 * a_max * ts_acc ** 2) / distance
+            # Coasting equ: s * distance = .5 a_max t_acc**2 + v_max (t-t_acc)
+            s_coast = (.5 * a_max * t_acc ** 2 + v_max * (ts_coast - t_acc)) / distance
+            # Deceleration equ: start + s * distance = stop - .5 a_max (t_total - t)**2
+            s_decc = 1 - (.5 * a_max * (t_total - ts_decc) ** 2) / distance
+
+            # locally acc starts at 0. but need to be after previous step
+            ts = np.hstack((ts_acc, ts_coast, ts_decc))
+            poses = (ToleratedPose(start.interpolate(stop, a), tolerance) for a in np.hstack((s_acc, s_coast, s_decc)))
+            trap_traj += ToleratedTrajectory(t=ts, pose=np.asarray(tuple(poses)))
+            t_stop = np.arange(0., t_stop_via, sample_time)
+            trap_traj += ToleratedTrajectory(
+                t=t_stop, pose=np.repeat(ToleratedPose(stop, tolerance), len(t_stop)))  # Stop at via point
+
+        return trap_traj
+
+    @property
+    def nominal_pose(self) -> np.array:
+        """Return nominal pose."""
+        return np.asarray(tuple(p.nominal for p in self.pose))
+
+    @property
+    def tolerance(self) -> np.array:
+        """Return tolerance per pose."""
+        return np.asarray(tuple(p.tolerance for p in self.pose))
+
+    def _to_json_data_pose(self) -> Tuple:
+        """Need to jsonfy the more complex tolerated pose"""
+        return tuple(p.to_json_data() for p in self.pose)
+
+    def __add__(self, other) -> ToleratedTrajectory:
+        """Concatenate two tolerated trajectories"""
+        t = super().__add__(other)
+        t.__class__ = ToleratedTrajectory  # Save downcast as we know that self and other must be ToleratedTrajectory
+        return t
+
+    def __getitem__(self, item) -> ToleratedTrajectory:
+        """Get sub-trajectory via indexing."""
+        t = super().__getitem__(item)
+        t.__class__ = ToleratedTrajectory
+        return t

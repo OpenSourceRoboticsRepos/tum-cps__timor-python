@@ -12,7 +12,7 @@ from timor import Transformation
 from timor.utilities import spatial, logging
 from timor.utilities.dtypes import Lazy
 from timor.utilities.tolerated_pose import ToleratedPose
-from timor.utilities.trajectory import Trajectory
+from timor.utilities.trajectory import ToleratedTrajectory, Trajectory
 import timor.utilities.errors as err
 
 
@@ -148,23 +148,28 @@ class TestTrajectoryClasses(unittest.TestCase):
         _test_deepcopy(traj, traj_2, lambda: _inc_last_element(traj_2.dq),
                        [traj_2.ddq, traj_2._ddq, traj_2.dq, traj_2._dq])
 
-    def test_PoseTrajectory(self):
-        example_pose_trajectory = Trajectory(pose=np.asarray([
+    def test_PoseToleratedTrajectory(self):
+        example_pose_trajectory = ToleratedTrajectory(pose=np.asarray([
             ToleratedPose(Transformation.neutral()),
             ToleratedPose(Transformation.from_translation((0, 0, 1))),
             ToleratedPose(Transformation.from_translation((0, 1, 1)))]))
-        example_timed_pose_trajectory = Trajectory(t=np.asarray((0., 0.1, 0.2)),
-                                                   pose=example_pose_trajectory.pose,
-                                                   _allowed_deviation_in_time=0.01)
+
+        # Test magic
+        self.assertIsInstance(example_pose_trajectory + example_pose_trajectory, ToleratedTrajectory)
+        self.assertIsInstance(example_pose_trajectory[1:], ToleratedTrajectory)
+
+        example_timed_pose_trajectory = ToleratedTrajectory(t=np.asarray((0., 0.1, 0.2)),
+                                                            pose=example_pose_trajectory.pose,
+                                                            _allowed_deviation_in_time=0.01)
 
         self.assertEqual(3, len(example_pose_trajectory))
         self.assertTrue(example_pose_trajectory[2].pose[0].valid(Transformation.from_translation((0, 0.9999, 1))))
-        t_new = Trajectory.from_json_data(example_pose_trajectory.to_json_data())
+        t_new = ToleratedTrajectory.from_json_data(example_pose_trajectory.to_json_data())
         self.assertEqual(example_pose_trajectory, t_new)
         with self.assertRaises(ValueError):  # len(t) != len(pose)
-            _ = Trajectory(t=np.asarray((0., 0.1, 0.2, 0.3)),
-                           pose=example_pose_trajectory.pose,
-                           _allowed_deviation_in_time=0.01)
+            _ = ToleratedTrajectory(t=np.asarray((0., 0.1, 0.2, 0.3)),
+                                    pose=example_pose_trajectory.pose,
+                                    _allowed_deviation_in_time=0.01)
         with self.assertRaises(err.TimeNotFoundError):  # Index out of _allowed_deviation_in_time
             example_timed_pose_trajectory.get_at_time(0.15)
         with self.assertRaises(ValueError):
@@ -175,7 +180,7 @@ class TestTrajectoryClasses(unittest.TestCase):
         self.assertTrue(example_timed_pose_trajectory[1].pose[0].valid(example_pose_trajectory.pose[1].nominal))
         self.assertFalse(example_timed_pose_trajectory.get_at_time(0.1).pose[0].
                          valid(example_pose_trajectory.pose[2].nominal))
-        t_timed_new = Trajectory.from_json_data(example_timed_pose_trajectory.to_json_data())
+        t_timed_new = ToleratedTrajectory.from_json_data(example_timed_pose_trajectory.to_json_data())
         self.assertEqual(example_timed_pose_trajectory, t_timed_new)
         self.assertNotEqual(example_pose_trajectory, example_timed_pose_trajectory)
 
@@ -189,12 +194,12 @@ class TestTrajectoryClasses(unittest.TestCase):
             global_direction = start_pose.rotation @ direction
             v_max = random.random()
             a_max = random.random()
-            traj = Trajectory.trapezoidal_poses_trajectory(
+            traj = ToleratedTrajectory.trapezoidal_poses_trajectory(
                 [start_pose, start_pose @ Transformation.from_translation(direction)], v_max, a_max, 1e-2)
             with self.assertRaises(ValueError):
-                Trajectory.trapezoidal_poses_trajectory(
+                ToleratedTrajectory.trapezoidal_poses_trajectory(
                     [start_pose, start_pose @ Transformation.from_translation(direction)], v_max, math.inf, 1e-2)
-            traj_v_inf = Trajectory.trapezoidal_poses_trajectory(
+            traj_v_inf = ToleratedTrajectory.trapezoidal_poses_trajectory(
                 [start_pose, start_pose @ Transformation.from_translation(direction)], math.inf, a_max, 1e-2)
 
             np_test.assert_array_less(np.linalg.norm(traj.work_space_velocity, axis=1), v_max + epsilon)

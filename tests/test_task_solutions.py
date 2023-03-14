@@ -18,7 +18,7 @@ from timor.utilities import prebuilt_robots, spatial, visualization
 from timor.utilities.file_locations import get_test_tasks, robots
 from timor.utilities.prebuilt_robots import get_six_axis_assembly
 from timor.utilities.tolerated_pose import ToleratedPose
-from timor.utilities.trajectory import Trajectory
+from timor.utilities.trajectory import ToleratedTrajectory, Trajectory
 from timor.utilities.transformation import Transformation
 
 
@@ -391,8 +391,9 @@ class TestSolution(unittest.TestCase):
             while robot_assembly.robot.has_self_collision(q):
                 q = robot_assembly.robot.random_configuration()
             qs.append(q)
-        pose_trajectory = Trajectory(pose=np.asarray(tuple(ToleratedPose(robot_assembly.robot.fk(q)) for q in qs)))
-        timed_pose_trajectory = Trajectory(pose=pose_trajectory.pose, t=np.asarray((0., .1, .2, .3)))
+        pose_trajectory = ToleratedTrajectory(
+            pose=np.asarray(tuple(ToleratedPose(robot_assembly.robot.fk(q)) for q in qs)))
+        timed_pose_trajectory = ToleratedTrajectory(pose=pose_trajectory.pose, t=np.asarray((0., .1, .2, .3)))
 
         for traj in (pose_trajectory, timed_pose_trajectory):
             follow_goal = Goals.Follow("0", traj)

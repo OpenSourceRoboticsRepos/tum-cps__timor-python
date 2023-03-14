@@ -17,7 +17,7 @@ from timor.utilities.errors import TimeNotFoundError
 from timor.utilities.jsonable import JSONable_mixin
 import timor.utilities.logging as logging
 from timor.utilities.tolerated_pose import ToleratedPose
-from timor.utilities.trajectory import Trajectory
+from timor.utilities.trajectory import ToleratedTrajectory, Trajectory
 
 
 class GoalBase(ABC, JSONable_mixin):
@@ -421,12 +421,12 @@ class Follow(GoalWithDuration):
 
     def __init__(self,
                  ID: Union[int, str],
-                 trajectory: Trajectory,
+                 trajectory: ToleratedTrajectory,
                  constraints: List[Constraints.ConstraintBase] = None,):
         """
         Follow a given trajectory.
         """
-        if not trajectory.has_poses:
+        if not trajectory.has_poses and not isinstance(trajectory, ToleratedTrajectory):
             raise ValueError("Follow goal needs trajectory of workspace poses.")
         if trajectory.is_timed:
             duration = trajectory[-1].t - trajectory[0].t
@@ -445,7 +445,7 @@ class Follow(GoalWithDuration):
         """Loads the Follow goal from a dictionary description."""
         return cls(
             ID=d['ID'],
-            trajectory=Trajectory.from_json_data(d['trajectory']),
+            trajectory=ToleratedTrajectory.from_json_data(d['trajectory']),
             constraints=[Constraints.ConstraintBase.from_json_data(c) for c in d.get('constraints', [])]
         )
 
