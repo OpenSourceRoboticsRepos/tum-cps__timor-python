@@ -258,7 +258,6 @@ class TestSolution(unittest.TestCase):
         self.assertSetEqual(set(pause_goal.constraints), set(pause_goal_2.constraints))
         self.assertSetEqual(set(pause_goal.constraints), set(pause_goal_2.constraints))
 
-        Solution.SolutionBase.t_resolution = float('inf')  # Monkey patch to being able testing invalid solutions
         for _ in range(10):
             bad_trajectory = Trajectory(t=dt, q=np.random.random(q_array_shape))
             t_start = random.choice(tuple(bad_trajectory.t[bad_trajectory.t < max(bad_trajectory.t) - pause_duration]))
@@ -498,6 +497,20 @@ class TestSolution(unittest.TestCase):
         self.assertFalse(follow_goal_with_constraint._valid(
             invalid_sol, invalid_sol.t_goals["0"], len(invalid_sol.trajectory)))
 
+    def test_solution_derived_properties(self, num_test=10, epsilon=1e-12):
+        assembly = get_six_axis_assembly()  # Use IMPROV with significant joint inertia and friction
+        for _ in range(num_test):
+            qs = np.asarray((assembly.robot.random_configuration(), assembly.robot.random_configuration()))
+            sol = SolutionTrajectory(Trajectory.from_mstraj(qs, 0.01, 1., 1.), SolutionHeader("tmp"),
+                                     Task.Task(TaskHeader("tmp")), assembly, CostFunctions.RobotMass(),
+                                     assembly.robot.placement)
+
+            np_test.assert_array_less(np.abs(sol.link_side_torques), np.abs(sol.torques) + epsilon)
+            np_test.assert_array_less(sol._get_torques(False, True), sol.torques + epsilon)
+            np_test.assert_array_less(sol._get_torques(True, False), sol.torques + epsilon)
+            np_test.assert_array_less(sol.get_power(False, False), sol.get_power() + epsilon)
+            self.assertLess(sol.get_mechanical_energy(False, False), sol.get_mechanical_energy() + epsilon)
+
     def test_task_visuals(self):
         """Needs manual inspection for the plots"""
         robot = Robot.PinRobot.from_urdf(self.panda_urdf, robots['panda'].parent)
@@ -506,6 +519,13 @@ class TestSolution(unittest.TestCase):
         q2 = pin.randomConfiguration(robot.model)
         viz = None
         color_viz = None
+
+        empty_task = Task.Task.empty()
+        empty_solution = Solution.SolutionTrajectory.empty()
+        empty_viz = empty_task.visualize()
+        empty_viz = empty_task.visualize(empty_viz, robots=robot)
+        empty_solution.visualize(empty_viz)
+
         for description in self.task_files:
             robot.update_configuration(q0)
             task = Task.Task.from_json_file(description, self.asset_dir)
