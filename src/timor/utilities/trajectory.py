@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import string
-from typing import Dict, Iterable, Optional, Sequence, Union
+from typing import Dict, Iterable, Optional, Sequence, TypeVar, Union
 
 import matplotlib.pyplot as plt
 import meshcat
@@ -39,7 +39,7 @@ class Trajectory(JSONable_mixin):
     _dq: Union[Lazy, np.ndarray] = field(init=False, repr=False)
     ddq: Optional[np.ndarray] = None
     _ddq: Union[Lazy, np.ndarray] = field(init=False, repr=False)
-    pose: Optional[np.ndarray] = None
+    pose: Optional[Sequence[Transformation]] = None
     _pose_velocity: Lazy = field(init=False, repr=False)
     _pose_acceleration: Lazy = field(init=False, repr=False)
     goal2time: Dict[str, float] = field(default_factory=lambda: dict())
@@ -53,7 +53,10 @@ class Trajectory(JSONable_mixin):
             logging.info(f"Assuming q with single dimension is multiple steps (shape = {self.q.shape}); "
                          f"to force otherwise please give q as 1 x {self.q.shape[0]} array")
             self.q = self.q[:, None]
+
         self.pose = None if self.pose is None else np.asarray(self.pose)
+        if self.has_poses and not all(isinstance(p, Transformation) for p in self.pose):
+                raise ValueError("Trajectory can only be initialized with nominal Transformation without tolerance.")
 
         if not self.has_q and not self.has_poses:
             raise TypeError("Need at least pose or q.")
@@ -172,7 +175,7 @@ class Trajectory(JSONable_mixin):
 
         :param time: Time period to stay at this configuration.
         :param q: Configuration to stay in (mutually exclusive with pose).
-        :param pose: (Tolerated) Pose to stay in (mutually exclusive with configuration).
+        :param pose: Pose to stay in (mutually exclusive with configuration).
         :return: The stationary trajectory, composed of two configurations / pose and a zero velocity / acceleration
         """
         if (pose is None) == (q is None):
@@ -538,20 +541,57 @@ class Trajectory(JSONable_mixin):
         self.__dict__ = cpy.__dict__
 
 
-class ToleratedTrajectory(Trajectory):
+class ToleratedTrajectory(JSONable_mixin):
     """
     Special Trajectory supporting tolerated properties.
 
     :note: At the moment only tolerated poses are supported.
     """
 
-    def __post_init__(self):
-        """Make sure only tolerated poses used."""
-        super().__post_init__()
-        if not self.has_poses:
-            raise NotImplementedError("Tolerated trajectory on joint state not yet implemented")
-        if not all(isinstance(t, ToleratedPose) for t in self.pose):
-            raise ValueError("ToleratedTrajectory needs tolerated poses")
+    def __init__(self,
+                 poses: Union[Sequence[Transformation], Sequence[ToleratedPose], Trajectory],
+                 tolerance: Optional[Union[Sequence[Tolerance.ToleranceBase], Tolerance.ToleranceBase]] = None,
+                 t: Optional[Union[Sequence[float], float]] = None):
+        if isinstance(poses, Trajectory):
+            if t is not None:
+                raise ValueError("Init from Trajectory cannot also respect t; please include in trajectory.")
+            self._nominal = poses
+            self._tolerance = tolerance
+        elif all(isinstance(p, ToleratedPose) for p in poses):
+            # Init from tolerated poses
+            if tolerance is not None:
+                raise ValueError("Init from tolerated poses cannot handle additional tolerance.")
+            self._nominal = Trajectory(
+                t=t, pose=np.fromiter((p.nominal for p in poses), dtype=Transformation, count=len(poses)))
+            self._tolerance = np.fromiter((p.tolerance for p in poses), dtype=Tolerance.ToleranceBase, count=len(poses))
+        elif all(isinstance(p, Transformation) for p in poses):
+            if tolerance is None:
+                raise ValueError("Init from transformation should specify at least one tolerance")
+            self._nominal = Trajectory(t=t, pose=np.ndarray(poses))
+            self._tolerance = tolerance if isinstance(tolerance, Sequence) else np.repeat(tolerance, len(self.nominal))
+        else:
+            ValueError("poses should be either ToleratedPose or Transformation not both")
+
+        if len(self._tolerance) != len(self.nominal):
+            raise ValueError("Multiple tolerances should have same length as nominal trajectory")
+
+    def valid(self, trajectory: Trajectory) -> bool:
+        """Check if the given trajectory is valid with respect to this trajectory."""
+        if self.nominal.is_timed:
+            raise NotImplementedError
+        else:
+            return all(ToleratedPose(n, t).valid(trajectory(i))
+                       for i, (n, t) in enumerate(zip(self.nominal, self.tolerance)))
+
+    @property
+    def nominal(self) -> Trajectory:
+        """Trajectory describing the nominal desired."""
+        return self._nominal
+
+    @property
+    def tolerance(self) -> Sequence[Tolerance.ToleranceBase]:
+        """Tolerance per step of nominal trajectory."""
+        return self._tolerance
 
     @classmethod
     def from_json_data(cls, d: Dict, **kwargs) -> ToleratedTrajectory:
@@ -559,6 +599,11 @@ class ToleratedTrajectory(Trajectory):
         if "pose" in d:
             d["pose"] = np.asarray(tuple(ToleratedPose.from_json_data(P) for P in d.pop("pose")))
         return cls(**d)
+
+    @classmethod
+    def stationary(cls, t: float, p: ToleratedPose) -> ToleratedTrajectory:
+        """Stay still add given tolerated pose p for t seconds."""
+        return cls((p, p), t=t)
 
     @staticmethod
     def trapezoidal_poses_trajectory(via_poses: Sequence[Transformation], v_max: float, a_max: float,
@@ -616,13 +661,3 @@ class ToleratedTrajectory(Trajectory):
                 t=t_stop, pose=np.repeat(ToleratedPose(stop, tolerance), len(t_stop)))  # Stop at via point
 
         return trap_traj
-
-    @property
-    def nominal_pose(self) -> np.array:
-        """Return nominal pose."""
-        return np.asarray(tuple(p.nominal for p in self.pose))
-
-    @property
-    def tolerance(self) -> np.array:
-        """Return tolerance per pose."""
-        return np.asarray(tuple(p.tolerance for p in self.pose))
