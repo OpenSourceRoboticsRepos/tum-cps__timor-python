@@ -349,7 +349,7 @@ class SolutionTrajectory(SolutionBase):
             "costFunction": self.cost_function.descriptor(),
             **self.header.asdict(),
             **self.module_assembly.to_json_data(),
-            "basePose": [self.robot.placement.serialized],
+            "basePose": [self.robot.placement.to_json_data()],
             "trajectory": self.trajectory.to_json_data()
         }
         data['date'] = data['date'].strftime(DEFAULT_DATE_FORMAT)
