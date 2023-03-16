@@ -18,9 +18,9 @@ import scipy.interpolate
 from timor.Module import ModuleAssembly
 from timor.Robot import RobotBase
 from timor.task import Constraints, CostFunctions, Goals, Task
-from timor.utilities.dtypes import Lazy, TypedHeader, fuzzy_dict_key_matching, map2path  # noqa: F401
+from timor.utilities.dtypes import Lazy, TypedHeader, fuzzy_dict_key_matching  # noqa: F401
 from timor.utilities.errors import TimeNotFoundError
-from timor.utilities.file_locations import schema_dir
+from timor.utilities.file_locations import map2path, schema_dir
 from timor.utilities.json_serialization_formatting import compress_json_vectors
 from timor.utilities.jsonable import JSONable_mixin
 from timor.utilities import logging
@@ -446,13 +446,13 @@ class SolutionTrajectory(SolutionBase):
         time_series = []
         legends = []
         available = {
-            "q": (self.q, "Configuration q", tuple(r"$q_{" + str(i) + "}$" for i in range(self.trajectory.DoF))),
+            "q": (self.q, "Configuration q", tuple(r"$q_{" + str(i) + "}$" for i in range(self.trajectory.dof))),
             "dq": (self.dq, "Joint Velocity dq",
-                   tuple(r"$\dot{{q}}_{" + str(i) + "}$" for i in range(self.trajectory.DoF))),
+                   tuple(r"$\dot{{q}}_{" + str(i) + "}$" for i in range(self.trajectory.dof))),
             "ddq": (self.ddq, "Joint Acceleration ddq",
-                    tuple(r"$\ddot{{q}}_{" + str(i) + "}$" for i in range(self.trajectory.DoF))),
+                    tuple(r"$\ddot{{q}}_{" + str(i) + "}$" for i in range(self.trajectory.dof))),
             "tau": (self.torques, "Joint Torques",
-                    tuple(r"$\tau_{" + str(i) + "}$" for i in range(self.trajectory.DoF))),
+                    tuple(r"$\tau_{" + str(i) + "}$" for i in range(self.trajectory.dof))),
             "manipulablility": (self.manipulability_indices, "Manipulability Index", ("Manipulability", )),
             "eef_position": (tuple(self.tcp_pose_at(t).translation for t in self.time_steps), "EEF Position",
                              (r"$x$", r"$y$", r"$z$")),

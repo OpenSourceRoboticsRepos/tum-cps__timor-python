@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import string
-from typing import Dict, Iterable, Optional, Tuple, Union
+from typing import Dict, Iterable, Optional, Sequence, Union
 
 import matplotlib.pyplot as plt
 import meshcat
@@ -191,10 +191,10 @@ class Trajectory(JSONable_mixin):
             return cls(t=t, pose=np.asarray((pose, pose)))
 
     @property
-    def DoF(self):
+    def dof(self):
         """Number of degrees of freedom encoded by this trajectory."""
         if not self.has_q:
-            raise NotImplementedError
+            raise ValueError("DoF only defined for joint trajectory with q")
         return self.q.shape[1]
 
     @property
@@ -266,6 +266,8 @@ class Trajectory(JSONable_mixin):
     @property
     def nominal_pose(self) -> np.array:
         """Return an 1D Array of transformations."""
+        if not self.has_poses:
+            raise ValueError("Nominal pose not defined if pose not given")
         return self.pose
 
     @property
@@ -273,8 +275,10 @@ class Trajectory(JSONable_mixin):
         """
         Return the translational velocity of the described pose as :math:`[v_x, v_y, v_z]`
 
-        :note: Velocity in global frame
+        :note: Velocity in same frame as pose; i.e. if relative to origin this is the velocity in the world frame
         """
+        if not self.has_poses:
+            raise ValueError("Work space velocity only defined for poses.")
         if not hasattr(self, "_pose_velocity"):
             self._pose_velocity = Lazy(
                 lambda: np.gradient(np.asarray(tuple(p.translation for p in self.nominal_pose)), self.t, axis=0))
@@ -285,8 +289,11 @@ class Trajectory(JSONable_mixin):
         """
         Return the translational acceleration of the described pose as :math:`[a_x, a_y, a_z]`
 
-        :note: Acceleration in global frame
+        :note: Acceleration in same frame as pose; i.e. if relative to origin this is the acceleration in the world
+          frame
         """
+        if not self.has_poses:
+            raise ValueError("Work space acceleration only defined for poses.")
         if not hasattr(self, "_pose_acceleration"):
             self._pose_acceleration = Lazy(lambda: np.gradient(self.work_space_velocity, self.t, axis=0))
         return self._pose_acceleration()
@@ -314,11 +321,11 @@ class Trajectory(JSONable_mixin):
                                       (self.dq, "Velocity dq"),
                                       (self.ddq, "Acceleration ddq")),
                                      time2goal, *args, **kwargs)
-                f.axes[1].legend(tuple(r"$\dot{{q}}_{" + str(i) + "}$" for i in range(self.DoF)), loc="upper right")
-                f.axes[2].legend(tuple(r"$\ddot{{q}}_{" + str(i) + "}$" for i in range(self.DoF)), loc="upper right")
+                f.axes[1].legend(tuple(r"$\dot{{q}}_{" + str(i) + "}$" for i in range(self.dof)), loc="upper right")
+                f.axes[2].legend(tuple(r"$\ddot{{q}}_{" + str(i) + "}$" for i in range(self.dof)), loc="upper right")
             else:
                 f = plot_time_series(x, ((self.q, "Configuration q"), ), time2goal, *args, **kwargs)
-            f.axes[0].legend(tuple(f"$q_{i}$" for i in range(self.DoF)), loc="upper right")
+            f.axes[0].legend(tuple(f"$q_{i}$" for i in range(self.dof)), loc="upper right")
         elif self.has_poses:
             f = plot_time_series(x,
                                  ((np.asarray(tuple(p.translation for p in self.nominal_pose)), "Position"),
@@ -407,7 +414,7 @@ class Trajectory(JSONable_mixin):
                 ret[k] = getattr(self, k).tolist()
         ret["goal2time"] = self.goal2time
         if self.has_poses:
-            ret["pose"] = self._to_json_data_pose()
+            ret["pose"] = tuple(p.to_json_data() for p in self.pose)
         for k, v in self.__dict__.items():
             assert k in ret.keys() or k[0] == "_" or v is None or len(v) == 0, \
                 "Serialization should mention all non-None, non-private parts"
@@ -419,14 +426,10 @@ class Trajectory(JSONable_mixin):
 
         return ret
 
-    def _to_json_data_pose(self) -> Tuple:
-        """Create list of poses."""
-        return tuple(p.serialized for p in self.pose)
-
     def __add__(self, other) -> Trajectory:
         """Appends other trajectory to self."""
-        if not isinstance(other, self.__class__):
-            return NotImplemented
+        if type(other) is not type(self):
+            raise ArithmeticError(f"Cannot concatenate different Trajectory types ({type(other) != type(self)}")
 
         if self.has_q != other.has_q:
             raise ArithmeticError("Cannot concatenate q and pose trajectories")
@@ -473,7 +476,7 @@ class Trajectory(JSONable_mixin):
         elif self.has_poses:
             poses_new = np.concatenate((self.pose, other.pose))
 
-        return Trajectory(t=t_new, q=q_new, goal2time=goals_new, dq=dq_new, ddq=ddq_new, pose=poses_new)
+        return self.__class__(t=t_new, q=q_new, goal2time=goals_new, dq=dq_new, ddq=ddq_new, pose=poses_new)
 
     def __eq__(self, other) -> bool:
         """Check if two trajectories are equal."""
@@ -536,7 +539,11 @@ class Trajectory(JSONable_mixin):
 
 
 class ToleratedTrajectory(Trajectory):
-    """Special Trajectory supporting tolerated poses."""
+    """
+    Special Trajectory supporting tolerated properties.
+
+    :note: At the moment only tolerated poses are supported.
+    """
 
     def __post_init__(self):
         """Make sure only tolerated poses used."""
@@ -554,7 +561,7 @@ class ToleratedTrajectory(Trajectory):
         return cls(**d)
 
     @staticmethod
-    def trapezoidal_poses_trajectory(via_poses: Iterable[Transformation], v_max: float, a_max: float,
+    def trapezoidal_poses_trajectory(via_poses: Sequence[Transformation], v_max: float, a_max: float,
                                      sample_time: float, tolerance=Tolerance.DEFAULT_SPATIAL,
                                      t_stop_via: float = 1e-10) -> ToleratedTrajectory:
         """
@@ -619,19 +626,3 @@ class ToleratedTrajectory(Trajectory):
     def tolerance(self) -> np.array:
         """Return tolerance per pose."""
         return np.asarray(tuple(p.tolerance for p in self.pose))
-
-    def _to_json_data_pose(self) -> Tuple:
-        """Need to jsonfy the more complex tolerated pose"""
-        return tuple(p.to_json_data() for p in self.pose)
-
-    def __add__(self, other) -> ToleratedTrajectory:
-        """Concatenate two tolerated trajectories"""
-        t = super().__add__(other)
-        t.__class__ = ToleratedTrajectory  # Save downcast as we know that self and other must be ToleratedTrajectory
-        return t
-
-    def __getitem__(self, item) -> ToleratedTrajectory:
-        """Get sub-trajectory via indexing."""
-        t = super().__getitem__(item)
-        t.__class__ = ToleratedTrajectory
-        return t

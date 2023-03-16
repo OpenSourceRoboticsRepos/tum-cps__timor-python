@@ -520,7 +520,7 @@ class Follow(GoalWithDuration):
                                 for t, T_g in zip(self.trajectory.t, self.trajectory.nominal_pose)),
                                float, count=len(solution.trajectory))
         else:
-            raise NotImplementedError("Need to reuse logic from _achieved for non-timed goals")
+            raise NotImplementedError("Would need reuse of logic from _achieved for non-timed goals")
 
     def plot(self, solution: Optional[Solution] = None, show_figure: bool = True) -> plt.Figure:
         """
