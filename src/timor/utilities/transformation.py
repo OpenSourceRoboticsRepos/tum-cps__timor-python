@@ -9,7 +9,7 @@ import numpy as np
 import pinocchio as pin
 from scipy.spatial.transform import Rotation
 
-from timor.utilities import spatial, logging
+from timor.utilities import logging, spatial
 import timor.utilities.errors as err
 from timor.utilities.jsonable import JSONable_mixin
 
@@ -209,6 +209,11 @@ class Transformation(JSONable_mixin):
         rotation = spatial.random_rotation()
         translation = np.random.random((3,))
         return cls.from_roto_translation(rotation, translation)
+
+    @classmethod
+    def from_json_data(cls, d: TransformationConvertable, *args, **kwargs):
+        """Create Transformation from data available in json."""
+        return Transformation(d)
 
     @classmethod
     def from_translation(cls, p: Collection[float]) -> Transformation:
