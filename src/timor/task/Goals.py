@@ -3,7 +3,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 import inspect
 import math
-from typing import Dict, List, Optional, Tuple, Iterable
+from typing import Dict, List, Optional, Tuple
 
 import matplotlib.pyplot as plt
 import meshcat.geometry
@@ -17,7 +17,7 @@ from timor.utilities.errors import TimeNotFoundError
 from timor.utilities.jsonable import JSONable_mixin
 import timor.utilities.logging as logging
 from timor.utilities.tolerated_pose import ToleratedPose
-from timor.utilities.trajectory import ToleratedTrajectory, Trajectory
+from timor.utilities.trajectory import ToleratedTrajectory
 
 
 class GoalBase(ABC, JSONable_mixin):
@@ -421,22 +421,22 @@ class Follow(GoalWithDuration):
 
     def __init__(self,
                  ID: str,
-                 trajectory: Trajectory,
+                 trajectory: ToleratedTrajectory,
                  constraints: List[Constraints.ConstraintBase] = None,):
         """
         Follow a given trajectory.
         """
-        if not trajectory.has_poses and not isinstance(trajectory, ToleratedTrajectory):
+        if not trajectory.nominal.has_poses and not isinstance(trajectory, ToleratedTrajectory):
             raise ValueError("Follow goal needs trajectory of workspace poses.")
         if trajectory.is_timed:
             duration = trajectory[-1].t - trajectory[0].t
         else:
             duration = float("inf")
         super().__init__(ID=ID, duration=duration, constraints=constraints)
-        self._trajectory: Trajectory = trajectory
+        self._trajectory: ToleratedTrajectory = trajectory
 
     @property
-    def trajectory(self) -> Trajectory:
+    def trajectory(self) -> ToleratedTrajectory:
         """The trajectory to follow along"""
         return self._trajectory
 
@@ -482,7 +482,7 @@ class Follow(GoalWithDuration):
             t_start_follow = t_goal - self.trajectory[-1].t
             for step in self.trajectory:
                 try:
-                    if not step.pose[0].valid(solution.tcp_pose_at(t_start_follow + step.t[0])):
+                    if not step.valid_at(0, solution.tcp_pose_at(t_start_follow + step.t[0])):
                         logging.info(
                             f"Follow not fulfilled at time {step.t[0]} "
                             f"after start of trajectory at time {t_start_follow}")
@@ -495,11 +495,12 @@ class Follow(GoalWithDuration):
             # Without fixed trajectory times we need to go backwards from t_goal till either the solution starts or all
             # trajectory poses have been fulfilled.
             idx_goal_start = idx_goal  # at which solution index does this trajectory start
-            for p in self.trajectory[::-1].pose:
-                while not p.valid(solution.tcp_pose_at(solution.time_steps[idx_goal_start])):
+            for index in range(len(self.trajectory) - 1, -1, -1):
+                while not self.trajectory.valid_at(index, solution.tcp_pose_at(solution.time_steps[idx_goal_start])):
                     idx_goal_start -= 1
                     if idx_goal_start < 0:
-                        logging.info(f"Followed trajectory till start; follow was not fulfilled for pose {p}.")
+                        logging.info(f"Followed trajectory till start; "
+                                     f"follow was not fulfilled for pose {self.trajectory[index]}.")
                         self._duration = float('inf')
                         return False
             self._duration = solution.time_steps[idx_goal] - solution.time_steps[idx_goal_start]
@@ -517,7 +518,7 @@ class Follow(GoalWithDuration):
         t_offset = solution.t_goals[self.id] - self._duration
         if self.trajectory.is_timed:
             return np.fromiter((solution.tcp_pose_at(t + t_offset).distance(T_g).translation_euclidean
-                                for t, T_g in zip(self.trajectory.t, self.trajectory.nominal_pose)),
+                                for t, T_g in zip(self.trajectory.t, self.trajectory.nominal.pose)),
                                float, count=len(solution.trajectory))
         else:
             raise NotImplementedError("Would need reuse of logic from _achieved for non-timed goals")

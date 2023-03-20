@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import string
-from typing import Dict, Iterable, Optional, Sequence, TypeVar, Union
+from typing import Dict, Iterable, Optional, Sequence, Union
 
 import matplotlib.pyplot as plt
 import meshcat
@@ -56,7 +56,7 @@ class Trajectory(JSONable_mixin):
 
         self.pose = None if self.pose is None else np.asarray(self.pose)
         if self.has_poses and not all(isinstance(p, Transformation) for p in self.pose):
-                raise ValueError("Trajectory can only be initialized with nominal Transformation without tolerance.")
+            raise ValueError("Trajectory can only be initialized with nominal Transformation without tolerance.")
 
         if not self.has_q and not self.has_poses:
             raise TypeError("Need at least pose or q.")
@@ -194,13 +194,6 @@ class Trajectory(JSONable_mixin):
             return cls(t=t, pose=np.asarray((pose, pose)))
 
     @property
-    def dof(self):
-        """Number of degrees of freedom encoded by this trajectory."""
-        if not self.has_q:
-            raise ValueError("DoF only defined for joint trajectory with q")
-        return self.q.shape[1]
-
-    @property
     def dq(self) -> np.ndarray:
         """The joint velocities."""
         if isinstance(self._dq, Lazy):
@@ -291,7 +284,7 @@ class Trajectory(JSONable_mixin):
             raise ValueError("Work space velocity only defined for poses.")
         if not hasattr(self, "_pose_velocity"):
             self._pose_velocity = Lazy(
-                lambda: np.gradient(np.asarray(tuple(p.translation for p in self.nominal_pose)), self.t, axis=0))
+                lambda: np.gradient(np.asarray(tuple(p.translation for p in self.pose)), self.t, axis=0))
         return self._pose_velocity()
 
     @property
@@ -338,9 +331,9 @@ class Trajectory(JSONable_mixin):
             f.axes[0].legend(tuple(f"$q_{i}$" for i in range(self.dof)), loc="upper right")
         elif self.has_poses:
             f = plot_time_series(x,
-                                 ((np.asarray(tuple(p.translation for p in self.nominal_pose)), "Position"),
+                                 ((np.asarray(tuple(p.translation for p in self.pose)), "Position"),
                                   (np.asarray(tuple(spatial.rot_mat2axis_angle(p.rotation)
-                                                    for p in self.nominal_pose)), "Orientation")),
+                                                    for p in self.pose)), "Orientation")),
                                  time2goal, *args, **kwargs)
             f.axes[0].legend((r"$x$", r"$y$", r"$z$"), loc="upper right")
             f.axes[1].legend((r"$n_x$", r"$n_y$", "$n_z$", r"$\theta_R$"), loc="upper right")
@@ -379,9 +372,9 @@ class Trajectory(JSONable_mixin):
             if num_markers > len(self):
                 raise ValueError("Cannot draw more markers then there are pose in the trajectory.")
             for idx in np.linspace(0, len(self) - 1, num_markers, dtype=int):
-                self.nominal_pose[idx].visualize(viz, name=f"traj_{name_prefix}_{idx}", scale=scale)
+                self.pose[idx].visualize(viz, name=f"traj_{name_prefix}_{idx}", scale=scale)
 
-            line_segments = np.asarray([p.translation for ps in zip(self.nominal_pose[:-1], self.nominal_pose[1:])
+            line_segments = np.asarray([p.translation for ps in zip(self.pose[:-1], self.pose[1:])
                                         for p in ps], dtype=np.float32).T
 
         elif self.has_q:
@@ -406,15 +399,19 @@ class Trajectory(JSONable_mixin):
 
         viz.viewer[f"traj_{name_prefix}_position"].set_object(line)
 
-    def get_at_time(self, time: float) -> Trajectory:
-        """Returns state at desired time."""
+    def get_time_index(self, time: float) -> int:
+        """Returns index of desired time."""
         if not self.is_timed:
             raise ValueError("Non-timed trajectory cannot access via time")
 
-        time_idx = np.argmin(np.abs(self.t - time))
+        time_idx = np.argmin(np.abs(self.t - time))[0]
         if abs(self.t[time_idx] - time) > self._allowed_deviation_in_time:
             raise TimeNotFoundError(f"Could not find index for time {time} in timed Trajectory.")
-        return self[time_idx]
+        return time_idx
+
+    def get_at_time(self, time: float) -> Trajectory:
+        """Returns state at desired time."""
+        return self[self.get_time_index(time)]
 
     def to_json_data(self) -> Dict:
         """Transform into a jsonable dict."""
@@ -556,28 +553,52 @@ class ToleratedTrajectory(JSONable_mixin):
     """
 
     def __init__(self,
-                 poses: Union[Sequence[Transformation], Sequence[ToleratedPose], Trajectory],
+                 pose: Optional[Union[Sequence[Transformation], Sequence[ToleratedPose]]] = None,
+                 trajectory: Optional[Union[Trajectory, ToleratedTrajectory]] = None,
                  tolerance: Optional[Union[Sequence[Tolerance.ToleranceBase], Tolerance.ToleranceBase]] = None,
                  t: Optional[Union[Sequence[float], float]] = None):
-        if isinstance(poses, Trajectory):
-            if t is not None:
-                raise ValueError("Init from Trajectory cannot also respect t; please include in trajectory.")
-            self._nominal = poses
-            self._tolerance = tolerance
-        elif all(isinstance(p, ToleratedPose) for p in poses):
-            # Init from tolerated poses
+        """
+        Create a tolerated trajectory from various data sources
+
+        * transformation + tolerance(s) (+ time)
+        * tolerated pose (+ time)
+        * (nominal) trajectory (incl. time) + tolerance (+ time)
+
+        :param pose: Sequence of transformations or tolerated poses; mutually excl. with trajectory;
+          tolerated poses mutually excl. with tolerance
+        :param trajectory: (Nominal) trajectory optionally timed; if timed t cannot be given
+        :param tolerance: Tolerance to use when judging if poses are fulfilled; either same length as poses or singular
+          and then applied to every pose
+        :param t: time vector either sequence of same length as pose / trajectory or sampling time if scalar
+        """
+        if trajectory is not None:
+            if trajectory.is_timed and t is not None:
+                raise ValueError("Either timed trajectory or t.")
+            if pose is not None:
+                raise ValueError("Init from Trajectory cannot also respect t / pose; please include in trajectory.")
+            if isinstance(trajectory, Trajectory):
+                self._nominal = trajectory if t is None else Trajectory(t=t, pose=trajectory.pose)
+                self._tolerance = tolerance
+            elif isinstance(trajectory, ToleratedTrajectory):
+                if tolerance is not None:
+                    raise ValueError("Cannot respect tolerance and tolerated trajectory")
+                self._nominal = trajectory.nominal if t is None else Trajectory(t=t, pose=trajectory.nominal.pose)
+                self._tolerance = trajectory.tolerance
+        elif all(isinstance(p, ToleratedPose) for p in pose):
+            # Init from tolerated pose
             if tolerance is not None:
-                raise ValueError("Init from tolerated poses cannot handle additional tolerance.")
+                raise ValueError("Init from tolerated pose cannot handle additional tolerance.")
             self._nominal = Trajectory(
-                t=t, pose=np.fromiter((p.nominal for p in poses), dtype=Transformation, count=len(poses)))
-            self._tolerance = np.fromiter((p.tolerance for p in poses), dtype=Tolerance.ToleranceBase, count=len(poses))
-        elif all(isinstance(p, Transformation) for p in poses):
+                t=t, pose=np.fromiter((p.nominal for p in pose), dtype=Transformation, count=len(pose)))
+            self._tolerance = np.fromiter((p.tolerance for p in pose), dtype=Tolerance.ToleranceBase, count=len(pose))
+        elif all(isinstance(p, Transformation) for p in pose):
             if tolerance is None:
                 raise ValueError("Init from transformation should specify at least one tolerance")
-            self._nominal = Trajectory(t=t, pose=np.ndarray(poses))
-            self._tolerance = tolerance if isinstance(tolerance, Sequence) else np.repeat(tolerance, len(self.nominal))
+            self._nominal = Trajectory(t=t, pose=np.ndarray(pose))
+            self._tolerance = np.asarray(tolerance) if isinstance(tolerance, Sequence) \
+                else np.repeat(tolerance, len(self.nominal))
         else:
-            ValueError("poses should be either ToleratedPose or Transformation not both")
+            ValueError("pose should be either ToleratedPose or Transformation not both")
 
         if len(self._tolerance) != len(self.nominal):
             raise ValueError("Multiple tolerances should have same length as nominal trajectory")
@@ -590,6 +611,15 @@ class ToleratedTrajectory(JSONable_mixin):
             return all(ToleratedPose(n, t).valid(trajectory(i))
                        for i, (n, t) in enumerate(zip(self.nominal, self.tolerance)))
 
+    def valid_at(self, index: int, pose: Transformation) -> bool:
+        """Check if the given transformation is valid with respect to this trajectory at the given index."""
+        return ToleratedPose(self.nominal.pose[index], self.tolerance[index]).valid(pose)
+
+    @property
+    def is_timed(self) -> bool:
+        """Does this tolerated trajectory enforce timing?"""
+        return self.nominal.is_timed
+
     @property
     def nominal(self) -> Trajectory:
         """Trajectory describing the nominal desired."""
@@ -599,6 +629,11 @@ class ToleratedTrajectory(JSONable_mixin):
     def tolerance(self) -> Sequence[Tolerance.ToleranceBase]:
         """Tolerance per step of nominal trajectory."""
         return self._tolerance
+
+    @property
+    def t(self) -> np.ndarray:
+        """Vector of time steps"""
+        return self.nominal.t
 
     @classmethod
     def from_json_data(cls, d: Dict, **kwargs) -> ToleratedTrajectory:
@@ -668,3 +703,68 @@ class ToleratedTrajectory(JSONable_mixin):
                 t=t_stop, pose=np.repeat(ToleratedPose(stop, tolerance), len(t_stop)))  # Stop at via point
 
         return trap_traj
+
+    def plot(self, show_goals_reached: bool = False, show_figure: bool = True, *args, **kwargs) -> plt.Figure:
+        """Plot tolerated trajectory."""
+        logging.info("Tolerated Trajectory only plots nominal path at the moment.")
+        return self.nominal.plot(show_goals_reached, show_figure, *args, **kwargs)
+
+    def visualize(self, viz: MeshcatVisualizer, **kwargs):
+        """3D visualize tolerated trajectory."""
+        logging.info("Tolerated Trajectory only shows nominal path at the moment.")
+        self.nominal.visualize(viz, **kwargs)
+
+    def get_time_index(self, time: float) -> int:
+        """Return index of timestep in tolerated trajectory."""
+        return self.nominal.get_time_index(time)
+
+    def get_at_time(self, time: float) -> ToleratedTrajectory:
+        """Return tolerated trajectory at given time."""
+        return self[self.get_time_index(time)]
+
+    def to_json_data(self) -> dict:
+        """To jsonable dict."""
+        ret = self.nominal.to_json_data()
+        if 'pose' in ret:
+            ret['pose'] = list(ToleratedPose(p, t).to_json_data() for p, t in zip(self.nominal.pose, self.tolerance))
+        return ret
+
+    def __add__(self, other) -> ToleratedTrajectory:
+        """Concatenate two tolerated trajectories one after another."""
+        if type(other) is not type(self):
+            raise ArithmeticError(f"Cannot concatenate different Trajectory types ({type(other) != type(self)}")
+        return ToleratedTrajectory(self.nominal + other.nominal, np.concatenate((self.tolerance, other.tolerance)))
+
+    def __eq__(self, other) -> bool:
+        """Test if two tolerated trajectories are the same."""
+        if isinstance(other, self.__class__):
+            return self.nominal == other.nominal \
+                and all(c_self == c_other for c_self, c_other in zip(self.tolerance, other.tolerance))
+        return NotImplemented
+
+    def __getitem__(self, item: Union[int, Iterable[int], slice]) -> ToleratedTrajectory:
+        """Get sub-trajectory via indexing."""
+        if not isinstance(item, slice):
+            if np.isscalar(item):
+                item = np.asarray((item,))  # Internally need 2D views on q, etc. -> unpack for external
+            else:
+                item = np.asarray(item)
+
+        return self.__class__(trajectory=self.nominal[item], tolerance=self.tolerance[item])
+
+    def __iter__(self):
+        """Explicit iterator over tolerated trajectory."""
+        return (self[i] for i in range(len(self)))
+
+    def __len__(self) -> int:
+        """Return number of steps in this trajectory."""
+        return len(self.nominal)
+
+    def __getstate__(self):
+        """Custom get state, e.g. for pickle / deepcopy."""
+        return self.to_json_data()
+
+    def __setstate__(self, state: Dict):
+        """Custom set state, e.g. for pickle / deepcopy."""
+        cpy = self.__class__.from_json_data(state)
+        self.__dict__ = cpy.__dict__
