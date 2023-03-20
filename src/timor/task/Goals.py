@@ -37,7 +37,7 @@ class GoalBase(ABC, JSONable_mixin):
             (Which separates them from task goals which must hold for a whole task)
         """
         self._id = str(ID)
-        self.constraints = tuple(constraints) if constraints is not None else tuple()  # Make persistent
+        self.constraints = constraints if constraints is not None else list()
         self._assert_constraints_local()
 
     @staticmethod
@@ -157,7 +157,7 @@ class GoalWithDuration(GoalBase, ABC):
     def __init__(self,
                  ID: str,
                  duration: float,
-                 constraints: Iterable[Constraints.ConstraintBase] = None
+                 constraints: List[Constraints.ConstraintBase] = None
                  ):
         """Construct a goal with duration."""
         super().__init__(ID, constraints)
@@ -199,7 +199,7 @@ class At(GoalBase):
     def __init__(self,
                  ID: str,
                  goalPose: ToleratedPose,
-                 constraints: Iterable[Constraints.ConstraintBase] = None,
+                 constraints: List[Constraints.ConstraintBase] = None,
                  ):
         """
         Pass a desired pose
@@ -258,7 +258,7 @@ class Reach(At):
                  ID: str,
                  goalPose: ToleratedPose,
                  velocity_tolerance: Tolerance.ToleranceBase = Tolerance.Abs6dPoseTolerance.default(),
-                 constraints: Iterable[Constraints.ConstraintBase] = None,
+                 constraints: List[Constraints.ConstraintBase] = None,
                  ):
         """
         Reach a desired pose while standing still.
@@ -308,7 +308,7 @@ class ReturnTo(GoalBase):
                  ID: str,
                  returnToGoal: Optional[str] = None,
                  epsilon: float = 1e-4,
-                 constraints: Iterable[Constraints.ConstraintBase] = None
+                 constraints: List[Constraints.ConstraintBase] = None
                  ):
         """
         Return to a previous goal

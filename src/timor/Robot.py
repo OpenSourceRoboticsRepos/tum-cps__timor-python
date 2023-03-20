@@ -429,18 +429,6 @@ class PinRobot(RobotBase):
     kinematics and dynamics.
     """
 
-    def manipulability_index(self, q: Optional[np.ndarray] = None) -> float:
-        """
-        Calculate the Yoshikawa manipulability index at joint position q or current one.
-
-        :param q: Joint position to calculate at (default current robot configuration)
-        """
-        if q is None:
-            q = self.configuration
-
-        J = pin.computeJointJacobian(self.model, self.data, q, self.model.frames[self.tcp].parent)
-        return np.sqrt(np.linalg.det(J @ J.T))
-
     def __init__(self,
                  *,
                  wrapper: pin.RobotWrapper,
