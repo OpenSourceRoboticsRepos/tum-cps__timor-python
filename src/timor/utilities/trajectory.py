@@ -604,14 +604,6 @@ class ToleratedTrajectory(JSONable_mixin):
         if len(self.tolerance) != len(self.nominal):
             raise ValueError("Multiple tolerances should have same length as nominal trajectory")
 
-    def valid(self, trajectory: Trajectory) -> bool:
-        """Check if the given trajectory is valid with respect to this trajectory."""
-        if self.nominal.is_timed:
-            raise NotImplementedError
-        else:
-            return all(ToleratedPose(n, t).valid(trajectory(i))
-                       for i, (n, t) in enumerate(zip(self.nominal, self.tolerance)))
-
     def valid_at(self, index: int, pose: Transformation) -> bool:
         """Check if the given transformation is valid with respect to this trajectory at the given index."""
         return ToleratedPose(self.nominal.pose[index], self.tolerance[index]).valid(pose)
