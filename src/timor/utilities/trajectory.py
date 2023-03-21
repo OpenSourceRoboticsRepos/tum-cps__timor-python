@@ -190,7 +190,7 @@ class Trajectory(JSONable_mixin):
             return cls(t=t, q=q, dq=dq, ddq=ddq, goal2time={})
         else:
             if isinstance(pose, ToleratedPose):
-                logging.warning("Try with ToleratedTrajectory")
+                raise ValueError("Use ToleratedTrajectory with tolerated poses")
             return cls(t=t, pose=np.asarray((pose, pose)))
 
     @property
