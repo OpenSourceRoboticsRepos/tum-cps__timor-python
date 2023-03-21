@@ -404,7 +404,7 @@ class Trajectory(JSONable_mixin):
         if not self.is_timed:
             raise ValueError("Non-timed trajectory cannot access via time")
 
-        time_idx = np.argmin(np.abs(self.t - time))[0]
+        time_idx = np.argmin(np.abs(self.t - time))
         if abs(self.t[time_idx] - time) > self._allowed_deviation_in_time:
             raise TimeNotFoundError(f"Could not find index for time {time} in timed Trajectory.")
         return time_idx
@@ -419,7 +419,8 @@ class Trajectory(JSONable_mixin):
         for k in ("t", "q", "dq", "ddq"):
             if hasattr(self, k) and isinstance(getattr(self, k), np.ndarray):
                 ret[k] = getattr(self, k).tolist()
-        ret["goal2time"] = self.goal2time
+        if self.goal2time:
+            ret["goal2time"] = self.goal2time
         if self.has_poses:
             ret["pose"] = tuple(p.to_json_data() for p in self.pose)
         for k, v in self.__dict__.items():
@@ -594,13 +595,13 @@ class ToleratedTrajectory(JSONable_mixin):
         elif all(isinstance(p, Transformation) for p in pose):
             if tolerance is None:
                 raise ValueError("Init from transformation should specify at least one tolerance")
-            self._nominal = Trajectory(t=t, pose=np.ndarray(pose))
-            self._tolerance = np.asarray(tolerance) if isinstance(tolerance, Sequence) \
-                else np.repeat(tolerance, len(self.nominal))
+            self._nominal = Trajectory(t=t, pose=np.asarray(pose))
+            self._tolerance = np.repeat(tolerance, len(self.nominal)) if \
+                isinstance(tolerance, Tolerance.ToleranceBase) else np.asarray(tolerance)
         else:
-            ValueError("pose should be either ToleratedPose or Transformation not both")
+            raise ValueError("pose should be either ToleratedPose or Transformation not both")
 
-        if len(self._tolerance) != len(self.nominal):
+        if len(self.tolerance) != len(self.nominal):
             raise ValueError("Multiple tolerances should have same length as nominal trajectory")
 
     def valid(self, trajectory: Trajectory) -> bool:
@@ -733,7 +734,8 @@ class ToleratedTrajectory(JSONable_mixin):
         """Concatenate two tolerated trajectories one after another."""
         if type(other) is not type(self):
             raise ArithmeticError(f"Cannot concatenate different Trajectory types ({type(other) != type(self)}")
-        return ToleratedTrajectory(self.nominal + other.nominal, np.concatenate((self.tolerance, other.tolerance)))
+        return ToleratedTrajectory(trajectory=self.nominal + other.nominal,
+                                   tolerance=np.concatenate((self.tolerance, other.tolerance)))
 
     def __eq__(self, other) -> bool:
         """Test if two tolerated trajectories are the same."""

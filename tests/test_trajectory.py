@@ -110,6 +110,10 @@ class TestTrajectoryClasses(unittest.TestCase):
         self.assertTupleEqual(t.t.shape, (len(q),))
         self.assertEqual(t.t[0], 0.)
         self.assertEqual(t.t[-1], (q.shape[0] - 1) * dt)
+        self.assertEqual(t.get_time_index(0.), 0)
+        self.assertEqual(t.get_time_index(dt * (len(q) - 1)), len(q) - 1)
+        with self.assertRaises(IndexError):  # Go to far
+            t.get_time_index(dt * len(q))
 
     def test_deepcopy(self):
         """Based on issue #25."""
@@ -158,28 +162,32 @@ class TestTrajectoryClasses(unittest.TestCase):
         self.assertIsInstance(example_pose_trajectory + example_pose_trajectory, ToleratedTrajectory)
         self.assertIsInstance(example_pose_trajectory[1:], ToleratedTrajectory)
 
+        with self.assertRaises(ValueError):
+            _ = ToleratedTrajectory(t=np.asarray((0., 0.1, 0.2)), pose=example_pose_trajectory.nominal)
+        with self.assertRaises(ValueError):
+            _ = ToleratedTrajectory(t=np.asarray((0., 0.1, 0.2)), pose=example_pose_trajectory.nominal.pose)
         example_timed_pose_trajectory = ToleratedTrajectory(t=np.asarray((0., 0.1, 0.2)),
-                                                            pose=example_pose_trajectory.pose,
-                                                            _allowed_deviation_in_time=0.01)
+                                                            pose=example_pose_trajectory.nominal.pose,
+                                                            tolerance=example_pose_trajectory.tolerance)
 
         self.assertEqual(3, len(example_pose_trajectory))
-        self.assertTrue(example_pose_trajectory[2].pose[0].valid(Transformation.from_translation((0, 0.9999, 1))))
+        self.assertTrue(example_pose_trajectory[2].valid_at(0, Transformation.from_translation((0, 0.9999, 1))))
         t_new = ToleratedTrajectory.from_json_data(example_pose_trajectory.to_json_data())
         self.assertEqual(example_pose_trajectory, t_new)
         with self.assertRaises(ValueError):  # len(t) != len(pose)
             _ = ToleratedTrajectory(t=np.asarray((0., 0.1, 0.2, 0.3)),
-                                    pose=example_pose_trajectory.pose,
-                                    _allowed_deviation_in_time=0.01)
+                                    pose=example_pose_trajectory.nominal.pose)
+        self.assertEqual(1, example_timed_pose_trajectory.get_time_index(0.1))
         with self.assertRaises(err.TimeNotFoundError):  # Index out of _allowed_deviation_in_time
             example_timed_pose_trajectory.get_at_time(0.15)
-        with self.assertRaises(ValueError):
+        with self.assertRaises(ValueError):  # Is not time; cannot look up time
             example_pose_trajectory.get_at_time(0.1)
-        self.assertTrue(example_timed_pose_trajectory.get_at_time(0.1).pose[0].
-                        valid(example_pose_trajectory.pose[1].nominal))
+        self.assertTrue(example_timed_pose_trajectory.get_at_time(0.1).
+                        valid_at(0, example_pose_trajectory.nominal.pose[1]))
         # Check access via index instead of time
-        self.assertTrue(example_timed_pose_trajectory[1].pose[0].valid(example_pose_trajectory.pose[1].nominal))
-        self.assertFalse(example_timed_pose_trajectory.get_at_time(0.1).pose[0].
-                         valid(example_pose_trajectory.pose[2].nominal))
+        self.assertTrue(example_timed_pose_trajectory.valid_at(1, example_pose_trajectory.nominal.pose[1]))
+        self.assertFalse(example_timed_pose_trajectory.get_at_time(0.1).
+                         valid_at(0, example_pose_trajectory.nominal.pose[2]))
         t_timed_new = ToleratedTrajectory.from_json_data(example_timed_pose_trajectory.to_json_data())
         self.assertEqual(example_timed_pose_trajectory, t_timed_new)
         self.assertNotEqual(example_pose_trajectory, example_timed_pose_trajectory)
@@ -202,23 +210,23 @@ class TestTrajectoryClasses(unittest.TestCase):
             traj_v_inf = ToleratedTrajectory.trapezoidal_poses_trajectory(
                 [start_pose, start_pose @ Transformation.from_translation(direction)], math.inf, a_max, 1e-2)
 
-            np_test.assert_array_less(np.linalg.norm(traj.work_space_velocity, axis=1), v_max + epsilon)
+            np_test.assert_array_less(np.linalg.norm(traj.nominal.work_space_velocity, axis=1), v_max + epsilon)
             np_test.assert_array_less(
-                np.linalg.norm(traj.work_space_acceleration, axis=1), a_max + epsilon)
+                np.linalg.norm(traj.nominal.work_space_acceleration, axis=1), a_max + epsilon)
             np_test.assert_array_less(
-                np.linalg.norm(traj_v_inf.work_space_acceleration, axis=1), a_max + epsilon)
+                np.linalg.norm(traj_v_inf.nominal.work_space_acceleration, axis=1), a_max + epsilon)
 
             # Check velocity parallel to direction; use that scalar_product(x, y) = cos(x, y) |x| |y|
             cos_direction_velocity = \
-                np.inner(traj.work_space_velocity[1:-1, :], global_direction) / \
-                np.linalg.norm(traj.work_space_velocity, axis=1)[1:-1]
+                np.inner(traj.nominal.work_space_velocity[1:-1, :], global_direction) / \
+                np.linalg.norm(traj.nominal.work_space_velocity, axis=1)[1:-1]
             np_test.assert_allclose(cos_direction_velocity, 1.)
 
             # Check Acceleration zero or (anti)parallel to direction
-            accelerating = np.linalg.norm(traj.work_space_acceleration, axis=1) > epsilon
+            accelerating = np.linalg.norm(traj.nominal.work_space_acceleration, axis=1) > epsilon
             cos_direction_acceleration = \
-                np.inner(traj.work_space_acceleration[accelerating, :], global_direction) / \
-                np.linalg.norm(traj.work_space_acceleration + epsilon, axis=1)[accelerating]
+                np.inner(traj.nominal.work_space_acceleration[accelerating, :], global_direction) / \
+                np.linalg.norm(traj.nominal.work_space_acceleration + epsilon, axis=1)[accelerating]
             np_test.assert_allclose(np.abs(cos_direction_acceleration), 1., rtol=1e-5, atol=1e-5)
 
             traj.plot(show_figure=False)
