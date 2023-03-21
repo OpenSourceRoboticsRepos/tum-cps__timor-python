@@ -262,11 +262,6 @@ class Transformation(JSONable_mixin):
         """Returns a neutral placement."""
         return cls(np.eye(4))
 
-    @classmethod
-    def from_json_data(cls, d: TransformationConvertable, *args, **kwargs):
-        """Create Transformation from data available in json."""
-        return Transformation(d)
-
     def as_transform3f(self) -> Transform3f:
         """Returns this transformation as a hppfcl Transform3f"""
         return Transform3f(self.rotation, self.translation)
