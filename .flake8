@@ -7,12 +7,10 @@ ignore=W503, E704
 # F821 - (undefined names) as they are used for type hints
 # F401, F403 - init may contain unused import (401) and imports using * (403)
 # F841: In unittests, assigning values to unused variables (841) can support readability
-# E731: Use lambda expression for efficient definition and reading
 per-file-ignores=
 	src/timor/Bodies.py:F821
 	src/timor/Joints.py:F821
 	src/timor/__init__.py:F401,F403
-	src/timor/task/GA.py:E731
 	tests/*:F841
 exclude=user_study/
 max-line-length=120
