@@ -82,6 +82,18 @@ class ConstraintBase(ABC, JSONable_mixin):
     def to_json_data(self) -> Dict[str, any]:
         """Should be implemented to convert the constraint to a json-serializable dictionary"""
 
+    def debug(self, solution: Solution.SolutionBase):
+        """
+        Give more feedback on where this constraint fails.
+
+        :param solution: The solution to check against this constraint
+        """
+        ts = []
+        for t in solution.time_steps:
+            if not self.is_valid_until(solution, t):
+                ts.append(t)
+        print(f"Fail at time {ts}")
+
     def visualize(self, viz: pinocchio.visualize.MeshcatVisualizer, scale: float = 1.) -> None:
         """Visualize the constraint in an existing meshcat window.
 
@@ -196,6 +208,15 @@ class AllGoalsFulfilled(ConstraintBase):
     def to_json_data(self) -> Dict[str, any]:
         """Return json-able dict of this constraint."""
         return {'type': 'allGoalsFulfilled'}
+
+    def debug(self, solution: Solution.SolutionBase):
+        """
+        Give more feedback on where this constraint fails.
+
+        :param solution: The solution to check against this constraint
+        """
+        for g in solution.task.goals:
+            print(f"Goal {g} fulfilled: {g.achieved(solution)}")
 
 
 class JointLimits(ConstraintBase):

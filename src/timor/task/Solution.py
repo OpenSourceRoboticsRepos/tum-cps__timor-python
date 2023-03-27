@@ -470,6 +470,14 @@ class SolutionTrajectory(SolutionBase):
         """
         return np.sum(self.get_power(motor_inertia, friction))
 
+    def debug(self):
+        """Get more information about this solutions validity and where it is failed."""
+        for c in self.task.constraints:
+            fulfilled = c.fulfilled(self)
+            print(f"Constraint {type(c)} fulfilled: {fulfilled}")
+            if not fulfilled:
+                c.debug(self)
+
     def plot(self, data: Sequence[str] = ("q", "dq", "ddq"), show_figure: bool = True,
              subplot_kwargs: Optional[Dict] = None) -> plt.Figure:
         """
