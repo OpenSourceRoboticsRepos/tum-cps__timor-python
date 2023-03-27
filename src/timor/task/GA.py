@@ -111,40 +111,29 @@ class GA:
         """Check whether all the elements in an offspring can be connected."""
         # get connector id
         num = offspring[np.nonzero(offspring)]
-        id_list = list(map(self.num2id.get, num))
+        id_list = tuple(map(self.num2id.get, num))
 
         # Create a dictionary to keep track of used connectors
-        used_connectors = {}
-        for connectors in ga.id_to_connectors.values():
-            for connector in connectors:
-                used_connectors[connector] = False
+        most_recently_used_connector = None
 
         for i in range(len(id_list) - 1):
             curr_id = id_list[i]
             next_id = id_list[i + 1]
             # get the connectors for the current and next ids
-            curr_connectors = ga.id_to_connectors[curr_id].copy()
-            next_connectors = ga.id_to_connectors[next_id].copy()
+            curr_connectors = ga.id_to_connectors[curr_id]
+            next_connectors = ga.id_to_connectors[next_id]
 
             # check each pair of neighboring connectors
             found_connection = False
-            for curr_connector in curr_connectors:  # 2, if containing two connectors
-                if used_connectors[curr_connector]:
+            for curr_connector, next_connector in itertools.product(curr_connectors, next_connectors):
+                if curr_connector.id == most_recently_used_connector:
                     continue
-                for next_connector in next_connectors:  # 2, if containing two connectors
-                    if used_connectors[next_connector]:
-                        continue
-                    if curr_connector.connects(next_connector):
-                        found_connection = True
-                        used_connectors[curr_connector] = True
-                        used_connectors[next_connector] = True
-                        break
-                if found_connection:  # enter next iteration step
+                if curr_connector.connects(next_connector):
+                    found_connection = True
+                    most_recently_used_connector = next_connector.id
                     break
-
             if not found_connection:  # .connects in curr_node failed, then the whole offspring is invalid
                 return False
-
         return True
 
     def single_crossover(self, parents, offspring_size, ga_instance) -> np.ndarray:
