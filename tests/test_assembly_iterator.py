@@ -1,6 +1,12 @@
+from itertools import islice
+import random
+import time
 import unittest
 
+import numpy as np
 from timor.Module import ModulesDB
+from timor.utilities import logging
+from timor.configuration_search.AssemblyIterator import RandomIterator
 from timor.configuration_search.LiuIterator import Science2019
 
 
@@ -8,6 +14,7 @@ class AssemblyIteratorTest(unittest.TestCase):
     """Test assembly iterators."""
     def setUp(self) -> None:
         self.modrob_db = ModulesDB.from_name('PROMODULAR')
+        self.modrobgen2_db = ModulesDB.from_name('modrob-gen2')
 
     def test_liu_iterator(self):
         modrob_iterator = Science2019(self.modrob_db, min_dof=1, max_dof=3, max_links_between_joints=1)
@@ -80,6 +87,91 @@ class AssemblyIteratorTest(unittest.TestCase):
         for _ in iterator:
             i += 1
         self.assertEqual(i, expected_num_assemblies)  # Iterator really yields __len__ combinations
+
+    def test_random_iterator_deterministic(self):
+            """
+            Test if produced assemblies from a RandomIterator are deterministic
+            
+            * after using reset()
+            * after reinstantiating RandomIterator with the same seed
+            * when returning to a previous state n assemblies after initialization
+            """
+            test_count_deterministic = 5
+            test_seed = 123
+
+            # test if two instances with same seed deterministic
+            modrob_iterator_1 = RandomIterator(self.modrobgen2_db, min_dof=6, max_dof=8, seed=test_seed)
+            modrob_iterator_2 = RandomIterator(self.modrobgen2_db, min_dof=6, max_dof=8, seed=test_seed)
+            id_set_1 = []
+            id_set_2 = []
+            for _ in range(test_count_deterministic):
+                assembly3 = next(modrob_iterator_1)
+                assembly4 = next(modrob_iterator_2)
+                id_set_1.append([inst.id for inst in assembly3.module_instances])
+                id_set_2.append([inst.id for inst in assembly4.module_instances])
+
+            self.assertListEqual(id_set_1, id_set_2)
+
+            # test deterministic after reset()
+            modrob_iterator_1.reset()
+
+            # check if usage of random and np.random affects state of iterator
+            _ = np.random.random()
+            _ = random.randint(0, 1)
+
+            id_set_3 = []
+            for _ in range(test_count_deterministic):
+                assembly = next(modrob_iterator_1)
+                id_set_3.append([inst.id for inst in assembly.module_instances])
+            self.assertListEqual(id_set_1, id_set_3)
+
+            # test starting iterator some assemblies after initialization
+            passed_assemblies = 2
+            modrob_iterator_3 = RandomIterator(self.modrobgen2_db, min_dof=6, max_dof=8, seed=test_seed + passed_assemblies)
+            id_set_4 = []
+            for _ in range(test_count_deterministic - passed_assemblies):
+                assembly5 = next(modrob_iterator_3)
+                id_set_4.append([inst.id for inst in assembly5.module_instances])
+            self.assertListEqual(id_set_4, id_set_1[-(test_count_deterministic - passed_assemblies):])
+
+    def test_random_iterator(self):
+        """
+        Tests:
+
+        * if iterator is as fast as in testing (specifically < 15s for 100 assemblies)
+        * if iterator returns mostly unique asseblies when running for a while
+        * if created assemblies can be converted to valid robot
+
+            Was tested with the modrob-gen2 database.
+        """
+        #TODO add testing for all other module databases
+        min_percentage_uniques = 0.98
+        test_count_speed = 100
+        timeout = 15
+        timeout_per_assembly = 0.15
+
+        modrob_iterator = RandomIterator(self.modrobgen2_db, min_dof=6, max_dof=8)
+
+        # test total speed
+        t0 = time.time()
+        some_assemblies = list(islice(modrob_iterator, test_count_speed))
+        logging.info(f"Created {test_count_speed} assemblies in {time.time() - t0} seconds.")
+        self.assertLess(time.time() - t0, timeout, "Creating assemblies took too long.")
+
+        # test speed per assembly
+        modrob_iterator.reset()
+        for _ in range(test_count_speed):
+            t0 = time.time()
+            next(modrob_iterator)
+            self.assertLess(time.time() - t0, timeout_per_assembly, "Creating assemblies took too long.")
+
+        # test uniqueness of assemblies and valid assemblies
+        uniques = set()
+        for assembly in some_assemblies:
+            assembly.to_pin_robot()
+            uniques.add(assembly.internal_module_ids)
+        self.assertGreaterEqual(len(uniques), min_percentage_uniques * test_count_speed,
+                                "Iterator produced a high number of duplicates.")
 
 
 if __name__ == '__main__':

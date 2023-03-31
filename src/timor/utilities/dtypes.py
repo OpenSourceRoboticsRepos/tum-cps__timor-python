@@ -6,8 +6,8 @@ import datetime
 import logging
 import random
 import re
-from typing import Any, Callable, Collection, Dict, Generator, Generic, Iterable, List, Tuple, Type, TypeVar, Union, \
-    get_type_hints
+from typing import Any, Callable, Collection, Dict, Generator, Generic, Iterable, List, Optional, Tuple, Type, \
+    TypeVar, Union, get_type_hints
 
 from hppfcl import hppfcl
 import numpy as np
@@ -390,14 +390,17 @@ def possibly_nest_as_list(value: any, tuple_ok: bool = True):
     return value
 
 
-def randomly(seq: Collection) -> Iterable:
+def randomly(seq: Collection, gen: Optional[np.random.Generator] = None) -> Iterable:
     """
     Returns a random iterator over seq.
 
     :source: https://stackoverflow.com/questions/9252373/random-iteration-in-python
     """
     shuffled = list(seq)
-    random.shuffle(shuffled)
+    if gen is not None:
+        gen.shuffle(shuffled)
+    else:
+        random.shuffle(shuffled)
     return iter(shuffled)
 
 

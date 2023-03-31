@@ -1070,7 +1070,8 @@ class ModuleAssembly(JSONable_mixin):
 
         return new_index
 
-    def add_random_from_db(self, db_filter: Callable[[ModuleBase], bool] = None) -> int:
+    def add_random_from_db(self, db_filter: Callable[[ModuleBase], bool] = None, \
+                           gen: Optional[np.random.Generator] = None) -> int:
         """
         Adds a random module from the database to this assembly
 
@@ -1086,13 +1087,16 @@ class ModuleAssembly(JSONable_mixin):
             bases = [con for con in self.db.all_connectors if con.type == 'base']
             if len(bases) == 0:
                 raise LookupError("There are no possible base connectors in the database.")
-            base = random.choice(bases)
+            if gen is not None:
+                base = gen.choice(bases)
+            else:
+                base = random.choice(bases)
             self._add_module(base.parent.in_module.id)
             self._base_connector = base  # This is the first module, so the instance stays the same
             return 0
 
-        for con_new, con_present in itertools.product(randomly(db.all_connectors),
-                                                      randomly(self.free_connectors.values())):
+        for con_new, con_present in itertools.product(randomly(db.all_connectors, gen=gen),
+                                                      randomly(self.free_connectors.values(), gen=gen)):
             if con_present.connects(con_new):
                 return self.add(con_new.parent.in_module, con_new.own_id,
                                 self.module_instances.index(con_present.parent.in_module), con_present.own_id)

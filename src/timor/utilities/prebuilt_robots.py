@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 # Author: Jonathan Külz
 # Date: 04.03.22
+from typing import Optional
+
 import numpy as np
 
 from timor import Module, ModuleAssembly
 from timor.Robot import PinRobot
 
 
-def random_assembly(n_joints: int, module_db: Module.ModulesDB) -> Module.ModuleAssembly:
+def random_assembly(n_joints: int, module_db: Module.ModulesDB, gen: Optional[np.random.Generator] = None) \
+    -> Module.ModuleAssembly:
     """
     Creates a random assembly from modules.
 
@@ -17,7 +20,7 @@ def random_assembly(n_joints: int, module_db: Module.ModulesDB) -> Module.Module
     :param module_db: Where to draw modules from
     """
     assembly = Module.ModuleAssembly(module_db)
-    assembly.add_random_from_db()  # First one by default is a base
+    assembly.add_random_from_db(gen=gen)  # First one by default is a base
 
     def no_dead_end(module):
         return len(module.available_connectors) > 1 and \
@@ -34,7 +37,7 @@ def random_assembly(n_joints: int, module_db: Module.ModulesDB) -> Module.Module
 
     for i in range(n_joints):
         # Add joint-body-pair or joint-eef
-        assembly.add_random_from_db(db_filter=add_joint)
+        assembly.add_random_from_db(db_filter=add_joint, gen=gen)
         if i == n_joints - 1:
             for eef in module_db.end_effectors:  # Try all end effectors
                 for connector in eef.available_connectors.values():
@@ -45,7 +48,7 @@ def random_assembly(n_joints: int, module_db: Module.ModulesDB) -> Module.Module
                                          assembly.module_instances.index(free.parent.in_module), free.own_id)
                             return assembly
         else:
-            assembly.add_random_from_db(db_filter=add_link)
+            assembly.add_random_from_db(db_filter=add_link, gen=gen)
 
     return assembly
 
