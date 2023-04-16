@@ -14,8 +14,8 @@ from timor.utilities import module_classification
 
 def prepare_for_user_study(dB: ModulesDB) -> ModulesDB:
     """Prepares the database for the user study by adding a base module."""
-    keep_connectors = {c.id for c in dB.all_connectors if c.size in ([80], [])}
-    removed_bases = {'104', '105', '106', '2', '600'}
+    keep_connectors = {c.id for c in dB.all_connectors if c.size in ([80], [], [110])}
+    removed_bases = {'104', '105', '106'}
     discard = removed_bases
     modules = {m for m in dB if all(c in keep_connectors for c in m.available_connectors) and m.id not in discard}
     return ModulesDB(modules, name='User Study Modules', package_dir=dB._package_dir)
@@ -93,8 +93,10 @@ for connector in connector_list:
 id_tuple = tuple(id_to_connectors.keys())
 # store the modules used for mutation in a tuple
 gene_candidate = list(map(id2num.get, id_tuple))
-gene_candidate.remove(1)
-gene_candidate.remove(2)
+# TODO: When include base and end effector in the mutation, the following two lines should be removed.
+#       As well in fitness and check_offspring.
+gene_candidate.remove(1)  # remove Base
+gene_candidate.remove(2)  # remove End Effector
 
 
 def fitness(solution: List[int], solution_idx: int) -> float:
@@ -110,11 +112,12 @@ def fitness(solution: List[int], solution_idx: int) -> float:
     return f
 
 
-def check_offspring(offspring) -> bool:
+def check_offspring(offspring: np.ndarray) -> bool:
     """Check whether all the modules in an offspring can be connected."""
     # get connector id
     num = offspring[np.nonzero(offspring)]
-    id_list = tuple(map(num2id.get, num))
+    num_extended = np.concatenate(([1], num, [2]))
+    id_list = tuple(map(num2id.get, num_extended))
 
     # Create a dictionary to keep track of used connectors
     most_recently_used_connector = None
@@ -194,7 +197,7 @@ class GA:
         """Define several local variables."""
         self.module = module
         self.db = prepare_for_user_study(ModulesDB.from_name(self.module))
-        # self.db = ModulesDB.from_name(module)
+        # self.db = ModulesDB.from_name(self.module)
         self.bases, self.links, self.joints, self.eefs = map(lambda DB: sorted(DB, key=lambda m: m.id),
                                                              module_classification.divide_db_in_types(self.db))
         self.num2id = {i: m.id for i, m in zip(range(1, len(self.db) + 1),
@@ -224,7 +227,7 @@ class GA:
                 return [0] + list(map(self.id2num.get, joint_ids))
 
         # define joints and links
-        J = self.id2num[joint_ids[0]]
+        J = self.id2num[joint_ids[0]]  # TODO: make this random
 
         def L():
             return self.id2num[random.choice(link_ids + ('000',))]
@@ -242,9 +245,17 @@ class GA:
         }
 
         # Create a couple random solutions that do have modules at all positions
+        '''
         initial_population = [
-            [L(), J, L(), J, L(), J, L(), J, L(), J, L(), J, L()] for _ in range(hp.pop('population_size'))
+           [L(), J, L(), J, L(), J, L(), J, L(), J, L(), J, L()] for _ in range(hp.pop('population_size'))
         ]
+        '''
+        initial_population = []
+        while len(initial_population) < hp['population_size']:
+            candidate = [L(), J, L(), J, L(), J, L(), J, L(), J, L(), J, L()]
+            if check_offspring(np.array(candidate)):
+                initial_population.append(candidate)
+        del hp['population_size']
 
         ga_instance = pygad.GA(
             num_genes=len(genes),
