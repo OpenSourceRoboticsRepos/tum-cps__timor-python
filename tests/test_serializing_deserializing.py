@@ -22,6 +22,8 @@ from timor.utilities.schema import get_schema_validator
 from timor.utilities.tolerated_pose import ToleratedPose
 from timor.utilities.trajectory import Trajectory
 
+from src.timor.utilities.jsonable import JSONable_mixin
+
 
 class DummyTask:
     """A dummy class that implements everything that's needed to instantiate a solution without loading a functioning
@@ -212,6 +214,23 @@ class SerializationTests(unittest.TestCase):
                                                                                        random.random())))
         self.constraints = [goal_order, joint_constraints, base_placement, collision, eef_constraint_pose,
                             eef_constraint_v, eef_constraint_all]
+
+    def test_modules_db_serialized(self):
+        """Tests if all modules dbs can be serialized and deserialized"""
+        for db_name in ('IMPROV', 'PROMODULAR', 'modrob-gen2'):
+            logging.debug(f"Testing with {db_name}")
+            db = ModulesDB.from_name(db_name)
+            for m in db:
+                pickle_mod = pickle.loads(pickle.dumps(m))
+                deepcopy_mod = deepcopy(m)
+            db_json = db.to_json_data()
+            new_db = ModulesDB.from_json_data(db_json, db._package_dir)
+            # self.assertEqual(db, new_db)
+            deep_copy_db = deepcopy(db)
+            # self.assertEqual(db, deep_copy_db)
+            s = pickle.dumps(db)
+            pickle_db = pickle.loads(s)
+            # self.assertEqual(db, pickle_db)
 
     def test_assembly_to_serialized(self):
         """Tests both, assembly to pickle and to json"""
