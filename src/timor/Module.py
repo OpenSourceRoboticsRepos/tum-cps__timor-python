@@ -54,7 +54,8 @@ class ModuleBase(abc.ABC, JSONable_mixin):
     def __init__(self,
                  header: Union[Dict, ModuleHeader],
                  bodies: Iterable[BodyBase] = (),
-                 joints: Iterable[Joint] = ()
+                 joints: Iterable[Joint] = (),
+                 package_dir: Optional[Union[Path, str]] = None
                  ):
         """
         A single module, the basic building block of a modular robot.
@@ -78,6 +79,7 @@ class ModuleBase(abc.ABC, JSONable_mixin):
         self._joints: JointSet = JointSet(joints)
         self._check_unique_connectors()
         self._module_graph: nx.DiGraph = self._build_module_graph()
+        self._package_dir = Path(package_dir) if package_dir is not None else None
 
     def __copy__(self):
         """Disable builtin copy, there should be no use case for two instances of a module with the same ID."""
@@ -256,13 +258,23 @@ class AtomicModule(ModuleBase):
     Atomic Modules are the simplest module representation. They are static (immutable) and can be (de)serialized.
     """
 
-    def __init__(self, header: Union[Dict, ModuleHeader], bodies: Iterable[Body] = (), joints: Iterable[Joint] = ()):
+    def __init__(self, header: Union[Dict, ModuleHeader], bodies: Iterable[Body] = (), joints: Iterable[Joint] = (),
+                 package_dir: Union[Path, str] = None):
         """Overwrites the default constructor for more precise type hints"""
-        super().__init__(header=header, bodies=bodies, joints=joints)
+        super().__init__(header=header, bodies=bodies, joints=joints, package_dir=package_dir)
 
     def __copy__(self):
         """Deactivates the builtin copy method."""
         super().__copy__()
+
+    def __getstate__(self) -> Tuple[Dict, Path]:
+        """Get state for pickle, etc."""
+        return self.to_json_data(), self._package_dir
+
+    def __setstate__(self, state):
+        """Set state for pickle, etc."""
+        cpy = self.__class__.from_json_data(*state)
+        self.__dict__ = cpy.__dict__
 
     @classmethod
     def from_concert_specification(cls,
@@ -346,7 +358,7 @@ class AtomicModule(ModuleBase):
         if len(d) > 0:
             raise ValueError("Unrecognized keys in module specification: " + str(d.keys()))
 
-        return cls(header, bodies, joints)
+        return cls(header, bodies, joints, package_dir)
 
     @classmethod
     def from_json_string(cls, s: str, package_dir: Path) -> AtomicModule:
@@ -420,6 +432,14 @@ class ModulesDB(SingleSet, JSONable_mixin):
             return True
         return False
 
+    def __setstate__(self, state):
+        """
+        Overwrite jsonable; most is handled by __reduce__ and python internal set
+
+        just need to set helper properties
+        """
+        self.__dict__.update(state)
+
     def add(self, element: AtomicModule) -> None:
         """
         As the connector ID is composed of (module ID, body ID, connector ID), we need an additional check,
@@ -477,7 +497,7 @@ class ModulesDB(SingleSet, JSONable_mixin):
         return cls.from_json_data(json.loads(json_string), package_dir, name)
 
     @classmethod
-    def from_json_data(cls, data: Iterable[dict], package_dir: Path, name: Optional[str] = None) -> ModulesDB:
+    def from_json_data(cls, data: Dict, package_dir: Path, name: Optional[str] = None) -> ModulesDB:
         """
         Loads a modules Database from a json string.
 
