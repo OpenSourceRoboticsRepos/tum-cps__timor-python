@@ -135,6 +135,21 @@ class SingleSet(set):
         """Custom copy should also return a SingleSet"""
         return self.__class__(super().copy())
 
+    def equivalent(self, other: SingleSet) -> bool:
+        """
+        Check if two sets contain (roughly) the same elements. Useful for testing.
+
+        :note: True __eq__ implementation would need thorough analysis of all the underlying sets to be the same.
+        :note: Uses the equivalent method of the elements if available, otherwise uses the __eq__ method.
+        """
+        if not type(self) is type(other):
+            return NotImplemented
+        # Each should have only unique elements
+        # -> sufficient to check that same count and that each element has an equivalent in other
+        return len(self) == len(other) and \
+            all(any(e_s.equivalent(e_o) for e_o in other) if hasattr(e_s, "equivalent")
+                else e_s in other for e_s in self)
+
     def filter(self, func: Callable[[any], bool]) -> SingleSet:
         """
         Convenience function to avoid set comparison over and over again

@@ -63,6 +63,28 @@ class CustomTypeUnitTests(unittest.TestCase):
                 with self.assertRaises(err.UniqueValueError):
                     SingleSet(numbers)
 
+    def test_singleSetEquivalent(self):
+        """Test if equivalent function of single set works as expected."""
+        class IntWithEquivalent(float):
+            def equivalent(self, other):
+                return abs(self - other) < 1.
+
+        s1 = SingleSet([1, 2, 3])
+        s2 = SingleSet([1, 2, 3])
+        s3 = SingleSet([1, 2, 4])
+        s4 = SingleSet([IntWithEquivalent(1), IntWithEquivalent(2), IntWithEquivalent(3)])
+        s4_1 = SingleSet([IntWithEquivalent(1), IntWithEquivalent(2), IntWithEquivalent(3.9)])
+        s5 = SingleSet([IntWithEquivalent(1), IntWithEquivalent(2), IntWithEquivalent(4.1)])
+        self.assertTrue(s1.equivalent(s2))
+        self.assertTrue(s2.equivalent(s1))  # Symmetry of argument types allows symmetry of equivalent
+        self.assertFalse(s1.equivalent(s3))
+        self.assertTrue(s1.equivalent(s4))
+        self.assertFalse(s1.equivalent(s4_1))  # s1 elements don't have equivalent method
+        self.assertTrue(s4_1.equivalent(s1))
+        self.assertFalse(s1.equivalent(s5))
+        self.assertTrue(s4_1.equivalent(s5))
+        self.assertTrue(s5.equivalent(s4_1))  # Symmetry of argument types allows symmetry of equivalent
+
     def test_StronglyTypedHeader(self):
         @dataclass
         class TestHeader(TypedHeader):
