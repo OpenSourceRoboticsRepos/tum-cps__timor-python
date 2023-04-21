@@ -248,6 +248,7 @@ class SerializationTests(unittest.TestCase):
 
                 reconstructed_assembly = ModuleAssembly.from_json_data(assembly_description, db)
                 reconstructed_pickle = pickle.loads(pickle.dumps(assembly))
+                reconstructed_deepcopy = deepcopy(assembly)
                 new_jsons = [reconstructed_assembly.to_json_data(), reconstructed_pickle.to_json_data()]
                 for key in assembly_description.keys():
                     for new_json in new_jsons:
@@ -259,17 +260,18 @@ class SerializationTests(unittest.TestCase):
                         else:
                             self.assertEqual(new_json[key], assembly_description[key])
 
-                np_test.assert_array_equal(assembly.adjacency_matrix, reconstructed_assembly.adjacency_matrix)
-                self.assertEqual(assembly.base_module.id, reconstructed_assembly.base_module.id)
-                self.assertEqual(assembly.internal_module_ids, reconstructed_assembly.internal_module_ids)
-                self.assertEqual(assembly.original_module_ids, reconstructed_assembly.original_module_ids)
+                for new_assembly in (reconstructed_assembly, reconstructed_pickle, reconstructed_deepcopy):
+                    np_test.assert_array_equal(assembly.adjacency_matrix, new_assembly.adjacency_matrix)
+                    self.assertEqual(assembly.base_module.id, new_assembly.base_module.id)
+                    self.assertEqual(assembly.internal_module_ids, new_assembly.internal_module_ids)
+                    self.assertEqual(assembly.original_module_ids, new_assembly.original_module_ids)
 
-                reconstructed_robot = reconstructed_assembly.robot
-                pin_models_functionally_equal(robot.model, reconstructed_robot.model)
-                robot_io_equal(robot, reconstructed_robot)
-                pin_geometry_models_structurally_equal(robot.visual, reconstructed_robot.visual)
-                pin_geometry_models_structurally_equal(robot.collision, reconstructed_robot.collision)
-                pin_geometry_models_functionally_equal(robot, reconstructed_robot)
+                    reconstructed_robot = new_assembly.robot
+                    pin_models_functionally_equal(robot.model, reconstructed_robot.model)
+                    robot_io_equal(robot, reconstructed_robot)
+                    pin_geometry_models_structurally_equal(robot.visual, reconstructed_robot.visual)
+                    pin_geometry_models_structurally_equal(robot.collision, reconstructed_robot.collision)
+                    pin_geometry_models_functionally_equal(robot, reconstructed_robot)
 
     def test_assembly_to_urdf(self):
         _, db_assets = file_locations.get_module_db_files('IMPROV')
