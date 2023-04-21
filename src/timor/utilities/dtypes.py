@@ -149,18 +149,17 @@ class SingleSet(set):
         """Intersection should also retutrn a SingleSet"""
         return self.__class__(element for arg in s for element in arg if element in self)
 
-    def update(self, *s: Iterable) -> None:
+    def update(self, s: Iterable = ()) -> None:
         """Update method that does not change this instance if the input iterable contains duplicates"""
         added = set()
-        for arg in s:
-            for element in arg:
-                if element in self:
-                    for previously_added in added:  # Reset
-                        self.remove(previously_added)
+        for element in s:
+            if element in self:
+                for previously_added in added:  # Reset
+                    self.remove(previously_added)
 
-                    raise err.UniqueValueError(self._err.format(element))
-                self.add(element)
-                added.add(element)
+                raise err.UniqueValueError(self._err.format(element))
+            self.add(element)
+            added.add(element)
 
     def union(self, *s: Iterable) -> SingleSet:
         """Returns a SingleSet of the union of this and the input"""
