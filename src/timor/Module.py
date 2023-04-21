@@ -359,6 +359,20 @@ class AtomicModule(ModuleBase):
         """
         return cls.from_json_data(json.loads(s), package_dir)
 
+    def __getstate__(self):
+        """Pickle with package dir"""
+        if 'package_dir' not in self.__dict__:
+            raise NotImplementedError("")
+        state = self.__dict__.copy()
+        state['package_dir'] = self.package_dir
+        return state
+
+    def __setstate__(self, state):
+        """Unpickle with package dir"""
+        package_dir = state.pop('package_dir')
+        cpy = self.__class__.from_json_data(state, package_dir)
+        self.__dict__ = cpy.__dict__
+
 
 class ModulesDB(SingleSet, JSONable_mixin):
     """
@@ -477,11 +491,11 @@ class ModulesDB(SingleSet, JSONable_mixin):
         return cls.from_json_data(json.loads(json_string), package_dir, name)
 
     @classmethod
-    def from_json_data(cls, data: Iterable[dict], package_dir: Path, name: Optional[str] = None) -> ModulesDB:
+    def from_json_data(cls, data: dict[str, list[Any]], package_dir: Path, name: Optional[str] = None) -> ModulesDB:
         """
         Loads a modules Database from a json string.
 
-        :param data: Set of dicts describing the individual modules in the DB.
+        :param data: A dictionary with "modules" (a set of dicts) and optional key word arguments.
         :param package_dir: Package directory relative to which mesh file paths are defined
         :param name: Referencing name for the database
         :return: A ModulesDB
@@ -646,6 +660,21 @@ class ModulesDB(SingleSet, JSONable_mixin):
                 viz=viz, base_placement=spatial.homogeneous((stride * math.floor(i / cols), stride * i % cols, 0)))
 
         return viz
+
+    def __getstate__(self):
+        """Includes JSON data AND the package dir"""
+        state = self.to_json_data().copy()
+        state['package_dir'] = self._package_dir
+        state['name'] = self.name
+        state.update(self._model_generation_kwargs)
+        return state
+
+    def __setstate__(self, state):
+        """Load from state"""
+        package_dir = state.pop('package_dir')
+        name = state.pop('name')
+        cpy = self.__class__.from_json_data(state, package_dir, name)
+        self.__dict__ = cpy.__dict__
 
 
 class ModuleAssembly(JSONable_mixin):
