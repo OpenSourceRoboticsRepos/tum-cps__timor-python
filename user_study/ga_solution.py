@@ -4,7 +4,6 @@
 from datetime import datetime
 import itertools
 import json
-import multiprocessing
 import pickle
 from typing import Union
 
@@ -12,8 +11,6 @@ import matplotlib.pyplot as plt
 import optuna
 import random
 import pygad
-import ray
-import ray.util.actor_pool
 
 from timor import Transformation
 from timor.utilities import logging, module_classification
@@ -25,46 +22,6 @@ OPTUNA_NUM_GENERATIONS = 100
 GA_FILE = Path(__file__).parent.joinpath('GA_results.log')
 HISTORY = Path(__file__).parent.joinpath('fitness_history')
 STUDY_FILE = Path(__file__).parent / 'hp_optim.pkl'
-
-
-@ray.remote
-class FitnessActor:
-    """A ray actor that can be used to calculate fitness values for individual robots in parallel."""
-
-    def __init__(self, task_file: str, filters: Tuple[AssemblyFilter.AssemblyFilter, ...], db_name: str):
-        """Create Fitness Actor for a specific task, filters, and module database."""
-        self.task = Task.Task.from_json_file(task_file, None)
-        self.filters = filters
-        self.db = prepare_for_user_study(ModulesDB.from_name(db_name))
-        bases, links, joints, eefs = \
-            map(lambda DB: sorted(DB, key=lambda m: m.id), module_classification.divide_db_in_types(self.db))
-        self.num2id = {i: m.id for i, m in zip(range(1, len(self.db) + 1), itertools.chain(bases, eefs, joints, links))}
-
-    def calc_fitness(self, genome: List[Union[float, int]], genome_structure: str):
-        """Calc fitness of a single genome defining a robot."""
-        genes = genome_structure.split('-')
-        # Find index of last X in genes
-        try:
-            last_X = len(genes) - 1 - genes[::-1].index('X')
-        except ValueError:
-            last_X = 0
-        modules = [1] + [i for i in genome[last_X+1:] if i != 0] + [2]  # add B and E
-        if last_X == 2:
-            base_pose = Transformation.from_translation(genome[:3])
-        elif last_X == 0:
-            base_pose = Transformation.neutral()  # No base pose
-        else:
-            raise NotImplementedError(f"Cannot interpret a first {last_X} genes as a base pose")
-        robot = map(self.num2id.get, modules)
-        assembly = ModuleAssembly.from_serial_modules(self.db, robot)
-        assembly.robot.set_base_placement(base_pose)
-
-        results, suc = eval_with_filters(assembly, self.task, self.filters)
-        if suc:
-            f = 1 / assembly.mass
-        else:
-            f = 1 / float('inf')
-        return f
 
 
 def local_log(*msg, console=True):
@@ -146,12 +103,8 @@ def main(trial=None) -> float:
 
     def ga_fitness(ga_instance, solution, solution_idx):
         """Helper to make pickle happy"""
-        return tuple(pool.map(lambda a, v: a.calc_fitness.remote(*v),
-                              zip(solution, itertools.repeat(genome_structure))))
-        # return tuple(fitness(sol, idx, genome_structure) for sol, idx in zip(solution, solution_idx))
+        return fitness(solution, solution_idx, genome_structure)
 
-    pool = ray.util.actor_pool.ActorPool(
-        [FitnessActor.remote(TASK_FILE, filters, DB) for _ in range(multiprocessing.cpu_count())])
     ga_instance = optimize(db,
                            fitness_func=ga_fitness,
                            hyperparameters=hp,

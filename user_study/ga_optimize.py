@@ -72,7 +72,6 @@ def optimize(db: ModulesDB,
     ga_instance = pygad.GA(
         num_genes=len(genes),
         fitness_func=fitness_func,
-        fitness_batch_size=len(initial_population),
         gene_space=[get_gene_space(g) for g in genes],
         gene_type=[float if g == 'X' else int for g in genes],
         initial_population=initial_population,
