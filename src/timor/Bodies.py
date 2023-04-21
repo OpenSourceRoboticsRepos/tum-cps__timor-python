@@ -391,10 +391,15 @@ class Body(BodyBase):
         )
 
     def equivalent(self, other):
+        """
+        Checks if two bodies are equivalent, i.e. have the same ID, inertia, and equivalent connectors, collision
+
+        and visual objects.
+        """
         if not type(self) is type(other):
             return NotImplemented
         return self.id == other.id and self.inertia == other.inertia and \
-            self.connectors.equivalent(other.connectors)  and \
+            self.connectors.equivalent(other.connectors) and \
             self.collision.equivalent(other.collision) and self.visual.equivalent(other.visual)
 
 

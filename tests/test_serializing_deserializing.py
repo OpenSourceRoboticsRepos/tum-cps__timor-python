@@ -22,8 +22,6 @@ from timor.utilities.schema import get_schema_validator
 from timor.utilities.tolerated_pose import ToleratedPose
 from timor.utilities.trajectory import Trajectory
 
-from src.timor.utilities.jsonable import JSONable_mixin
-
 
 class DummyTask:
     """A dummy class that implements everything that's needed to instantiate a solution without loading a functioning
