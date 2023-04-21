@@ -243,6 +243,14 @@ class Geometry(abc.ABC, JSONable_mixin):
     def _make_collision_geometry(self) -> hppfcl.CollisionGeometry:
         """Creates a hppfcl collision object aligned with the parameters of the Geometry"""
 
+    def equivalent(self, other: Geometry):
+        """
+        Returns True if the two geometries are equivalent, i.e. have the same type and parameters.
+
+        :note: Useful for testing but not complete implementation of __eq__.
+        """
+        return self.type == other.type and self.parameters == other.parameters
+
     def __deepcopy__(self, memodict={}):
         """Must be implemented for Geometries, as hppfcl does not natively support it."""
         return self.__class__(self.parameters, self.placement)

@@ -390,6 +390,13 @@ class Body(BodyBase):
             in_module=self.in_module
         )
 
+    def equivalent(self, other):
+        if not type(self) is type(other):
+            return NotImplemented
+        return self.id == other.id and self.inertia == other.inertia and \
+            self.connectors.equivalent(other.connectors)  and \
+            self.collision.equivalent(other.collision) and self.visual.equivalent(other.visual)
+
 
 class BodySet(SingleSet):
     """A set that raises an error if a duplicate body is added"""

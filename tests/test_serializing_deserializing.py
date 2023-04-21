@@ -223,14 +223,16 @@ class SerializationTests(unittest.TestCase):
             for m in db:
                 pickle_mod = pickle.loads(pickle.dumps(m))
                 deepcopy_mod = deepcopy(m)
+                self.assertTrue(m.equivalent(pickle_mod))
+                self.assertTrue(m.equivalent(deepcopy_mod))
             db_json = db.to_json_data()
             new_db = ModulesDB.from_json_data(db_json, db._package_dir)
-            # self.assertEqual(db, new_db)
+            self.assertTrue(db.equivalent(new_db))
             deep_copy_db = deepcopy(db)
-            # self.assertEqual(db, deep_copy_db)
+            self.assertTrue(db.equivalent(deep_copy_db))
             s = pickle.dumps(db)
             pickle_db = pickle.loads(s)
-            # self.assertEqual(db, pickle_db)
+            self.assertTrue(db.equivalent(pickle_db))
 
     def test_assembly_to_serialized(self):
         """Tests both, assembly to pickle and to json"""

@@ -237,6 +237,19 @@ class ModuleBase(abc.ABC, JSONable_mixin):
         return any(this_con.connects(other_con) for this_con, other_con
                    in itertools.product(self.available_connectors.values(), other.available_connectors.values()))
 
+    def equivalent(self, other: ModuleBase) -> bool:
+        """
+        Weak form of __eq__ which should ensure two modules are fairly equivalent.
+
+        :note: True __eq__ implementation would need thorough analysis of all the underlying sets to be the same.
+        """
+        if not type(self) is type(other):
+            return NotImplemented
+        return self.header == other.header and \
+            self.joints.equivalent(other.joints) and \
+            self.bodies.equivalent(other.bodies) and \
+            nx.is_isomorphic(self.module_graph, other.module_graph)  # Ensure body / joint / connector in same relation
+
     def to_json_data(self) -> Dict:
         """
         Write a json in that fully describes this module.
