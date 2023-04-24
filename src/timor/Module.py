@@ -359,20 +359,6 @@ class AtomicModule(ModuleBase):
         """
         return cls.from_json_data(json.loads(s), package_dir)
 
-    def __getstate__(self):
-        """Pickle with package dir"""
-        if 'package_dir' not in self.__dict__:
-            raise NotImplementedError("")
-        state = self.__dict__.copy()
-        state['package_dir'] = self.package_dir
-        return state
-
-    def __setstate__(self, state):
-        """Unpickle with package dir"""
-        package_dir = state.pop('package_dir')
-        cpy = self.__class__.from_json_data(state, package_dir)
-        self.__dict__ = cpy.__dict__
-
 
 class ModulesDB(SingleSet, JSONable_mixin):
     """
