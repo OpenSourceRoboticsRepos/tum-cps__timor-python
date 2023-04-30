@@ -33,7 +33,11 @@ def local_log(*msg, console=True):
 
 
 def main(trial=None) -> float:
-    """Iterate over all assemblies with at most 6 DOF"""
+    """
+    Iterate over all assemblies with at most 6 DOF
+
+    :param trial: An optuna trial object if this main function is used for HP optimization
+    """
     local_log("---------- Starting new run ----------", console=False)
     logging.setLevel('WARN')
     db = prepare_for_user_study(ModulesDB.from_name(DB))
@@ -97,7 +101,7 @@ def main(trial=None) -> float:
         # ga_instance.plot_genes()
         # ga_instance.plot_new_solution_rate()
 
-    return 1 / ga_instance.best_solution()[1]
+    return 1 / ga_instance.best_solution()[1]  # Return a "reward" for optuna
 
 
 def hp_tuning():
@@ -126,5 +130,6 @@ if __name__ == '__main__':
     """Run the evolutionary algorithm."""
     # hp_tuning()  # Runs the hyperparameter tuning, but be aware that it takes a long time
     HISTORY.mkdir(exist_ok=True)
-    for _ in range(100):
+
+    for _ in range(50):
         main()  # Runs the main function with default hyperparameters

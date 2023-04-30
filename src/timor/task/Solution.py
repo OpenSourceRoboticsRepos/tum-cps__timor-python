@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 import abc
+from collections import namedtuple
+from copy import copy
 from dataclasses import dataclass, field
 import datetime
 import json
 from pathlib import Path
-from typing import Dict, List, Tuple, Union
+from typing import Dict, List, Optional, Sequence, Tuple, Union
+import uuid
 
 import jsonschema.exceptions
+from matplotlib import pyplot as plt
 import numpy as np
 import pinocchio as pin
 import scipy.interpolate
@@ -15,15 +19,16 @@ import scipy.interpolate
 from timor.Module import ModuleAssembly
 from timor.Robot import RobotBase
 from timor.task import Constraints, CostFunctions, Goals, Task
-from timor.utilities.dtypes import Lazy, TypedHeader, fuzzy_dict_key_matching, map2path  # noqa: F401
+from timor.utilities import logging
+from timor.utilities.dtypes import Lazy, TypedHeader, fuzzy_dict_key_matching  # noqa: F401
 from timor.utilities.errors import TimeNotFoundError
-from timor.utilities.file_locations import schema_dir
+from timor.utilities.file_locations import map2path, schema_dir
 from timor.utilities.json_serialization_formatting import compress_json_vectors
 from timor.utilities.jsonable import JSONable_mixin
 from timor.utilities.schema import DEFAULT_DATE_FORMAT, get_schema_validator
 from timor.utilities.trajectory import Trajectory
 from timor.utilities.transformation import Transformation, TransformationLike
-from timor.utilities.visualization import MeshcatVisualizerWithAnimation, animation
+from timor.utilities.visualization import MeshcatVisualizerWithAnimation, animation, plot_time_series
 
 
 @dataclass
@@ -31,14 +36,19 @@ class SolutionHeader(TypedHeader):
     """The header every solution contains"""
 
     taskID: str  # This is NOT the Solution ID, but identifies the task the solution was crafted for!
-    version: str = "Py2022"
+    version: str = "2023"
     author: List[str] = field(default_factory=lambda: [''])
     email: List[str] = field(default_factory=lambda: [''])
     affiliation: List[str] = field(default_factory=lambda: [''])
     publication: str = ''
-    date: datetime.datetime = datetime.datetime(1970, 1, 1)
+    date: datetime.date = datetime.date.today()
     computationTime: float = -1.
     processorName: str = ''
+
+    @classmethod
+    def empty(cls) -> SolutionHeader:
+        """Creates an empty solution header with a random taskID"""
+        return cls(taskID=f'tmp_{uuid.uuid4()}')
 
 
 class SolutionBase(abc.ABC, JSONable_mixin):
@@ -74,8 +84,13 @@ class SolutionBase(abc.ABC, JSONable_mixin):
         """String representation of the solution"""
         return f"Solution for task {self.header.taskID}"
 
-    @staticmethod
-    def from_json_file(json_path: Union[Path, str], package_dir: Path, tasks: Dict[str, Task.Task]) -> SolutionBase:
+    @classmethod
+    @abc.abstractmethod
+    def empty(cls) -> SolutionBase:
+        """Create an empty solution"""
+
+    @classmethod
+    def from_json_file(cls, json_path: Union[Path, str], tasks: Dict[str, Task.Task]) -> SolutionBase:
         """Factory method to load a class instance from a json file."""
         json_path = map2path(json_path)
         content = json.load(json_path.open('r'))
@@ -84,6 +99,11 @@ class SolutionBase(abc.ABC, JSONable_mixin):
             validator.validate(content)
         except jsonschema.exceptions.ValidationError:
             raise ValueError(f"Invalid solution json provided. Details: {tuple(validator.iter_errors(content))}.")
+        return cls.from_json_data(content, tasks)
+
+    @staticmethod
+    def from_json_data(content: Dict, tasks: Dict[str, Task.Task]) -> SolutionBase:
+        """Factory method to load a class instance from a dictionary."""
         _header = fuzzy_dict_key_matching(content, desired_only=SolutionHeader.fields())
         header = SolutionHeader(**_header)
         try:
@@ -254,9 +274,23 @@ class SolutionBase(abc.ABC, JSONable_mixin):
 
     def visualize(self,
                   viz: Union[pin.visualize.MeshcatVisualizer, MeshcatVisualizerWithAnimation] = None,
-                  fps: float = 30.) \
+                  fps: float = 30.,
+                  center_view: bool = True) \
             -> pin.visualize.MeshcatVisualizer:
-        """Visualize a solution trajectory"""
+        """
+        Visualize a solution trajectory
+
+        :param viz: Visualizer to use (default create new)
+        :param fps: fps to use for visualization
+        :param center_view: Whether to try to set camera such that robot / base pose constraint visible
+        """
+        if self.robot.njoints == 0:
+            logging.warning("You tried to visualize a solution for a robot with no joints. Aborting.")
+            return viz
+        if self.q.size == 0:
+            logging.warning("You tried to visualize a solution with an empty trajectory. Aborting.")
+            return viz
+
         if viz is None:
             viz = MeshcatVisualizerWithAnimation()
             viz.initViewer()
@@ -264,16 +298,29 @@ class SolutionBase(abc.ABC, JSONable_mixin):
         if isinstance(viz, pin.visualize.MeshcatVisualizer):
             viz = MeshcatVisualizerWithAnimation.from_MeshcatVisualizer(viz)
 
-        viz = self.task.visualize(viz, robots=self.robot)
+        viz = self.task.visualize(viz, robots=self.robot, center_view=center_view)
         for goal in self.task.goals:
             goal.visualize(viz)
 
         # resample to capture statics better
-        q_new = scipy.interpolate.interp1d(
-            self.time_steps, self.q, axis=0)(np.arange(self.time_steps[0], self.time_steps[-1], 1 / fps))
+        if (self.time_steps is not None) and (self.time_steps.size > 1) and (self.q.size > 1):
+            q_new = scipy.interpolate.interp1d(self.time_steps, self.q, axis=0)(np.arange(self.time_steps[0],
+                                                                                          self.time_steps[-1], 1 / fps))
+        else:
+            q_new = self.q
+
         animation(self.robot, q_new, 1 / fps, visualizer=viz)
 
         return viz
+
+    def __getstate__(self):
+        """State of solution contains json-able part and the associated task object."""
+        return self.to_json_data(), {self.header.taskID: self.task}
+
+    def __setstate__(self, state):
+        """To recreate solution use the state Tuple including the solution json and associated task object."""
+        cpy = self.__class__.from_json_data(*state)
+        self.__dict__ = cpy.__dict__
 
 
 class SolutionTrajectory(SolutionBase):
@@ -299,6 +346,14 @@ class SolutionTrajectory(SolutionBase):
         super().__init__(header, task, assembly, cost_function, base_pose)
         self.trajectory: Trajectory = trajectory
         self._torques = Lazy(self._get_torques)
+        self._link_side_torques = Lazy(lambda: self._get_torques(motor_inertia=False, friction=False))
+
+    @classmethod
+    def empty(cls) -> SolutionTrajectory:
+        """Returns an empty solution with an empty trajectory"""
+        task = Task.Task.empty()
+        header = SolutionHeader(taskID=task.id)
+        return cls(Trajectory.empty(), header, task, ModuleAssembly.empty(), CostFunctions.CostFunctionBase.empty())
 
     def to_json_data(self) -> Dict[str, any]:
         """
@@ -311,18 +366,37 @@ class SolutionTrajectory(SolutionBase):
             "costFunction": self.cost_function.descriptor(),
             **self.header.asdict(),
             **self.module_assembly.to_json_data(),
-            "basePose": [self.robot.placement.serialized],
+            "basePose": [self.robot.placement.to_json_data()],
             "trajectory": self.trajectory.to_json_data()
         }
         data['date'] = data['date'].strftime(DEFAULT_DATE_FORMAT)
         return data
 
-    def _get_torques(self) -> np.ndarray:
-        """Utility method to calculate joint torques based on the trajectory"""
+    def _get_torques(self, motor_inertia: bool = True, friction: bool = True) -> np.ndarray:
+        """
+        Utility method to calculate joint torques to command based on the trajectory.
+
+        :param motor_inertia: Include motor side inertia in torque calculations to compensate them
+          (details see robot.id)
+        :param friction: Include joint friction in torque calculations to compensate for them (details see robot.id)
+        :note: Disabling both motor_inertia and friction will lead to the torques provided to the physical links by
+          the motor-gearbox subsystem.
+        :note: Motor inertia and friction can be the dominating parts of the required torques espacially for robots with
+          high gear ratios.
+        """
         torques = np.zeros_like(self.q)
         for i, (q, dq, ddq) in enumerate(zip(self.q, self.dq, self.ddq)):
-            torques[i, :] = self.robot.id(q, dq, ddq)
+            torques[i, :] = self.robot.id(q, dq, ddq, motor_inertia=motor_inertia, friction=friction)
         return torques
+
+    @property
+    def link_side_torques(self):
+        """
+        Method to calculate the torques acting from the motor-gearbox unit on the different links.
+
+        In comparison to self.torques excludes the torques required to counteract joint friction and rotor inertia
+        """
+        return self._link_side_torques()
 
     @property
     def t_goals(self) -> Dict[str, float]:
@@ -367,3 +441,114 @@ class SolutionTrajectory(SolutionBase):
         self._valid.value = None
         self._cost.value = None
         self._trajectory = t
+
+    @property
+    def manipulability_indices(self) -> np.ndarray:
+        """Return manipulability index at each time in time_steps."""
+        return np.fromiter((self.robot.manipulability_index(q) for q in self.trajectory.q),
+                           dtype=np.single, count=len(self.trajectory))
+
+    @property
+    def tcp_poses(self) -> Tuple[Transformation, ...]:
+        """Return TCP pose at each time in time_steps."""
+        return tuple(self.tcp_pose_at(t) for t in self.time_steps)
+
+    def get_power(self, motor_inertia: bool = True, friction: bool = True):
+        """
+        Get mechanical power used in all joints for each time step.
+
+        :param motor_inertia: Include power needed to overcome motor side inertia.
+        :param friction: Include power needed to overcome joint friction.
+        :note: If both options enabled this is the mechanical power produced by all motors in the robot; if both options
+          are disabled it is the mechanical power acting on all robot links.
+        """
+        if motor_inertia and friction:
+            torques = self.torques
+        elif not motor_inertia and not friction:
+            torques = self.link_side_torques
+        else:
+            torques = self._get_torques(motor_inertia, friction)
+
+        steps = np.abs(np.einsum("ij,ij->i", torques, self.dq))[:-1] * (self.time_steps[1:] - self.time_steps[:-1])
+
+        return np.hstack((steps, [0.]))
+
+    def get_mechanical_energy(self, motor_inertia: bool = True, friction: bool = True):
+        """
+        Get mechanical energy needed to follow this solution.
+
+        :param motor_inertia: Include energy to overcome motor side inertia.
+        :param friction: Include energy to overcome joint friction.
+        :note: If both options enabled this is the mechanical energy expanded by all motors in the robot to follow this
+          solution; if both options are disabled it is the mechanical energy expanded on moving all robot links.
+        """
+        return np.sum(self.get_power(motor_inertia, friction))
+
+    def plot(self, data: Sequence[str] = ("q", "dq", "ddq"), show_figure: bool = True,
+             subplot_kwargs: Optional[Dict] = None) -> plt.Figure:
+        """
+        Plot time series data about this solution
+
+        :param data: Can be any combination of q, dq, ddq, tau, manipulability, goals, eef_position, eef_rotation
+        :param show_figure: execute pyplot show() function on figure; might need to disable if further figure formating
+          wanted later on; may need to activate text.usetex in the local environment where show is called.
+        :param subplot_kwargs: Kwargs handed to subplots, including pyplot.figure kwargs
+          (see https://matplotlib.org/stable/api/_as_gen/matplotlib.pyplot.subplots.html)
+        :return: Figure object containing the desired plots
+        """
+        marker = {}
+        time_series = []
+        legends = []
+        available_series_data = namedtuple("available_series_data", ["time_series", "name", "legend_labels"])
+        available = {
+            "q": available_series_data(
+                time_series=self.q,
+                name="Configuration q",
+                legend_labels=tuple(r"$q_{" + str(i) + "}$" for i in range(self.trajectory.dof))),
+            "dq": available_series_data(
+                time_series=self.dq,
+                name="Joint Velocity dq",
+                legend_labels=tuple(r"$\dot{{q}}_{" + str(i) + "}$" for i in range(self.trajectory.dof))),
+            "ddq": available_series_data(
+                time_series=self.ddq,
+                name="Joint Acceleration ddq",
+                legend_labels=tuple(r"$\ddot{{q}}_{" + str(i) + "}$" for i in range(self.trajectory.dof))),
+            "tau": available_series_data(
+                time_series=self.torques,
+                name="Joint Torques",
+                legend_labels=tuple(r"$\tau_{" + str(i) + "}$" for i in range(self.trajectory.dof))),
+            "manipulablility": available_series_data(
+                time_series=self.manipulability_indices,
+                name="Manipulability Index",
+                legend_labels=("Manipulability", )),
+            "eef_position": available_series_data(
+                time_series=tuple(self.tcp_pose_at(t).translation for t in self.time_steps),
+                name="EEF Position",
+                legend_labels=(r"$x$", r"$y$", r"$z$")),
+            "eef_rotation": available_series_data(
+                time_series=tuple(self.tcp_pose_at(t).projection.roto_translation_vector for t in self.time_steps),
+                name="EEF Rotation",
+                legend_labels=("$n_x$", r"$n_y$", "$n_z$"))
+        }
+
+        for d in data:
+            if d == "goals":
+                marker = copy(marker)
+                marker.update({t: (g, "red" if g in (failed.id for failed in self.failed_goals) else "green")
+                               for g, t in self.trajectory.goal2time.items()})
+                logging.info("Showing fulfilled goals in green and failed in red.")
+                continue
+            if d not in available:
+                raise ValueError(f"Cannot plot {d} in solution")
+            time_series.append((available[d].time_series, available[d].name))
+            legends.append(available[d].legend_labels)
+
+        f = plot_time_series(self.time_steps, time_series, marker, subplot_kwargs=subplot_kwargs)
+        for i, l in enumerate(legends):
+            f.axes[i].legend(l, loc="upper right")
+
+        if show_figure:
+            with plt.rc_context({'text.usetex': True}):
+                f.show()
+
+        return f

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # Author: Jonathan Külz
 # Date: 17.01.22
+from __future__ import annotations
+
 from copy import deepcopy
 from dataclasses import dataclass, field
 import datetime
@@ -8,6 +10,7 @@ import itertools
 import json
 from pathlib import Path
 from typing import Collection, Dict, Iterable, List, Optional, Sequence, Tuple, Union
+import uuid
 import warnings
 
 from hppfcl import hppfcl
@@ -17,11 +20,13 @@ import pinocchio as pin
 from timor.Robot import PinRobot, RobotBase
 from timor.task import Constraints, Goals
 from timor.task.Obstacle import Obstacle
-from timor.utilities.dtypes import TypedHeader, map2path
+from timor.utilities.dtypes import TypedHeader
+from timor.utilities.file_locations import map2path, schema_dir
 from timor.utilities.json_serialization_formatting import compress_json_vectors
 from timor.utilities.jsonable import JSONable_mixin
 import timor.utilities.logging as logging
-from timor.utilities.schema import DEFAULT_DATE_FORMAT
+from timor.utilities.schema import DEFAULT_DATE_FORMAT, get_schema_validator
+from timor.utilities.visualization import center_camera
 
 GRAVITY = np.array([0, 0, -9.81], dtype=float)  # Default gravity for z upwards TODO : Move to global configuration?!
 robot_or_robots = Union[PinRobot, Iterable[PinRobot]]
@@ -32,15 +37,20 @@ class TaskHeader(TypedHeader):
     """The header every task contains"""
 
     ID: str
-    version: str = 'Py'
+    version: str = "2023"
     taskName: str = ""
     tags: List = field(default_factory=list)
-    date: datetime.datetime = datetime.datetime(1970, 1, 1)
+    date: datetime.date = datetime.date.today()
     timeStepSize: float = .01  # 10ms
     gravity: np.ndarray = field(default_factory=GRAVITY.copy)
     author: List[str] = TypedHeader.string_list_factory()
     email: List[str] = TypedHeader.string_list_factory()
     affiliation: List[str] = TypedHeader.string_list_factory()
+
+    @classmethod
+    def empty(cls) -> TaskHeader:
+        """Returns an empty task header"""
+        return cls(ID=f'tmp_{uuid.uuid4()}')
 
 
 class Task(JSONable_mixin):
@@ -83,7 +93,17 @@ class Task(JSONable_mixin):
         cpy = self.__class__(header=deepcopy(self.header))
         cpy.obstacles = [deepcopy(o) for o in self.obstacles]
         cpy.goals = [deepcopy(t) for t in self.goals]
+        cpy.constraints = [deepcopy(c) for c in self.constraints]
         return cpy
+
+    def __getstate__(self):
+        """Return objects which will be pickled and saved."""
+        return self.to_json_data(), self._package_dir
+
+    def __setstate__(self, state):
+        """Take object from parameter and use it to retrieve class state."""
+        cpy = self.__class__.from_json_data(*state)
+        self.__dict__ = cpy.__dict__
 
     @classmethod
     def from_json_data(cls, d: Dict[str, any], package_dir: Union[Path, str]):
@@ -93,6 +113,10 @@ class Task(JSONable_mixin):
         :param d: The parsed json data
         :param package_dir: The path to the package directory of contained mesh files.
         """
+        _, validator = get_schema_validator(schema_dir.joinpath("TaskSchema.json"))
+        if not validator.is_valid(d):
+            logging.debug(f"Errors: {tuple(validator.iter_errors(d))}")
+            raise ValueError("task.json invalid.")
         content = deepcopy(d)  # Make sure we don't modify the original data while popping items
         header = TaskHeader(**{key: arg for key, arg in content.pop('header').items()})
         obstacles = [Obstacle.from_json_data(
@@ -124,6 +148,11 @@ class Task(JSONable_mixin):
     def from_srf_file(filepath: Path):
         """Future Work"""
         raise NotImplementedError()  # TODO
+
+    @classmethod
+    def empty(cls) -> Task:
+        """Returns an empty task with an empty header"""
+        return cls(header=TaskHeader.empty())
 
     def add_obstacle(self, obstacle: Obstacle):
         """
@@ -208,23 +237,25 @@ class Task(JSONable_mixin):
         return tuple(o.name for o in self.obstacles)
 
     @property
-    def base_constraint(self) -> Union['Constraints.BasePlacement', 'Constraints.AlwaysTrueConstraint']:
-        """Returns the base constraint of this task"""
+    def base_constraint(self) -> Constraints.BasePlacement:
+        """
+        Returns the base constraint of this task.
+
+        :raise: AttributeError if not BasePlacement Constraint given.
+        """
         base = [x for x in self.constraints if isinstance(x, Constraints.BasePlacement)]
         if len(base) == 1:
             return base[0]
-        elif len(base) == 0:
-            logging.info("Task has no base constraint; return always true constraint")
-            return Constraints.AlwaysTrueConstraint()
         else:
-            raise ValueError("Base constraint not unique within this task")
+            raise AttributeError("Base constraint not unique within this task")
 
     def visualize(self,
                   viz: pin.visualize.MeshcatVisualizer = None,
                   robots: Optional[robot_or_robots] = None,
                   show_obstacle: bool = True,
                   show_goals: bool = True,
-                  show_constraints: bool = True
+                  show_constraints: bool = True,
+                  center_view: bool = True
                   ) -> pin.visualize.MeshcatVisualizer:
         """
         Plots the task in a Meshcat visualizer.
@@ -238,6 +269,8 @@ class Task(JSONable_mixin):
         :param show_obstacle: bool to turn on obstacle rendering (default true)
         :param show_goals: bool to turn on goal rendering (default true)
         :param show_constraints: bool to turn on constraint rendering for those that can be displayed (default true)
+        :param center_view: if set to true try to find  a reasonable camera position such that task visible, i.e.
+          try to center camera on the first robot's base and if that is not set try to center the base constraint pose.
         """
         if viz is None:
             viz = pin.visualize.MeshcatVisualizer()
@@ -250,7 +283,11 @@ class Task(JSONable_mixin):
         if robots is not None:
             if isinstance(robots, RobotBase):
                 robots.visualize(viz)
+                if center_view:
+                    center_camera(viz.viewer, robots.placement.translation)
             else:
+                if center_view:
+                    center_camera(viz.viewer, robots[0].placement.translation)
                 for robot in robots:
                     robot.visualize(viz)
 
@@ -267,5 +304,12 @@ class Task(JSONable_mixin):
                 except NotImplementedError:
                     # Not every constraint can be visualized, and that's okay
                     pass
+
+        if center_view and robots is None:
+            try:
+                base_constraint = self.base_constraint
+                center_camera(viz.viewer, base_constraint.base_pose.nominal.translation)
+            except AttributeError:
+                logging.info("Cannot recenter visualizer view to base.")
 
         return viz

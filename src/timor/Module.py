@@ -11,7 +11,7 @@ import math
 from pathlib import Path
 import random
 import re
-from typing import Callable, Collection, Dict, Iterable, List, Optional, Set, Tuple, Union
+from typing import Any, Callable, Collection, Dict, Iterable, List, Optional, Set, Tuple, Union
 import uuid
 import warnings
 import xml.etree.ElementTree as ET
@@ -26,12 +26,12 @@ from timor.Bodies import Body, BodyBase, BodySet, Connector, ConnectorSet, Gende
 from timor.Geometry import ComposedGeometry
 from timor.Joints import Joint, JointSet, TimorJointType
 from timor.utilities import logging, spatial, write_urdf
-from timor.utilities.dtypes import Lazy, SingleSet, TypedHeader, map2path, randomly
+from timor.utilities.dtypes import Lazy, SingleSet, TypedHeader, randomly
 import timor.utilities.errors as err
-from timor.utilities.file_locations import get_module_db_files
+from timor.utilities.file_locations import get_module_db_files, map2path, schema_dir
 from timor.utilities.json_serialization_formatting import compress_json_vectors, possibly_nest_as_list
 from timor.utilities.jsonable import JSONable_mixin
-from timor.utilities.schema import DEFAULT_DATE_FORMAT
+from timor.utilities.schema import DEFAULT_DATE_FORMAT, get_schema_validator
 from timor.utilities.transformation import Transformation, TransformationLike
 
 
@@ -41,7 +41,7 @@ class ModuleHeader(TypedHeader):
 
     ID: str
     name: str
-    date: datetime.datetime = datetime.datetime(1970, 1, 1)
+    date: datetime.date = datetime.date.today()
     author: List[str] = TypedHeader.string_list_factory()
     email: List[str] = TypedHeader.string_list_factory()
     affiliation: List[str] = TypedHeader.string_list_factory()
@@ -217,10 +217,12 @@ class ModuleBase(abc.ABC, JSONable_mixin):
         :param base_placement: where to show this module in the global frame
         :return: visualizer object (keep if you want to add more to this)
         """
-        # Usually single female is connector closer to base
-        base_connector = [c for c in self.available_connectors.values() if c.gender is Gender.female]
-        if len(base_connector) == 1:
-            base_connector_id = (0, base_connector[0].id[2])
+        base_connectors = [c for c in self.available_connectors.values() if c.type == 'base']
+        if len(base_connectors) == 0:
+            # Usually single female is connector closer to base
+            base_connectors = [c for c in self.available_connectors.values() if c.gender is Gender.female]
+        if len(base_connectors) >= 1:
+            base_connector_id = (0, base_connectors[0].own_id)
             tmp_ass = ModuleAssembly(ModulesDB([self]), [self.id], (), base_connector_id)
         else:  # Otherwise, any connector can be fixed to environment
             base_connector_id = (0, list(self.available_connectors)[0][2])
@@ -263,7 +265,9 @@ class AtomicModule(ModuleBase):
         super().__copy__()
 
     @classmethod
-    def from_concert_specification(cls, d: Dict, package_dir: Path) -> ModuleBase:  # pragma: no cover
+    def from_concert_specification(cls,
+                                   d: Dict[str, any],
+                                   package_dir: Path) -> Tuple[AtomicModule, np.ndarray]:  # pragma: no cover
         """
         Maps a concert-module description to an instance of this class.
 
@@ -279,8 +283,20 @@ class AtomicModule(ModuleBase):
 
         :param package_dir: Package directory relative to which mesh file paths are defined
         :param d: A dictionary with relevant meta-information
-        :return: An instantiated module
+        :return: An instantiated module and a color for visualization
         """
+        from matplotlib import colors
+        d['header'].pop('type')
+        for body in d['bodies']:
+            body.pop('gazebo')
+        for joint in d['joints']:
+            joint['parent2joint'] = Transformation(joint.get('pose_parent', Transformation.neutral()))
+            joint['joint2child'] = Transformation(joint.get('pose_child', Transformation.neutral()))
+        viz_colors = set()
+        for body in d['bodies']:
+            viz_colors.update(set(v['parameters'].pop('color', 'grey') for v in body.get('visual', [])))
+        if len(viz_colors) != 1:
+            raise ValueError('All bodies must have the same color')
         module = cls.from_json_data(d, package_dir)
         for connector in module.available_connectors.values():
             if connector.gender is Gender.female:
@@ -290,9 +306,13 @@ class AtomicModule(ModuleBase):
         for joint in module.joints:
             child = joint.child_body
             offset = joint.child2joint
-            child.visual.placement = child.visual.placement @ offset
-            child.collision.placement = child.collision.placement @ offset
-        return module
+            # bTv = bTj @ jTv, where bTj is the joint placement in the body frame
+            child.visual.placement = offset @ child.visual.placement
+            child.collision.placement = offset @ child.collision.placement
+            child.inertia = child.inertia.se3Action(pin.SE3(offset.homogeneous))
+
+        module._module_graph = module._build_module_graph()  # After changing connectors T, we need to fix the graph
+        return module, np.asarray(colors.to_rgba(viz_colors.pop(), alpha=1))
 
     @classmethod
     def from_json_data(cls, d: Dict, package_dir: Path) -> AtomicModule:
@@ -354,20 +374,25 @@ class ModulesDB(SingleSet, JSONable_mixin):
     connection_type = Tuple[ModuleBase, Connector, ModuleBase, Connector]  # More specific than in Assembly!
     _name: Optional[str]  # Optional name of the database, i.e. for referencing them in the CoBRA API
     _package_dir: Optional[Path]  # Optional package directory relative to which mesh file paths are defined
+    _model_generation_kwargs: dict[str, Any]  # Default arguments to create a robot model from this ModulesDB with
 
-    def __init__(self, *modules: Iterable[ModuleBase], name: Optional[str] = None, package_dir: Optional[Path] = None):
+    def __init__(self, *modules: Iterable[ModuleBase], name: Optional[str] = None, package_dir: Optional[Path] = None,
+                 **model_generation_kwargs):
         """
         Initializes the database from any number of modules.
 
         :param modules: Any iterable over modules to be within the database
         :param name: Optional name of the database, i.e. for referencing them in the CoBRA API
         :param package_dir: Optional package directory relative to which mesh file paths are defined
+        :param model_generation_kwargs: Key-word arguments to pass to the robot model generation; esp. for setting
+          ignore_collisions
 
         :source: Get selected ModulesDBs using the API: https://cobra.cps.cit.tum.de/api/robots
         """
         super().__init__(*modules)
         self._name = name
         self._package_dir = package_dir
+        self._model_generation_kwargs = model_generation_kwargs
 
     def __contains__(self, item: ModuleBase) -> bool:
         """
@@ -449,9 +474,25 @@ class ModulesDB(SingleSet, JSONable_mixin):
         :param name: Referencing name for the database
         :return: A ModulesDB
         """
-        db = cls(package_dir=package_dir, name=name)
+        return cls.from_json_data(json.loads(json_string), package_dir, name)
 
-        for module_data in json.loads(json_string):
+    @classmethod
+    def from_json_data(cls, data: Iterable[dict], package_dir: Path, name: Optional[str] = None) -> ModulesDB:
+        """
+        Loads a modules Database from a json string.
+
+        :param data: Set of dicts describing the individual modules in the DB.
+        :param package_dir: Package directory relative to which mesh file paths are defined
+        :param name: Referencing name for the database
+        :return: A ModulesDB
+        """
+        _, validator = get_schema_validator(schema_dir.joinpath("ModuleSchema.json"))
+        if not validator.is_valid(data):
+            logging.debug(f"Errors: {tuple(validator.iter_errors(data))}")
+            raise ValueError("modules.json invalid.")
+        db = cls(package_dir=package_dir, name=name, **{k: data[k] for k in data if k != "modules"})
+
+        for module_data in data["modules"]:
             db.add(AtomicModule.from_json_data(module_data, package_dir))
         return db
 
@@ -472,13 +513,14 @@ class ModulesDB(SingleSet, JSONable_mixin):
         with Path(save_at).open('w') as savefile:
             savefile.write(content)
 
-    def to_json_string(self) -> str:
+    def to_json_data(self) -> dict[str, list[Any]]:
         """
-        Writes the ModulesDB to a json string.
+        Turn modulesDB into jsonable dict.
 
-        :return: The json string
+        :return: The jsonable data.
         """
-        return json.dumps([mod.to_json_data() for mod in sorted(self, key=lambda mod: mod.id)], indent=2)
+        return {**self._model_generation_kwargs,
+                "modules": [mod.to_json_data() for mod in sorted(self, key=lambda mod: mod.id)]}
 
     @property
     def all_module_names(self) -> Set[str]:
@@ -537,6 +579,11 @@ class ModulesDB(SingleSet, JSONable_mixin):
                               package_dir=self._package_dir)
 
     @property
+    def default_model_generation_kwargs(self):
+        """A default set of model generation kwargs to use with this modules db."""
+        return self._model_generation_kwargs
+
+    @property
     def end_effectors(self) -> ModulesDB[ModuleBase]:
         """Returns all modules containing at least one eef connector"""
         return self.__class__((mod for mod in self if any(c.type == 'eef' for c in mod.available_connectors.values())),
@@ -552,7 +599,7 @@ class ModulesDB(SingleSet, JSONable_mixin):
         """
         Returns a set of all possible connections in this db.
 
-        As connections are symmetric, only one copy of {A --> B, B --> A} will be returned.
+        As connections are symmetric, only one copy of {(A, c_a) --> (B, c_b), (B, c_b) --> (A, c_a)} will be returned.
         """
         connections: Set[ModulesDB.connection_type] = set()
         for mod_a, mod_b in itertools.combinations_with_replacement(self, 2):
@@ -566,13 +613,14 @@ class ModulesDB(SingleSet, JSONable_mixin):
         return connections
 
     @property
-    def connectivity_graph(self) -> nx.DiGraph:
+    def connectivity_graph(self) -> nx.MultiDiGraph:
         """
         Returns a graph of all possible module connections in the db.
 
-        :return: An undirected graph
+        :return: A directed graph with anti-parallel edges for each possible connection. Multiple edges between two are
+            possible (in fact, they will almost certainly exist for standard module sets).
         """
-        G = nx.DiGraph()
+        G = nx.MultiDiGraph()
         for mod_a, con_a, mod_b, con_b in self.possible_connections:
             G.add_edge(mod_a, mod_b, connectors=(con_a, con_b))
             G.add_edge(mod_b, mod_a, connectors=(con_b, con_a))
@@ -639,7 +687,8 @@ class ModuleAssembly(JSONable_mixin):
         self.db: ModulesDB = database
         self.module_instances: List[ModuleBase] = []
         self.connections: Set[Tuple[ModuleBase, Connector, ModuleBase, Connector]] = set()
-        self._robot_kwargs = dict() if model_generation_kwargs is None else model_generation_kwargs
+        self._robot_kwargs = copy.copy(database.default_model_generation_kwargs)
+        self._robot_kwargs.update(model_generation_kwargs)
         self._robot: Lazy[Robot.PinRobot] = Lazy(lambda: self.to_pin_robot(**self._robot_kwargs))
 
         self._module_copies: Dict[str, str] = dict()
@@ -708,7 +757,13 @@ class ModuleAssembly(JSONable_mixin):
             self._base_connector = base_connector
 
     @classmethod
-    def from_monolithic_robot(cls, robot: Robot.PinRobot) -> ModuleAssembly:
+    def empty(cls):
+        """Creates an empty assembly built from an emtpy database"""
+        db = ModulesDB()
+        return cls(db)
+
+    @classmethod
+    def from_monolithic_robot(cls, robot: Robot.PinRobot, urdf: Optional[Path] = None) -> ModuleAssembly:
         """
         Wraps a kinematic/dynamic robot model into a single module which will be the full assembly.
 
@@ -717,12 +772,17 @@ class ModuleAssembly(JSONable_mixin):
         returned by this method will as well.
 
         :param robot: A pinocchio robot model to be wrapped in an assembly.
+        :param urdf: Optional urdf to try to reconstruct mesh file paths with.
+
         :returns: A module assembly consisting of exactly one module: The robot given as input.
         """
         child_bodies = dict()
         joints = set()
         zero_inertia = pin.Inertia()
         zero_inertia.setZero()
+
+        if urdf is not None:
+            urdf = ET.parse(urdf)
 
         # First, parse the geometries and add them to fresh bodies
         if len(robot.collision.geometryObjects) != len(robot.visual.geometryObjects):
@@ -738,6 +798,38 @@ class ModuleAssembly(JSONable_mixin):
                 child_bodies[collision.parentJoint]._visual = \
                     ComposedGeometry((child_bodies[collision.parentJoint].visual, vg))
                 continue
+
+            def find_unique_child(tree, search_term):
+                candidates = tree.findall(search_term)
+                if len(candidates) != 1:
+                    raise IndexError(f"Search term \"{search_term}\" not unique: {candidates}")
+                return candidates[0]
+
+            if urdf is not None:
+                if not collision.name[-2:] == "_0":  # Pinocchio adds index if multiple visual / collision tags per link
+                    raise ValueError("Can only use URDF if there is a single collision geometry")
+
+                link_name_urdf = collision.name[:-2]
+                link_candidate = find_unique_child(urdf, f".//link[@name='{link_name_urdf}']")
+
+                if isinstance(vg, Geometry.Mesh):
+                    visual_candidate = find_unique_child(link_candidate, "visual/geometry")
+                    try:
+                        visual_mesh_candidate = find_unique_child(visual_candidate, "mesh")
+                    except IndexError:
+                        raise ValueError(f"No unique mesh found for visual geometry {vg}.")
+                    if "filename" in visual_mesh_candidate.attrib:
+                        vg._filepath = visual_mesh_candidate.attrib["filename"].replace("package://", "")
+
+                if isinstance(cg, Geometry.Mesh):
+                    collision_candidate = find_unique_child(link_candidate, "collision/geometry")
+                    try:
+                        collision_mesh_candidate = find_unique_child(collision_candidate, "mesh")
+                    except IndexError:
+                        raise ValueError(f"No unique mesh found for collision geometry {cg}.")
+                    if "filename" in collision_mesh_candidate.attrib:
+                        cg._filepath = collision_mesh_candidate.attrib["filename"].replace("package://", "")
+
             inertia = robot.model.inertias[collision.parentJoint]
             child_bodies[collision.parentJoint] = Body(body_id=collision.name, collision=cg, visual=vg, inertia=inertia)
 
@@ -778,7 +870,7 @@ class ModuleAssembly(JSONable_mixin):
         # Finally, set the base connector and create the module
         base_connector = Connector('base', spatial.rotX(-np.pi), parent=child_bodies[0], connector_type='base')
         child_bodies[0].connectors.add(base_connector)
-        module = AtomicModule(header=ModuleHeader(robot.name, robot.name, datetime.datetime.now()),
+        module = AtomicModule(header=ModuleHeader(robot.name, robot.name, datetime.date.today()),
                               bodies=child_bodies.values(),
                               joints=joints)
 
@@ -788,15 +880,21 @@ class ModuleAssembly(JSONable_mixin):
         return assembly
 
     @classmethod
-    def from_serial_modules(cls, db: ModulesDB, module_chain: Iterable[str]) -> ModuleAssembly:
+    def from_serial_modules(cls, db: ModulesDB,
+                            module_chain: Iterable[str], **model_generation_kwargs) -> ModuleAssembly:
         """
         This function works on the assumption that the assembly modules are arranged in a chain.
 
         :param db: The database used to build the assembly
         :param module_chain: The series of modules in the assembly, referring to the module ids in the db.
+        :param model_generation_kwargs: Additional arguments passed to the generating method for the kinematic/dynamic
+          model of the assembly.
         """
         by_id = db.by_id
-        assembly = cls(db)
+        if model_generation_kwargs is None:
+            model_generation_kwargs = {}
+        assembly = cls(db, **model_generation_kwargs)
+
         for i, module_id in enumerate(module_chain):
             if i == 0:
                 assembly._add_module(module_id, set_base=True)
@@ -1094,13 +1192,14 @@ class ModuleAssembly(JSONable_mixin):
 
         :return: pinocchio robot for this assembly
         """
+        robot = Robot.PinRobot(wrapper=pin.RobotWrapper(pin.Model()))
         if len(self.module_instances) == 0:
-            raise ValueError("Cannot create a robot model from an empty assembly!")
+            logging.info("You created an empty robot from an assembly without modules.")
+            return robot
         if ignore_collisions not in ['rigid', 'via_joint', 'rigid_via_joint']:
             raise ValueError("Invalid collision mode: " + ignore_collisions)
         G = self.assembly_graph
         edges = G.edges
-        robot = Robot.PinRobot(wrapper=pin.RobotWrapper(pin.Model()))
         body_collision_geometries = dict()
 
         parent_joints = {'universe': 0, self.base_connector.id: 0}
@@ -1227,6 +1326,8 @@ class ModuleAssembly(JSONable_mixin):
         joints = []
 
         transforms = {self.base_connector.id: spatial.rotX(np.pi)}
+        # self.connections contains (module, connector, module, connector)
+        connected_connetors_ids = set(c.id for cs in self.connections for c in cs[1::2])
         for node, successors in nx.bfs_successors(G, self.base_connector):
             for successor in successors:
                 transform = (transforms[node.id] @ edges[node, successor]['transform'].homogeneous).round(14)
@@ -1288,6 +1389,19 @@ class ModuleAssembly(JSONable_mixin):
                         ET.SubElement(joint, 'child', {'link': '.'.join(successor.parent.id)})
                         joints.append(joint)
                         transforms[successor.id] = Transformation.neutral().homogeneous
+                    # Capture offset eef last body
+                    elif isinstance(node, Body) and successor.id not in connected_connetors_ids:
+                        joint = ET.Element('joint', {'name': '.'.join(successor.id),
+                                                     'type': 'fixed'})
+                        eef_link = ET.Element('link', {'name': '.'.join(successor.id + ("body",))})
+                        ET.SubElement(joint, 'origin', {'xyz': ' '.join(map(str, transform[:3, 3])),
+                                                        'rpy': ' '.join(map(str, spatial.mat2euler(transform[:3, :3])))
+                                                        })
+                        ET.SubElement(joint, 'parent', {'link': '.'.join(node.id)})
+                        ET.SubElement(joint, 'child', {'link': '.'.join(successor.id + ("body",))})
+                        joints.append(joint)
+                        links.append(eef_link)
+
                 elif isinstance(successor, Joint) and successor.type is TimorJointType.fixed:
                     assert False, "Did not think about that yet"
                 else:

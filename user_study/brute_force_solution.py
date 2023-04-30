@@ -8,16 +8,6 @@ from timor.configuration_search.LiuIterator import Science2019
 from common import *
 
 
-max_ik_iterations = {
-    1: 10,
-    2: 10,
-    3: 10,
-    4: 50,
-    5: 100,
-    6: 150
-}
-
-
 def main():
     """Iterate over all assemblies with at most 6 DOF"""
     logging.setLevel('WARN')

@@ -28,10 +28,10 @@ With Timor you can:
 - Define robot tasks and evaluate solutions based on various cost functions
 - Get started working with modular robots!
 
-.. image:: https://gitlab.lrz.de/tum-cps/timor-python/-/raw/main/img/animations/two_robots_moving.gif
-    :alt: Animation of two module assemblies
+.. image:: https://gitlab.lrz.de/tum-cps/timor-python/-/raw/main/img/animations/demo_animation.gif
+    :alt: Animation of a robot assembly moving between two goals
     :align: center
-    :target: https://gitlab.lrz.de/tum-cps/timor-python/-/raw/main/img/animations/two_robots_moving.gif
+    :target: https://gitlab.lrz.de/tum-cps/timor-python/-/raw/main/img/animations/demo_animation.gif
 
 
 Installation
@@ -81,6 +81,14 @@ To inspect, run, or edit the tutorials, navigate to the tutorials folder and sta
 You can set custom configurations such as file paths of robot libraries or logging behavior by editing the config file. You can import the file location of the config file as :code:`from timor.utilities.configurations import CONFIG_FILE`.
 
 For further information, please visit the `documentation <https://timor-python.readthedocs.io>`_.
+
+Updating
+--------
+
+Some timor updates might require to re-acquire the task, schema, or robot module data-bases. Try to reset the caches by running ``timor.utilities.file_location.clean_caches()`` and re-import the timor module.
+
+Typical errors indicating this action:
+ * ValueError: modules.json invalid.
 
 Support
 -------

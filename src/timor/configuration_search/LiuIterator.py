@@ -272,14 +272,14 @@ class Science2019(AssemblyIterator):
         bases = list()
         eefs = list()
         for base in self.bases:
-            after_base = ((),) + tuple(lc for lc in candidates_base
-                                       if len(lc) > 0
-                                       and lc[0] in self.module_connects[base.id])
+            after_base = [()] + list(lc for lc in candidates_base
+                                     if len(lc) > 0
+                                     and lc[0] in self.module_connects[base.id])
             bases.extend((base.id,) + lc for lc in after_base)
         for eef in self.end_effectors:
-            before_eef = ((),) + tuple(lc for lc in candidates_eef
-                                       if len(lc) > 0
-                                       and eef.id in self.module_connects[lc[-1]])
+            before_eef = [()] + list(lc for lc in candidates_eef
+                                     if len(lc) > 0
+                                     and eef.id in self.module_connects[lc[-1]])
             eefs.extend(lc + (eef.id,) for lc in before_eef)
         return tuple(bases), tuple(eefs)
 
@@ -293,10 +293,12 @@ class Science2019(AssemblyIterator):
                 and joints[0] in self.module_connects[base[-1]]
                 and eef[0] in self.module_connects[joints[-1]]
             )
-            if () in self.joint_combinations:
+            try:
                 i = self.joint_combinations.index(())
                 if eef[0] in self.module_connects[base[-1]]:
                     base_eef_combinations[base, eef] += (i,)
+            except ValueError:
+                pass
         return base_eef_combinations
 
     def _identify_link_combinations(self) -> Tuple[Tuple[str, ...], ...]:
@@ -338,7 +340,7 @@ class Science2019(AssemblyIterator):
         joint_dof = {joint_module.id: joint_module.num_joints for joint_module in self.joints}
         joint_ids = tuple(joint_dof.keys())
         combinations = list(itertools.chain.from_iterable(
-            itertools.product(joint_ids, repeat=i) for i in range(self.min_dof, self.max_dof + 1)
+            itertools.product(joint_ids, repeat=i) for i in range(0, self.max_dof + 1)
         ))
 
         # More filters, e.g. 'some joint never in last position' can be builtin here

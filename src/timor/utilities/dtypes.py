@@ -4,7 +4,6 @@ from collections import namedtuple
 from dataclasses import asdict, dataclass, field, fields
 import datetime
 import logging
-from pathlib import Path
 import random
 import re
 from typing import Any, Callable, Collection, Dict, Generator, Generic, Iterable, List, Tuple, Type, TypeVar, Union, \
@@ -191,8 +190,8 @@ class TypedHeader:
     @staticmethod
     def cast(value: Any, cast_to_type: Type) -> Any:
         """Casts the value to the dtype"""
-        if cast_to_type is datetime.datetime:
-            return TypedHeader.cast_to_datetime(value)
+        if cast_to_type is datetime.datetime or cast_to_type is datetime.date:
+            return TypedHeader.cast_to_date(value)
         try:
             return cast_to_type(value)
         except TypeError:
@@ -200,13 +199,15 @@ class TypedHeader:
             return value
 
     @staticmethod
-    def cast_to_datetime(value: Union[str, datetime.datetime]) -> datetime.datetime:
-        """Casts the value to a datetime.datetime object"""
-        if isinstance(value, datetime.datetime):
+    def cast_to_date(value: Union[str, datetime.date, datetime.datetime]) -> datetime.date:
+        """Casts the value to a datetime.date object"""
+        if isinstance(value, datetime.date):
             return value
+        if isinstance(value, datetime.datetime):
+            return value.date()
         if isinstance(value, str):
             value = re.sub('/', '-', value)  # Allows parsing yyyy/mm/dd formatted dates
-            return datetime.datetime.strptime(value, DEFAULT_DATE_FORMAT)
+            return datetime.datetime.strptime(value, DEFAULT_DATE_FORMAT).date()
         raise TypeError(f"Cannot cast {value} to datetime.datetime")
 
     @staticmethod
@@ -366,13 +367,6 @@ def hppfcl_collision2pin_geometry(geometry: hppfcl.CollisionGeometry,
         return pin.GeometryObject(name, parent_joint, geometry, placement)
     else:
         return pin.GeometryObject(name, parent_frame, parent_joint, geometry, placement)
-
-
-def map2path(p: Union[str, Path]) -> Path:
-    """Maps strings to paths, but does nothing else s.t. e.g. Django paths are not casted."""
-    if isinstance(p, str):
-        return Path(p)
-    return p
 
 
 def possibly_nest_as_list(value: any, tuple_ok: bool = True):

@@ -153,6 +153,7 @@ def find_modules_with_same_connectors(key: str) -> List[str]:
     for k, connectors in id_to_connectors.items():
         if len(connectors) == 2 and len(same_connectors) == 2:
             # TODO: readability, only for this modular robot with two connectors per module
+            '''
             if (connectors[0].type == same_connectors[0].type & connectors[0].size == same_connectors[0].size
                 & connectors[0].gender == same_connectors[0].gender) \
                     and (
@@ -165,6 +166,12 @@ def find_modules_with_same_connectors(key: str) -> List[str]:
                     connectors[1].type == same_connectors[0].type & connectors[1].size == same_connectors[0].size
                     & connectors[1].gender == same_connectors[0].gender):
                 modules_with_same_connectors.append(k)
+            '''
+            connector_set = {(c.type, c.size, c.gender) for c in connectors}
+            same_connector_set = {(c.type, c.size, c.gender) for c in same_connectors}
+            if connector_set == same_connector_set:
+                modules_with_same_connectors.append(k)
+
     return modules_with_same_connectors
 
 
