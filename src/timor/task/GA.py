@@ -1,4 +1,5 @@
 import itertools
+import networkx as nx
 from pathlib import Path
 import pickle
 import random
@@ -162,12 +163,6 @@ def find_modules_with_same_connectors(key: str) -> List[str]:
         if (connector_1 == same_connector_1 and connector_2 == same_connector_2) or \
                 (connector_1 == same_connector_2 and connector_2 == same_connector_1):
             modules_with_same_connectors.append(k)
-        '''
-        connector_set = {(c.type, c.size, c.gender) for c in connectors}
-        same_connector_set = {(c.type, c.size, c.gender) for c in same_connectors}
-        if connector_set == same_connector_set:
-            modules_with_same_connectors.append(k)
-        '''
     return modules_with_same_connectors
 
 
@@ -222,6 +217,7 @@ class GA:
                                                itertools.chain(self.bases, self.eefs, self.joints, self.links))}
         self.id2num = {ID: i for i, ID in self.num2id.items()}
         # self.id2num['000'] = 0  # this encodes the "no module" option
+        self.G = self.db.connectivity_graph
 
     def solution(self, genome_structure: str = 'B-L-J-L-J-L-J-L-J-L-J-L-J-L-E', ):
         """
@@ -258,6 +254,7 @@ class GA:
             elif genome == 'J':
                 return [0] + list(map(self.id2num.get, joint_ids))
 
+        """
         # define joints and links
         def J():
             return self.id2num[joint_ids[0]]
@@ -273,6 +270,37 @@ class GA:
             candidate = [L(), J(), L(), J(), L(), J(), L(), J(), L(), J(), L(), J(), L()]
             if check_offspring(np.array(candidate)):
                 initial_population.append(candidate)
+        del hp['population_size']
+        """
+        initial_population = []
+        for _ in range(hp['population_size']):
+            # TODO: random select bases and end effectors
+            B = self.db.by_id['103']
+            E = self.db.by_id['GEP2010IL']
+            path = nx.shortest_path(self.G, B, E)
+            # We suppose the length of each initial offspring is 12.
+            while len(path) < 12:
+                # return edge connecting the two modules in the randomly selected location
+                shortest_path = list(nx.all_simple_edge_paths(self.G, path[0], path[1], cutoff=1))
+                # c_p,c_f are connectors on previous edges
+                c_p = self.G.edges[shortest_path[0][0]]['connectors'][0]
+                c_f = self.G.edges[shortest_path[0][0]]['connectors'][1]
+                # P_n,F_n are the modules that are connected to the previous and following modules
+                P_n = list(self.G.neighbors(path[0]))
+                F_n = list(self.G.neighbors(path[1]))
+                # shared_n are the modules that are shared by the two modules
+                shared_n = [element for element in P_n if element in F_n]
+                # shuffle the shared_n to avoid bias
+                random.shuffle(shared_n)
+                for i in range(len(shared_n)):
+                    # c1,c2 are connectors on X(inserted module)
+                    c_x1 = list(shared_n[i].available_connectors.values())[0]
+                    c_x2 = list(shared_n[i].available_connectors.values())[1]
+                    # check if the two connectors are compatible
+                    if (c_p.connects(c_x2) and c_f.connects(c_x1)) or (c_p.connects(c_x1) and c_f.connects(c_x2)):
+                        path.insert(1, shared_n[0])
+                        break
+            initial_population.append(path)
         del hp['population_size']
 
         ga_instance = pygad.GA(
