@@ -44,8 +44,10 @@ def run_filters(fil: Iterable[AssemblyFilter.AssemblyFilter],
     AssemblyFilter.assert_filters_compatible((type(f) for f in fil))
     results = AssemblyFilter.IntermediateFilterResults()
     for fltr in fil:
-        if not fltr.check(assembly, t, results):
-            return False, results
+        with results.allow_changes():
+            # TODO: Jonathan.
+            if not fltr.check(assembly, t, results):
+                return False, results
     return True, results
 
 
@@ -72,9 +74,9 @@ bases, links, joints, eefs = map(lambda DB: sorted(DB, key=lambda m: m.id),
                                  module_classification.divide_db_in_types(database))
 
 num2id = {i: m.id for i, m in zip(range(1, len(database) + 1), itertools.chain(bases, eefs, joints, links))}
-num2id[0] = '000'  # this encodes the "no module" option
+# num2id[0] = '000'  # this encodes the "no module" option
 id2num = {ID: i for i, ID in num2id.items()}
-id2num['000'] = 0  # this encodes the "no module" option
+# id2num['000'] = 0  # this encodes the "no module" option
 
 # define the task and the filters
 task = Task.Task.from_json_file(Path(__file__).parent.parent.parent.parent.joinpath(task_file), None)
@@ -151,27 +153,21 @@ def find_modules_with_same_connectors(key: str) -> List[str]:
     same_connectors = id_to_connectors[key]
     modules_with_same_connectors = []
     for k, connectors in id_to_connectors.items():
-        if len(connectors) == 2 and len(same_connectors) == 2:
-            # TODO: readability, only for this modular robot with two connectors per module
-            '''
-            if (connectors[0].type == same_connectors[0].type & connectors[0].size == same_connectors[0].size
-                & connectors[0].gender == same_connectors[0].gender) \
-                    and (
-                    connectors[1].type == same_connectors[1].type & connectors[1].size == same_connectors[1].size
-                    & connectors[1].gender == same_connectors[1].gender):
-                modules_with_same_connectors.append(k)
-            elif (connectors[0].type == same_connectors[1].type & connectors[0].size == same_connectors[1].size
-                  & connectors[0].gender == same_connectors[1].gender) \
-                    and (
-                    connectors[1].type == same_connectors[0].type & connectors[1].size == same_connectors[0].size
-                    & connectors[1].gender == same_connectors[0].gender):
-                modules_with_same_connectors.append(k)
-            '''
-            connector_set = {(c.type, c.size, c.gender) for c in connectors}
-            same_connector_set = {(c.type, c.size, c.gender) for c in same_connectors}
-            if connector_set == same_connector_set:
-                modules_with_same_connectors.append(k)
+        # TODO: readability, only for this modular robot with two connectors per module
+        connector_1 = (connectors[0].type, connectors[0].size, connectors[0].gender)
+        connector_2 = (connectors[1].type, connectors[1].size, connectors[1].gender)
+        same_connector_1 = (same_connectors[0].type, same_connectors[0].size, same_connectors[0].gender)
+        same_connector_2 = (same_connectors[1].type, same_connectors[1].size, same_connectors[1].gender)
 
+        if (connector_1 == same_connector_1 and connector_2 == same_connector_2) or \
+                (connector_1 == same_connector_2 and connector_2 == same_connector_1):
+            modules_with_same_connectors.append(k)
+        '''
+        connector_set = {(c.type, c.size, c.gender) for c in connectors}
+        same_connector_set = {(c.type, c.size, c.gender) for c in same_connectors}
+        if connector_set == same_connector_set:
+            modules_with_same_connectors.append(k)
+        '''
     return modules_with_same_connectors
 
 
@@ -195,31 +191,6 @@ def single_crossover(parents, offspring_size, ga_instance) -> np.ndarray:
             offspring.append(parent1)
             idx += 1
     return np.array(offspring)
-
-
-"""
-def mutation_func(offspring, ga_instance):
-    for chromosome_idx in range(offspring.shape[0]):
-        # TODO: random_index should be changed to a more reasonable value
-        num_tries = 0
-        mutated = False
-        original_chromosome = offspring[chromosome_idx].copy()
-        while num_tries < 5 and not mutated:
-            # The range of indices is determined by the number of genes of the offspring array.
-            random_gene_idx = np.random.choice(range(offspring.shape[1]))
-            # Then mutates the selected gene.
-            new_gene = np.random.choice(gene_candidate())
-            offspring[chromosome_idx, random_gene_idx] = new_gene
-            if check_offspring(offspring[chromosome_idx]):
-                mutated = True
-            else:
-                offspring[chromosome_idx] = original_chromosome.copy()
-            num_tries += 1
-        if not mutated:
-            print("Mutation failed.")
-            continue
-    return offspring
-"""
 
 
 def mutation_func(offspring, ga_instance):
@@ -250,7 +221,7 @@ class GA:
         self.num2id = {i: m.id for i, m in zip(range(1, len(self.db) + 1),
                                                itertools.chain(self.bases, self.eefs, self.joints, self.links))}
         self.id2num = {ID: i for i, ID in self.num2id.items()}
-        self.id2num['000'] = 0  # this encodes the "no module" option
+        # self.id2num['000'] = 0  # this encodes the "no module" option
 
     def solution(self, genome_structure: str = 'B-L-J-L-J-L-J-L-J-L-J-L-J-L-E', ):
         """
@@ -292,7 +263,8 @@ class GA:
             return self.id2num[joint_ids[0]]
 
         def L():
-            return self.id2num[random.choice(link_ids + ('000',))]
+            # return self.id2num[random.choice(link_ids + ('000',))]
+            return self.id2num[random.choice(link_ids)]
 
         # Create a couple random solutions that do have modules at all positions
         # TODO: random base and build a sequential solution from then on
@@ -302,29 +274,6 @@ class GA:
             if check_offspring(np.array(candidate)):
                 initial_population.append(candidate)
         del hp['population_size']
-
-        '''
-        initial_population = []
-        while len(initial_population) < hp['population_size']:
-            candidate = [self.id2num[random.choice(base_ids)]]
-            for _ in range(13):
-                candidate.append(self.id2num[('000',)])
-            candidate.append(self.id2num[random.choice(ee_ids)])
-            initial_population.append(candidate)
-
-        for i in range(hp['population_size']):
-            num = random.randint(6, 13)
-            chain = []
-            if not id_to_connectors[self.num2id[initial_population[i][0]]][0].size:
-                occupied_connector = id_to_connectors[self.num2id[initial_population[i][0]]][0]
-                free_connector = id_to_connectors[self.num2id[initial_population[i][0]]][1]
-            else:
-                occupied_connector = id_to_connectors[self.num2id[initial_population[i][0]]][1]
-                free_connector = id_to_connectors[self.num2id[initial_population[i][0]]][0]
-            for j in range(num):
-                candidates
-        del hp['population_size']
-        '''
 
         ga_instance = pygad.GA(
             num_genes=len(genes),
@@ -342,7 +291,7 @@ class GA:
 
 
 if __name__ == '__main__':
-    task_file = "user_study/task_seed_19.json"
+    task_file = "user_study/task_seed_15.json"
     db = 'modrob-gen2'
     filename = "ga_instance.pkl"
     db_ = ModulesDB.from_name(db)

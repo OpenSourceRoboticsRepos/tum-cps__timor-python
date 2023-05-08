@@ -21,7 +21,7 @@
   "obstacles": [
     {
       "ID": "da484a7b-f158-4fda-b414-d14c4d542094",
-      "name": null,
+      "name": "obstacle_name",
       "collision": [
         {
           "type": "sphere",
@@ -39,7 +39,7 @@
     },
     {
       "ID": "efab5f59-aef1-44ce-8ad2-fef7c76eed0b",
-      "name": null,
+      "name": "obstacle_name",
       "collision": [
         {
           "type": "sphere",
@@ -57,7 +57,7 @@
     },
     {
       "ID": "6188ad65-57fe-43ea-8486-f50197a4cf1d",
-      "name": null,
+      "name": "obstacle_name",
       "collision": [
         {
           "type": "box",
@@ -77,7 +77,7 @@
     },
     {
       "ID": "391e2aeb-60eb-4fd6-81cf-e83918c2bb1b",
-      "name": null,
+      "name": "obstacle_name",
       "collision": [
         {
           "type": "box",
