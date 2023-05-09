@@ -87,7 +87,8 @@ filters = default_filters(task)
 def fitness(solution: List[int], solution_idx: int) -> float:
     """Fitness function."""
     # TODO: This is a hack to make the GA work. The GA should be able to handle the base and end effector.
-    solution = [1] + [i for i in solution if i != 0] + [2]  # add Base and End Effector
+    # solution = [1] + [i for i in solution if i != 0] + [2]  # add Base and End Effector
+    solution = [i for i in solution if i != 0]
     robot = map(num2id.get, solution)
     assembly = ModuleAssembly.from_serial_modules(database, robot)
     results, suc = eval_with_filters(assembly, task, filters)
@@ -108,23 +109,21 @@ for connector in connector_list:
     else:
         id_to_connectors[id_num] = [connector]
 
-
+"""
 def gene_candidate():
-    """Returns a list of possible genes for the GA."""
     # store the keys of the id_to_connectors dictionary in a tuple
     id_tuple = tuple(id_to_connectors.keys())
     # store the modules used for mutation in a tuple
     return list(map(id2num.get, id_tuple))
+"""
 
 
 def check_offspring(offspring: np.ndarray) -> bool:
-    """Check whether all the modules in an offspring can be connected."""
+    """Check whether all the modules in an offspring can be connected. Used in crossover."""
     # get connector id
     num = offspring[np.nonzero(offspring)]
-    # TODO: If the GA is able to handle the base and end effector, this can be removed.
-    num_extended = np.concatenate(([1], num, [2]))
-    id_list = tuple(map(num2id.get, num_extended))
-
+    # num_extended = np.concatenate(([1], num, [2]))
+    id_list = tuple(map(num2id.get, num))
     # Create a dictionary to keep track of used connectors
     most_recently_used_connector = None
 
@@ -154,7 +153,7 @@ def find_modules_with_same_connectors(key: str) -> List[str]:
     same_connectors = id_to_connectors[key]
     modules_with_same_connectors = []
     for k, connectors in id_to_connectors.items():
-        # TODO: readability, only for this modular robot with two connectors per module
+        # check if the two connectors are the same
         connector_1 = (connectors[0].type, connectors[0].size, connectors[0].gender)
         connector_2 = (connectors[1].type, connectors[1].size, connectors[1].gender)
         same_connector_1 = (same_connectors[0].type, same_connectors[0].size, same_connectors[0].gender)
@@ -166,9 +165,9 @@ def find_modules_with_same_connectors(key: str) -> List[str]:
     return modules_with_same_connectors
 
 
-def single_crossover(parents, offspring_size, ga_instance) -> np.ndarray:
+def single_crossover(parents, offspring_size: int, ga_instance) -> np.ndarray:
     """
-    Single point crossover function.
+    Single point crossover function. Used in mutation function.
 
     :params: parents, numpy array of shape (N,M)
     :params: offspring_size, numpy array of shape (N,)
@@ -181,6 +180,7 @@ def single_crossover(parents, offspring_size, ga_instance) -> np.ndarray:
         parent1 = parents[idx % parents.shape[0], :].copy()
         parent2 = parents[(idx + 1) % parents.shape[0], :].copy()
         random_split_point = np.random.choice(range(offspring_size[1]))
+        # assemble the two sections of the parents
         parent1[random_split_point:] = parent2[random_split_point:]
         if check_offspring(parent1):
             offspring.append(parent1)
@@ -188,15 +188,19 @@ def single_crossover(parents, offspring_size, ga_instance) -> np.ndarray:
     return np.array(offspring)
 
 
-def mutation_func(offspring, ga_instance):
+def mutation_func(offspring: np.ndarray, ga_instance):
     """mutation function."""
     for chromosome_idx in range(offspring.shape[0]):
+        # get random mutated gene location
         random_gene_idx = np.random.choice(range(offspring.shape[1]))
         gene_initial_num = offspring[chromosome_idx, random_gene_idx]
         gene_initial_id = num2id[gene_initial_num]
+        # find all modules with the same connectors as the initial module
         replacement_candidates = find_modules_with_same_connectors(gene_initial_id)
+        # choose a random module from the candidates
         gene_new_id = np.random.choice(replacement_candidates)
         gene_new_num = id2num[gene_new_id]
+        # replace the gene
         offspring[chromosome_idx, random_gene_idx] = gene_new_num
     return offspring
 
@@ -232,7 +236,8 @@ class GA:
         link_ids = tuple(m.id for m in link)
         joint_ids = tuple(m.id for m in joint)
         # ee_ids = tuple(m.id for m in ee)
-        genes = genome_structure.split('-')[1:-1]  # remove B and E which are not part of the optimization
+        # genes = genome_structure.split('-')[1:-1]  # remove B and E which are not part of the optimization
+        genes = genome_structure.split('-')
 
         # hyperparameters to tune
         hp = {
@@ -279,7 +284,7 @@ class GA:
             E = self.db.by_id['GEP2010IL']
             path = nx.shortest_path(self.G, B, E)
             # We suppose the length of each initial offspring is 12.
-            while len(path) < 12:
+            while len(path) < 15:
                 # return edge connecting the two modules in the randomly selected location
                 shortest_path = list(nx.all_simple_edge_paths(self.G, path[0], path[1], cutoff=1))
                 # c_p,c_f are connectors on previous edges
@@ -290,6 +295,9 @@ class GA:
                 F_n = list(self.G.neighbors(path[1]))
                 # shared_n are the modules that are shared by the two modules
                 shared_n = [element for element in P_n if element in F_n]
+                shared_n = [module for module in shared_n if not any(
+                    connector.type == 'eef' or connector.type == 'base' for connector in
+                    module.available_connectors.values())]
                 # shuffle the shared_n to avoid bias
                 random.shuffle(shared_n)
                 for i in range(len(shared_n)):
@@ -300,6 +308,8 @@ class GA:
                     if (c_p.connects(c_x2) and c_f.connects(c_x1)) or (c_p.connects(c_x1) and c_f.connects(c_x2)):
                         path.insert(1, shared_n[0])
                         break
+            for i in range(len(path)):
+                path[i] = self.id2num[path[i].id]
             initial_population.append(path)
         del hp['population_size']
 
