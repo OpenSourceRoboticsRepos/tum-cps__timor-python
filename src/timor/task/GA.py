@@ -58,8 +58,8 @@ def eval_with_filters(assembly: ModuleAssembly, t: Task.Task,
     return results, success
 
 
+# basic setup for database
 DB_type = 'modrob-gen2'
-task_file = "user_study/task_seed_19.json"
 database = ModulesDB.from_name(DB_type)
 bases, links, joints, eefs = map(lambda DB: sorted(DB, key=lambda m: m.id),
                                  module_classification.divide_db_in_types(database))
@@ -69,6 +69,7 @@ num2id = {i: m.id for i, m in zip(range(1, len(database) + 1), itertools.chain(b
 id2num = {ID: i for i, ID in num2id.items()}
 
 # define the task and the filters
+task_file = "user_study/task_seed_28.json"
 task = Task.Task.from_json_file(Path(__file__).parent.parent.parent.parent.joinpath(task_file), None)
 filters = default_filters(task)
 
@@ -85,7 +86,7 @@ for connector in connector_list:
 
 
 def fitness(solution: List[int], solution_idx: int) -> float:
-    """Fitness function."""
+    """Fitness function for the genetic algorithm."""
     solution = [i for i in solution if i != 0]
     robot = map(num2id.get, solution)
     assembly = ModuleAssembly.from_serial_modules(database, robot)
@@ -98,7 +99,11 @@ def fitness(solution: List[int], solution_idx: int) -> float:
 
 
 def check_offspring(offspring: np.ndarray) -> bool:
-    """Check whether all the modules in an offspring can be connected. Used in crossover."""
+    """
+    Check whether all the modules in an offspring can be connected. Used in crossover.
+
+    :param offspring: The offspring to be checked
+    """
     # get connector id
     num = offspring[np.nonzero(offspring)]
     # num_extended = np.concatenate(([1], num, [2]))
@@ -128,7 +133,11 @@ def check_offspring(offspring: np.ndarray) -> bool:
 
 
 def find_modules_with_same_connectors(key: str) -> List[str]:
-    """Find all keys in id_to_connectors that contain the same two connectors as id_to_connectors[key]."""
+    """
+    Find all keys in id_to_connectors that contain the same two connectors as id_to_connectors[key].
+
+    :param key: The key to be checked
+    """
     same_connectors = id_to_connectors[key]
     modules_with_same_connectors = []
     for k, connectors in id_to_connectors.items():
@@ -146,10 +155,11 @@ def find_modules_with_same_connectors(key: str) -> List[str]:
 
 def single_crossover(parents: np.ndarray, offspring_size: np.ndarray, ga_instance) -> np.ndarray:
     """
-    Single point crossover function. Used in mutation function.
+    Single point crossover function.
 
     :params: parents, numpy array of shape (N,M)
     :params: offspring_size, numpy array of shape (N,)
+    :params: ga_instance, instance of pygad.GA class
     N: number of parents
     M: the length of each individual
     """
@@ -168,7 +178,12 @@ def single_crossover(parents: np.ndarray, offspring_size: np.ndarray, ga_instanc
 
 
 def mutation_func(offspring: np.ndarray, ga_instance) -> np.ndarray:
-    """mutation function."""
+    """
+    Mutation function.
+
+    :param offspring: The offspring to be mutated.
+    :param ga_instance: The genetic algorithm instance.
+    """
     for chromosome_idx in range(offspring.shape[0]):
         # get random mutated gene location
         random_gene_idx = np.random.choice(range(offspring.shape[1]))
@@ -189,8 +204,8 @@ class GA:
     Define a generic algorithm interface to search for the optimal solution.
     """
 
-    def __init__(self, module: str, gene_len: int):
-        """Define several local variables."""
+    def __init__(self, module: str, gene_len: int = 15):
+        """Define several variables."""
         self.module = module
         self.gene_len = gene_len
         self.db = ModulesDB.from_name(self.module)
@@ -207,7 +222,11 @@ class GA:
         self.prob_joint = 0.5
 
     def get_gene_space(self, gene_len: int) -> List[List[int]]:
-        """Get the gene space for the GA."""
+        """
+        Get the gene space for the GA.
+
+        :param gene_len: the length of the gene.
+        """
         # Initialize the gene space with bases
         gene_space = [list(map(self.id2num.get, self.base_ids))]
         # Add links and joints
@@ -252,10 +271,14 @@ class GA:
             # Each path length equals to gene_len.
             while len(path) < self.gene_len:
                 # return edge connecting the two modules in the randomly selected location
-                # loc = random.randint(0, len(path) - 2)
-                # shortest_path = list(nx.all_simple_edge_paths(self.G, path[loc], path[loc + 1], cutoff=1))
-                # TODO: list(nx.all_simple_edge_paths(G, path[1], path[1], cutoff=1)) returns an empty list
-                shortest_path = list(nx.all_simple_edge_paths(self.G, path[0], path[1], cutoff=1))
+                loc = random.randint(0, len(path) - 2)
+                if path[loc] is path[loc + 1]:
+                    num_edges = self.G.number_of_edges(path[loc], path[loc + 1])
+                    rand_edge = random.randint(0, num_edges - 1)
+                    shortest_path = [[(path[loc], path[loc + 1], rand_edge)]]
+                else:
+                    shortest_path = list(nx.all_simple_edge_paths(self.G, path[loc], path[loc + 1], cutoff=1))
+                    # shortest_path = list(nx.all_simple_edge_paths(self.G, path[0], path[1], cutoff=1))
                 # c_p,c_f are connectors on previous edges
                 c_p = self.G.edges[shortest_path[0][0]]['connectors'][0]
                 c_f = self.G.edges[shortest_path[0][0]]['connectors'][1]
@@ -266,12 +289,11 @@ class GA:
                 shared_n = [module for module in P_n if module in F_n]
                 # remove the modules that are base or end effector modules.
                 shared_n = [module for module in shared_n if not any(
-                    connector.type == 'eef' or connector.type == 'base' for connector in
+                    con.type == 'eef' or con.type == 'base' for con in
                     module.available_connectors.values())]
                 # shuffle the shared_n to avoid the same module being selected
                 random.shuffle(shared_n)
                 # loop through the shared_n and stops when the first joint is found
-                """
                 loc_joint = 0
                 for i in range(len(shared_n)):
                     if shared_n[i].id in self.joint_ids:
@@ -279,7 +301,6 @@ class GA:
                         break
                 if random.random() < self.prob_joint:
                     shared_n = shared_n[loc_joint:] + shared_n[:loc_joint]
-                """
                 # loop through the shared_n to find the compatible module
                 for module in shared_n:
                     # c1,c2 are connectors on X(inserted module)
@@ -317,6 +338,6 @@ class GA:
 
 if __name__ == '__main__':
     db = 'modrob-gen2'
-    ga = GA(db, gene_len=15)
+    ga = GA(db)
     ga_ins = ga.solution()
     print("finished")
