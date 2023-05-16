@@ -1,6 +1,5 @@
 import itertools
 from pathlib import Path
-import pickle
 import random
 from typing import Any, Dict, Iterable, List, Tuple, Union
 
@@ -60,7 +59,7 @@ def eval_with_filters(assembly: ModuleAssembly, t: Task.Task,
 
 
 DB_type = 'modrob-gen2'
-task_file = "user_study/task_seed_15.json"
+task_file = "user_study/task_seed_19.json"
 database = ModulesDB.from_name(DB_type)
 bases, links, joints, eefs = map(lambda DB: sorted(DB, key=lambda m: m.id),
                                  module_classification.divide_db_in_types(database))
@@ -272,7 +271,7 @@ class GA:
                 # shuffle the shared_n to avoid the same module being selected
                 random.shuffle(shared_n)
                 # loop through the shared_n and stops when the first joint is found
-
+                """
                 loc_joint = 0
                 for i in range(len(shared_n)):
                     if shared_n[i].id in self.joint_ids:
@@ -280,7 +279,7 @@ class GA:
                         break
                 if random.random() < self.prob_joint:
                     shared_n = shared_n[loc_joint:] + shared_n[:loc_joint]
-
+                """
                 # loop through the shared_n to find the compatible module
                 for module in shared_n:
                     # c1,c2 are connectors on X(inserted module)
@@ -317,18 +316,7 @@ class GA:
 
 
 if __name__ == '__main__':
-    task_file = "user_study/task_seed_20.json"
     db = 'modrob-gen2'
-    filename = "ga_instance.pkl"
-    db_ = ModulesDB.from_name(db)
-
-    for _ in range(1):
-        ga = GA(db, gene_len=15)
-        ga_ins = ga.solution()
-        print("finished")
-
-        with open(filename, "wb") as file:
-            pickle.dump(ga_ins.best_solutions_fitness, file)
-
-    # with open(filename, "rb") as file:
-    #    ga_ins = pickle.load(file)
+    ga = GA(db, gene_len=15)
+    ga_ins = ga.solution()
+    print("finished")
