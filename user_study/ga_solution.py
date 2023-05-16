@@ -130,5 +130,6 @@ if __name__ == '__main__':
     """Run the evolutionary algorithm."""
     # hp_tuning()  # Runs the hyperparameter tuning, but be aware that it takes a long time
     HISTORY.mkdir(exist_ok=True)
+
     for _ in range(50):
         main()  # Runs the main function with default hyperparameters

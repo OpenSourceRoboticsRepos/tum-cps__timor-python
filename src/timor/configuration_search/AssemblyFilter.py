@@ -409,6 +409,7 @@ class InverseKinematicsSolvable(GoalByGoalFilter):
         """
         q, valid = results.robot.ik(goal.goal_pose, **self.kwargs.copy())
         results.q_goal_pose[goal.id] = q
+
         results.goal_ik_success[goal.id] = valid
         if self.ensures_static_torques:
             results.tau_static[goal.id] = valid or (np.abs(results.robot.static_torque(results.q_goal_pose[goal.id]))
