@@ -1,25 +1,16 @@
 import itertools
-import networkx as nx
 from pathlib import Path
 import pickle
 import random
-from typing import Iterable, List, Tuple
+from typing import Any, Dict, Iterable, List, Tuple, Union
 
+import networkx as nx
 import numpy as np
 import pygad
 
 from timor import ModuleAssembly, ModulesDB, Task
 from timor.configuration_search import AssemblyFilter
 from timor.utilities import module_classification
-
-
-def prepare_for_user_study(dB: ModulesDB) -> ModulesDB:
-    """Prepares the database for the user study by adding a base module."""
-    keep_connectors = {c.id for c in dB.all_connectors if c.size in ([80], [], [110])}
-    removed_bases = {'104', '105', '106'}
-    discard = removed_bases
-    modules = {m for m in dB if all(c in keep_connectors for c in m.available_connectors) and m.id not in discard}
-    return ModulesDB(modules, name='User Study Modules', package_dir=dB._package_dir)
 
 
 def default_filters(t: Task.Task) -> Tuple[AssemblyFilter.AssemblyFilter, ...]:
@@ -70,24 +61,32 @@ def eval_with_filters(assembly: ModuleAssembly, t: Task.Task,
 
 DB_type = 'modrob-gen2'
 task_file = "user_study/task_seed_15.json"
-database = prepare_for_user_study(ModulesDB.from_name(DB_type))
+database = ModulesDB.from_name(DB_type)
 bases, links, joints, eefs = map(lambda DB: sorted(DB, key=lambda m: m.id),
                                  module_classification.divide_db_in_types(database))
 
+# create dictionary to map the module number to the module id and vice versa
 num2id = {i: m.id for i, m in zip(range(1, len(database) + 1), itertools.chain(bases, eefs, joints, links))}
-# num2id[0] = '000'  # this encodes the "no module" option
 id2num = {ID: i for i, ID in num2id.items()}
-# id2num['000'] = 0  # this encodes the "no module" option
 
 # define the task and the filters
 task = Task.Task.from_json_file(Path(__file__).parent.parent.parent.parent.joinpath(task_file), None)
 filters = default_filters(task)
 
+# store the connectors in a dictionary with the id number as key
+connector_list = tuple(database.all_connectors)
+id_to_connectors = {}
+for connector in connector_list:
+    id_num = connector.id[0]
+    # Check if the id is already in the dictionary, since each id corresponds to two connectors.
+    if id_num in id_to_connectors:
+        id_to_connectors[id_num].append(connector)
+    else:
+        id_to_connectors[id_num] = [connector]
+
 
 def fitness(solution: List[int], solution_idx: int) -> float:
     """Fitness function."""
-    # TODO: This is a hack to make the GA work. The GA should be able to handle the base and end effector.
-    # solution = [1] + [i for i in solution if i != 0] + [2]  # add Base and End Effector
     solution = [i for i in solution if i != 0]
     robot = map(num2id.get, solution)
     assembly = ModuleAssembly.from_serial_modules(database, robot)
@@ -97,25 +96,6 @@ def fitness(solution: List[int], solution_idx: int) -> float:
     else:
         f = 1 / float('inf')
     return f
-
-
-# store the connectors in a dictionary with the id number as key
-connector_list = tuple(database.all_connectors)
-id_to_connectors = {}
-for connector in connector_list:
-    id_num = connector.id[0]
-    if id_num in id_to_connectors:
-        id_to_connectors[id_num].append(connector)
-    else:
-        id_to_connectors[id_num] = [connector]
-
-"""
-def gene_candidate():
-    # store the keys of the id_to_connectors dictionary in a tuple
-    id_tuple = tuple(id_to_connectors.keys())
-    # store the modules used for mutation in a tuple
-    return list(map(id2num.get, id_tuple))
-"""
 
 
 def check_offspring(offspring: np.ndarray) -> bool:
@@ -165,7 +145,7 @@ def find_modules_with_same_connectors(key: str) -> List[str]:
     return modules_with_same_connectors
 
 
-def single_crossover(parents, offspring_size: int, ga_instance) -> np.ndarray:
+def single_crossover(parents: np.ndarray, offspring_size: np.ndarray, ga_instance) -> np.ndarray:
     """
     Single point crossover function. Used in mutation function.
 
@@ -188,7 +168,7 @@ def single_crossover(parents, offspring_size: int, ga_instance) -> np.ndarray:
     return np.array(offspring)
 
 
-def mutation_func(offspring: np.ndarray, ga_instance):
+def mutation_func(offspring: np.ndarray, ga_instance) -> np.ndarray:
     """mutation function."""
     for chromosome_idx in range(offspring.shape[0]):
         # get random mutated gene location
@@ -210,39 +190,40 @@ class GA:
     Define a generic algorithm interface to search for the optimal solution.
     """
 
-    def __init__(self, module: str):
+    def __init__(self, module: str, gene_len: int):
         """Define several local variables."""
         self.module = module
-        self.db = prepare_for_user_study(ModulesDB.from_name(self.module))
-        # self.db = ModulesDB.from_name(self.module)
+        self.gene_len = gene_len
+        self.db = ModulesDB.from_name(self.module)
         self.bases, self.links, self.joints, self.eefs = map(lambda DB: sorted(DB, key=lambda m: m.id),
                                                              module_classification.divide_db_in_types(self.db))
+        self.base_ids = tuple(m.id for m in self.bases)
+        self.link_ids = tuple(m.id for m in self.links)
+        self.joint_ids = tuple(m.id for m in self.joints)
+        self.eef_ids = tuple(m.id for m in self.eefs)
         self.num2id = {i: m.id for i, m in zip(range(1, len(self.db) + 1),
                                                itertools.chain(self.bases, self.eefs, self.joints, self.links))}
         self.id2num = {ID: i for i, ID in self.num2id.items()}
-        # self.id2num['000'] = 0  # this encodes the "no module" option
         self.G = self.db.connectivity_graph
+        self.prob_joint = 0.5
 
-    def solution(self, genome_structure: str = 'B-L-J-L-J-L-J-L-J-L-J-L-J-L-E', ):
-        """
-        Takes a modules db and optimizes assemblies given a fitness function.
+    def get_gene_space(self, gene_len: int) -> List[List[int]]:
+        """Get the gene space for the GA."""
+        # Initialize the gene space with bases
+        gene_space = [list(map(self.id2num.get, self.base_ids))]
+        # Add links and joints
+        for _ in range(gene_len - 2):
+            gene_space.append(list(map(self.id2num.get, self.link_ids + self.joint_ids)))
+        # Add end effectors
+        gene_space.append(list(map(self.id2num.get, self.eef_ids)))
+        return gene_space
 
-        :param genome_structure: A string of the form 'X-...X', X can be B (base), L (link), J (joint), E (end effector)
-        """
-        # get the modules
-        base, link, joint, ee = map(lambda DB: sorted(DB, key=lambda m: m.id),
-                                    module_classification.divide_db_in_types(self.db))
-        # base_ids = tuple(m.id for m in base)
-        link_ids = tuple(m.id for m in link)
-        joint_ids = tuple(m.id for m in joint)
-        # ee_ids = tuple(m.id for m in ee)
-        # genes = genome_structure.split('-')[1:-1]  # remove B and E which are not part of the optimization
-        genes = genome_structure.split('-')
-
-        # hyperparameters to tune
-        hp = {
+    @staticmethod
+    def get_hyperparameters() -> Dict[str, Any]:
+        """Get the hyperparameters for the GA."""
+        return {
             'population_size': 50,
-            'num_generations': 100,
+            'num_generations': 50,
             'mutation_probability': 0.237,
             'num_parents_mating': 5,
             'keep_parents': 4,
@@ -251,41 +232,30 @@ class GA:
             'save_solutions': True
         }
 
-        # define the gene space
-        def get_gene_space(genome: str) -> List[int]:
-            """Maps L: link or nothing and J: joint or nothing"""
-            if genome == 'L':
-                return [0] + list(map(self.id2num.get, link_ids))
-            elif genome == 'J':
-                return [0] + list(map(self.id2num.get, joint_ids))
+    @staticmethod
+    def set_hyperparameters(hp, **kwargs) -> None:
+        """Set the hyperparameters for the GA."""
+        for key, value in kwargs.items():
+            if key in hp:
+                hp[key] = value
+            else:
+                raise ValueError(f"Invalid hyperparameter: {key}")
 
-        """
-        # define joints and links
-        def J():
-            return self.id2num[joint_ids[0]]
-
-        def L():
-            # return self.id2num[random.choice(link_ids + ('000',))]
-            return self.id2num[random.choice(link_ids)]
-
-        # Create a couple random solutions that do have modules at all positions
-        # TODO: random base and build a sequential solution from then on
+    def get_initial_population(self) -> List[Union[list, dict]]:
+        """Get the initial population for the GA."""
         initial_population = []
-        while len(initial_population) < hp['population_size']:
-            candidate = [L(), J(), L(), J(), L(), J(), L(), J(), L(), J(), L(), J(), L()]
-            if check_offspring(np.array(candidate)):
-                initial_population.append(candidate)
-        del hp['population_size']
-        """
-        initial_population = []
+        hp = self.get_hyperparameters()
         for _ in range(hp['population_size']):
-            # TODO: random select bases and end effectors
-            B = self.db.by_id['103']
-            E = self.db.by_id['GEP2010IL']
+            # randomly choose a base and an end effector, and get the shortest path between them initially
+            B = self.db.by_id[random.choice(self.base_ids)]
+            E = self.db.by_id[random.choice(self.eef_ids)]
             path = nx.shortest_path(self.G, B, E)
-            # We suppose the length of each initial offspring is 12.
-            while len(path) < 15:
+            # Each path length equals to gene_len.
+            while len(path) < self.gene_len:
                 # return edge connecting the two modules in the randomly selected location
+                # loc = random.randint(0, len(path) - 2)
+                # shortest_path = list(nx.all_simple_edge_paths(self.G, path[loc], path[loc + 1], cutoff=1))
+                # TODO: list(nx.all_simple_edge_paths(G, path[1], path[1], cutoff=1)) returns an empty list
                 shortest_path = list(nx.all_simple_edge_paths(self.G, path[0], path[1], cutoff=1))
                 # c_p,c_f are connectors on previous edges
                 c_p = self.G.edges[shortest_path[0][0]]['connectors'][0]
@@ -294,31 +264,49 @@ class GA:
                 P_n = list(self.G.neighbors(path[0]))
                 F_n = list(self.G.neighbors(path[1]))
                 # shared_n are the modules that are shared by the two modules
-                shared_n = [element for element in P_n if element in F_n]
+                shared_n = [module for module in P_n if module in F_n]
+                # remove the modules that are base or end effector modules.
                 shared_n = [module for module in shared_n if not any(
                     connector.type == 'eef' or connector.type == 'base' for connector in
                     module.available_connectors.values())]
-                # shuffle the shared_n to avoid bias
+                # shuffle the shared_n to avoid the same module being selected
                 random.shuffle(shared_n)
+                # loop through the shared_n and stops when the first joint is found
+
+                loc_joint = 0
                 for i in range(len(shared_n)):
+                    if shared_n[i].id in self.joint_ids:
+                        loc_joint = i
+                        break
+                if random.random() < self.prob_joint:
+                    shared_n = shared_n[loc_joint:] + shared_n[:loc_joint]
+
+                # loop through the shared_n to find the compatible module
+                for module in shared_n:
                     # c1,c2 are connectors on X(inserted module)
-                    c_x1 = list(shared_n[i].available_connectors.values())[0]
-                    c_x2 = list(shared_n[i].available_connectors.values())[1]
+                    c_x1 = list(module.available_connectors.values())[0]
+                    c_x2 = list(module.available_connectors.values())[1]
                     # check if the two connectors are compatible
                     if (c_p.connects(c_x2) and c_f.connects(c_x1)) or (c_p.connects(c_x1) and c_f.connects(c_x2)):
-                        path.insert(1, shared_n[0])
+                        path.insert(1, module)
                         break
             for i in range(len(path)):
                 path[i] = self.id2num[path[i].id]
             initial_population.append(path)
+
+        return initial_population
+
+    def solution(self) -> pygad.GA:
+        """Get the solution for the GA."""
+        hp = self.get_hyperparameters()
         del hp['population_size']
 
         ga_instance = pygad.GA(
-            num_genes=len(genes),
+            num_genes=self.gene_len,
             fitness_func=fitness,
-            gene_space=[get_gene_space(g) for g in genes],
+            gene_space=self.get_gene_space(self.gene_len),
             gene_type=int,
-            initial_population=initial_population,
+            initial_population=self.get_initial_population(),
             crossover_type=single_crossover,
             mutation_type=mutation_func,
             **hp
@@ -329,13 +317,13 @@ class GA:
 
 
 if __name__ == '__main__':
-    task_file = "user_study/task_seed_15.json"
+    task_file = "user_study/task_seed_20.json"
     db = 'modrob-gen2'
     filename = "ga_instance.pkl"
     db_ = ModulesDB.from_name(db)
 
     for _ in range(1):
-        ga = GA(db)
+        ga = GA(db, gene_len=15)
         ga_ins = ga.solution()
         print("finished")
 
