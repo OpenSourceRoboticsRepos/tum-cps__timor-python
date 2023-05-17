@@ -1,5 +1,5 @@
 import itertools
-from pathlib import Path
+# from pathlib import Path
 import random
 from typing import Any, Dict, Iterable, List, Tuple, Union
 
@@ -68,11 +68,6 @@ bases, links, joints, eefs = map(lambda DB: sorted(DB, key=lambda m: m.id),
 num2id = {i: m.id for i, m in zip(range(1, len(database) + 1), itertools.chain(bases, eefs, joints, links))}
 id2num = {ID: i for i, ID in num2id.items()}
 
-# define the task and the filters
-task_file = "user_study/task_seed_28.json"
-task = Task.Task.from_json_file(Path(__file__).parent.parent.parent.parent.joinpath(task_file), None)
-filters = default_filters(task)
-
 # store the connectors in a dictionary with the id number as key
 connector_list = tuple(database.all_connectors)
 id_to_connectors = {}
@@ -83,19 +78,6 @@ for connector in connector_list:
         id_to_connectors[id_num].append(connector)
     else:
         id_to_connectors[id_num] = [connector]
-
-
-def fitness(solution: List[int], solution_idx: int) -> float:
-    """Fitness function for the genetic algorithm."""
-    solution = [i for i in solution if i != 0]
-    robot = map(num2id.get, solution)
-    assembly = ModuleAssembly.from_serial_modules(database, robot)
-    results, suc = eval_with_filters(assembly, task, filters)
-    if suc:
-        f = 1 / assembly.mass
-    else:
-        f = 1 / float('inf')
-    return f
 
 
 def check_offspring(offspring: np.ndarray) -> bool:
@@ -117,7 +99,6 @@ def check_offspring(offspring: np.ndarray) -> bool:
         # get the connectors for the current and next ids
         curr_connectors = id_to_connectors[curr_id]
         next_connectors = id_to_connectors[next_id]
-
         # check each pair of neighboring connectors
         found_connection = False
         for curr_connector, next_connector in itertools.product(curr_connectors, next_connectors):
@@ -127,7 +108,7 @@ def check_offspring(offspring: np.ndarray) -> bool:
                 found_connection = True
                 most_recently_used_connector = next_connector.id
                 break
-        if not found_connection:  # .connects in curr_node failed, then the whole offspring is invalid
+        if not found_connection:
             return False
     return True
 
@@ -240,8 +221,8 @@ class GA:
     def get_hyperparameters() -> Dict[str, Any]:
         """Get the hyperparameters for the GA."""
         return {
-            'population_size': 50,
-            'num_generations': 50,
+            'population_size': 100,
+            'num_generations': 200,
             'mutation_probability': 0.237,
             'num_parents_mating': 5,
             'keep_parents': 4,
@@ -323,7 +304,7 @@ class GA:
 
         ga_instance = pygad.GA(
             num_genes=self.gene_len,
-            fitness_func=fitness,
+            # fitness_func=fitness,
             gene_space=self.get_gene_space(self.gene_len),
             gene_type=int,
             initial_population=self.get_initial_population(),
@@ -332,12 +313,4 @@ class GA:
             **hp
         )
         ga_instance.run()
-
         return ga_instance
-
-
-if __name__ == '__main__':
-    db = 'modrob-gen2'
-    ga = GA(db)
-    ga_ins = ga.solution()
-    print("finished")
