@@ -3,7 +3,7 @@ from copy import deepcopy
 import itertools
 from pathlib import Path
 import random
-from typing import List, Union
+from typing import Callable, List, Union
 
 from matplotlib import pyplot as plt
 from networkx import MultiDiGraph
@@ -43,20 +43,17 @@ class GA:
     # The probability of adding a joint in the func get_initial_population aiming to increase Dof of the robot.
     prob_joint: float = 0.5
 
-    def __init__(self, mod: Union[str, ModulesDB], fitness_function: float):
+    def __init__(self, mod: Union[str, ModulesDB]):
         """
         Define several variables.
 
         :param mod: The input name of the module that will be analyzed.
-        :param fitness_function: The fitness function for the genetic algorithm.
         """
         if isinstance(mod, str):
             self.module: str = mod
             self.db: ModulesDB = ModulesDB.from_name(self.module)
         elif isinstance(mod, ModulesDB):
             self.db: ModulesDB = mod
-
-        self.fitness: float = fitness_function
 
         # divide the database into different types of modules
         self.bases: List[AtomicModule]
@@ -322,19 +319,29 @@ class GA:
         plt.title('Fitness values over generations')
         plt.show()
 
-    def solution(self, hp: dict = None) -> pygad.GA:
+    def solution(self, fitness_function: Callable[[ModuleAssembly, pygad.GA, int], float], hp: dict = None) -> pygad.GA:
         """
         Get the solution for the GA.
 
         Users can specify the hyperparameters for the GA. If not specified, the default hyperparameters will be used.
+        :param fitness_function: the fitness function for the GA. It should take three arguments: a ModuleAssembly
+            which is to be evaluated as well as the GA instance and the index of the solution in the population. It is
+            up to the user which of these arguments are used in the fitness function.
+        :param hp: Optional hyperparameters overriding the user and default hyperparameters.
         """
         if hp is None:
             hp = {}
         run_hp = deepcopy(self.hp)
         run_hp.update(hp)
+
+        def fitness(_ga: pygad.GA, solution: List[int], solution_idx: int) -> float:
+            """Fitness function for the genetic algorithm."""
+            assembly = self.pre_computation_fitness(solution)
+            return fitness_function(assembly, _ga, solution_idx)
+
         ga_instance = pygad.GA(
             num_genes=self.gene_len,
-            fitness_func=self.fitness,
+            fitness_func=fitness,
             gene_space=self.gene_space,
             gene_type=int,
             initial_population=self._get_initial_population(run_hp.pop('population_size')),
@@ -351,9 +358,8 @@ if __name__ == '__main__':
     task = Task.Task.from_json_file(Path(__file__).parent.parent.parent.parent.joinpath(task_file), None)
     filters = default_filters(task)
 
-    def fitness(ga_instance, solution: List[int], solution_idx: int) -> float:
+    def _fitness_func(assembly: ModuleAssembly, ga_instance: pygad.GA, solution_idx: int) -> float:
         """Fitness function for the genetic algorithm."""
-        assembly = ga.pre_computation_fitness(solution)
         results, suc = eval_with_filters(assembly, task, filters)
         if suc:
             f = 1 / assembly.mass
@@ -361,5 +367,5 @@ if __name__ == '__main__':
             f = 1 / float('inf')
         return f
 
-    ga = GA('modrob-gen2', fitness)
-    ga_ins = ga.solution()
+    ga = GA('modrob-gen2')
+    ga_ins = ga.solution(_fitness_func)
