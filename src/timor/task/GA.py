@@ -351,7 +351,7 @@ if __name__ == '__main__':
     task = Task.Task.from_json_file(Path(__file__).parent.parent.parent.parent.joinpath(task_file), None)
     filters = default_filters(task)
 
-    def fitness(solution: List[int], solution_idx: int) -> float:
+    def fitness(ga_instance, solution: List[int], solution_idx: int) -> float:
         """Fitness function for the genetic algorithm."""
         assembly = ga.pre_computation_fitness(solution)
         results, suc = eval_with_filters(assembly, task, filters)

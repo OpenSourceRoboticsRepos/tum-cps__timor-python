@@ -41,7 +41,7 @@ class TestGAProperties(unittest.TestCase):
             for option in config.options(section):
                 self.hp[option] = config.get(section, option)
 
-    def fitness(self, solution: List[int], solution_idx: int) -> float:
+    def fitness(self, ga_instance, solution: List[int], solution_idx: int) -> float:
         """Helper function to define fitness for the GA class."""
         assembly = self.ga.pre_computation_fitness(solution)
         results, suc = eval_with_filters(assembly, self.task, self.filters)
