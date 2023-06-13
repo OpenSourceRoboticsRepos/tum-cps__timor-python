@@ -3,7 +3,7 @@ from copy import deepcopy
 import itertools
 from pathlib import Path
 import random
-from typing import Callable, List, Union
+from typing import Callable, List, Optional, Union
 
 from matplotlib import pyplot as plt
 from networkx import MultiDiGraph
@@ -14,7 +14,7 @@ import pygad
 from timor import AtomicModule, ModuleAssembly, ModulesDB
 from timor.configuration_search.AssemblyFilter import default_filters, eval_with_filters
 from timor.task import Task
-from timor.utilities import module_classification
+from timor.utilities import logging, module_classification
 
 
 class GA:
@@ -107,6 +107,8 @@ class GA:
             self.hp: dict = {}
             for option in config.options(section):
                 self.hp[option] = config.get(section, option)
+
+        self._last_ga_instance: Optional[pygad.GA] = None
 
     def check_offspring(self, offspring: np.ndarray) -> bool:
         """
@@ -310,15 +312,6 @@ class GA:
         assembly = ModuleAssembly.from_serial_modules(self.db, robot)
         return assembly
 
-    @staticmethod
-    def visualize_genetic_algorithm(ga_instance):
-        """Visualize the fitness values over generations."""
-        plt.plot(ga_instance.best_solutions_fitness)
-        plt.xlabel('Generation')
-        plt.ylabel('Fitness')
-        plt.title('Fitness values over generations')
-        plt.show()
-
     def solution(self, fitness_function: Callable[[ModuleAssembly, pygad.GA, int], float], hp: dict = None) -> pygad.GA:
         """
         Get the solution for the GA.
@@ -350,7 +343,19 @@ class GA:
             **run_hp
         )
         ga_instance.run()
+        self._last_ga_instance = ga_instance
         return ga_instance
+
+    def visualize_solution(self):
+        """Visualize the fitness values over generations."""
+        if self._last_ga_instance is None:
+            logging.warning('No GA instance has been run yet.')
+            return
+        plt.plot(self._last_ga_instance.best_solutions_fitness)
+        plt.xlabel('Generation')
+        plt.ylabel('Fitness')
+        plt.title('Fitness values over generations')
+        plt.show()
 
 
 if __name__ == '__main__':
