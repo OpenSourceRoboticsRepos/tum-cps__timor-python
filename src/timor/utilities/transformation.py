@@ -10,7 +10,7 @@ import pinocchio as pin
 from scipy.spatial.transform import Rotation
 
 from timor.utilities import logging, spatial
-import timor.utilities.errors as err
+from timor.utilities import errors as err
 from timor.utilities.jsonable import JSONable_mixin
 
 _TransformationConvertable = Union[
@@ -163,7 +163,7 @@ class Transformation(JSONable_mixin):
 
         self.homogeneous: np.ndarray = transformation
 
-    def distance(self, other: TransformationConvertable) -> Norm:
+    def distance(self, other: Union[Transformation, TransformationConvertable]) -> Norm:
         """
         Returns a norm  object for the transformation between self and other.
 

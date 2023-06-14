@@ -1,6 +1,6 @@
 {
   "header": {
-    "ID": "3",
+    "ID": "simple/PTP_2_cycle",
     "version": "2022",
     "taskName": "PTP_2_cycle",
     "author": [
@@ -44,7 +44,7 @@
             [ 0, 0, 0, 1 ]
           ],
           "parameters": {
-            "file": "DMU_125P.stl",
+            "file": "assets/DMU_125P.stl",
             "scale": 0.001
           },
           "type": "mesh"
@@ -59,7 +59,7 @@
             [ 0, 0, 0, 1 ]
           ],
           "parameters": {
-            "file": "DMU_125P_compress.stl",
+            "file": "assets/DMU_125P_compress.stl",
             "scale": 0.001
           },
           "type": "mesh"
