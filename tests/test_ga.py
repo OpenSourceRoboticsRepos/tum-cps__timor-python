@@ -1,13 +1,12 @@
 import configparser
 import itertools
 from pathlib import Path
-from typing import List
 import unittest
 
 import numpy as np
 import pygad
 
-from timor import ModulesDB
+from timor import ModuleAssembly, ModulesDB
 from timor.configuration_search.AssemblyFilter import default_filters, eval_with_filters
 from timor.task import Task
 from timor.task.GA import GA
@@ -29,8 +28,8 @@ class TestGAProperties(unittest.TestCase):
 
         self.task = Task.Task.from_json_file(Path(__file__).parent.parent.joinpath(self.task_file), None)
         self.filters = default_filters(self.task)
-        self.ga = GA(self.module, self.fitness)
-        self.ga_ins = self.ga.solution()
+        self.ga = GA(self.module)
+        self.ga_ins = self.ga.solution(self._fitness_func)
 
         config = configparser.ConfigParser()
         config.read('timor.config')
@@ -41,9 +40,8 @@ class TestGAProperties(unittest.TestCase):
             for option in config.options(section):
                 self.hp[option] = config.get(section, option)
 
-    def fitness(self, ga_instance, solution: List[int], solution_idx: int) -> float:
-        """Helper function to define fitness for the GA class."""
-        assembly = self.ga.pre_computation_fitness(solution)
+    def _fitness_func(self, assembly: ModuleAssembly, ga_instance: pygad.GA, solution_idx: int) -> float:
+        """Fitness function for the genetic algorithm."""
         results, suc = eval_with_filters(assembly, self.task, self.filters)
         if suc:
             f = 1 / assembly.mass
