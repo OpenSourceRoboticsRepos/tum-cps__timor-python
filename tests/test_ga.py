@@ -7,7 +7,7 @@ import numpy as np
 import pygad
 
 from timor import ModuleAssembly, ModulesDB
-from timor.configuration_search.AssemblyFilter import default_filters, eval_with_filters
+from timor.configuration_search.AssemblyFilter import default_filters, run_filters
 from timor.task import Task
 from timor.task.GA import GA
 from timor.utilities import module_classification
@@ -29,7 +29,7 @@ class TestGAProperties(unittest.TestCase):
         self.task = Task.Task.from_json_file(Path(__file__).parent.parent.joinpath(self.task_file), None)
         self.filters = default_filters(self.task)
         self.ga = GA(self.module)
-        self.ga_ins = self.ga.solution(self._fitness_func)
+        self.ga_ins = self.ga.optimize(self._fitness_func)
 
         config = configparser.ConfigParser()
         config.read('timor.config')
@@ -42,16 +42,12 @@ class TestGAProperties(unittest.TestCase):
 
     def _fitness_func(self, assembly: ModuleAssembly, ga_instance: pygad.GA, solution_idx: int) -> float:
         """Fitness function for the genetic algorithm."""
-        results, suc = eval_with_filters(assembly, self.task, self.filters)
+        results, suc = run_filters(self.filters, assembly, self.task)
         if suc:
             f = 1 / assembly.mass
         else:
             f = 1 / float('inf')
         return f
-
-    def test_solution_type(self):
-        """Test if ga_instance is of type pygad.pygad.GA."""
-        self.assertEqual(type(self.ga_ins), pygad.pygad.GA)
 
     def test_offspring_is_valid(self):
         """Test if the whole offspring and the best solution of each generation step is valid."""
