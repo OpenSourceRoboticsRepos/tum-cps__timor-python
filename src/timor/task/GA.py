@@ -1,5 +1,6 @@
 import configparser
 from copy import deepcopy
+import csv
 import itertools
 from pathlib import Path
 import random
@@ -12,8 +13,11 @@ import numpy as np
 import pygad
 
 from mcs.optimize.ga.common import *
+from mcs.TaskSolver import *
 from timor import AtomicModule, Connector, ModuleAssembly, ModulesDB
 from timor.configuration_search.AssemblyFilter import default_filters, run_filters
+from timor.task import CostFunctions
+from timor.task import Solution
 from timor.task import Task
 from timor.utilities import logging, module_classification
 
@@ -31,8 +35,8 @@ class GA:
     """
 
     # Define toolbox-level default hyperparameters which can be overwritten by user preferences.
-    hp: dict = {'population_size': 50,
-                'num_generations': 2,
+    hp: dict = {'population_size': 30,
+                'num_generations': 1,
                 'mutation_probability': 0.237,
                 'num_parents_mating': 5,
                 'keep_parents': 4,
@@ -322,7 +326,7 @@ class GA:
         self._last_ga_instance = ga_instance
         return ga_instance
 
-    def visualize_solution(self):
+    def visualize_solution(self, **kwargs):
         """Visualize the fitness values over generations."""
         if self._last_ga_instance is None:
             logging.warning('No GA instance has been run yet.')
@@ -331,26 +335,60 @@ class GA:
         plt.xlabel('Generation')
         plt.ylabel('Fitness')
         plt.title('Fitness values over generations')
-        plt.show()
+        if "idx" in kwargs:
+            plt.savefig('fitness' + str(kwargs["idx"]) + '.png')
+        else:
+            plt.savefig('fitness.png')
+        # plt.show()
 
 
 if __name__ == '__main__':
     logging.setLevel("WARNING")
-    task_file = 'user_study/task_seed_28.json'
-    task = Task.Task.from_json_file(Path(__file__).parent.parent.parent.parent.joinpath(task_file), None)
-    tasks = prepare_tasks(testing=False, difficulty="easy", n_training_tasks=10)
-    filters = default_filters(task)
+    # task_file = 'user_study/task_seed_28.json'
+    # task = Task.Task.from_json_file(Path(__file__).parent.parent.parent.parent.joinpath(task_file), None)
+    tasks = prepare_tasks(testing=False, difficulty="easy", n_training_tasks=1)
 
-    def _fitness_func(assembly: ModuleAssembly, ga_instance: pygad.GA, solution_idx: int) -> float:
-        """Fitness function for the genetic algorithm."""
-        results, suc = run_filters(filters, assembly, task)
-        if suc:
-            f = 1 / assembly.mass
-        else:
-            f = 1 / float('inf')
-        return f
+    # for debugging
+    robots = {}         # store [dof, cycleTime, QDist, energy] for each robot in gen 1
+    robot_idx = 0
 
-    def _enhanced_fitness_func(assembly: ModuleAssembly, ga_instance: pygad.GA, solution_idx: int) -> float:
+    for idx, task in enumerate(tasks):
+        filters = default_filters(task)
+        def _fitness_func(assembly: ModuleAssembly, ga_instance: pygad.GA, solution_idx: int) -> float:
+            """Fitness function for the genetic algorithm."""
+            results, suc = run_filters(filters, assembly, task)
+            if suc:
+                f = 1 / assembly.mass
+            else:
+                f = 1 / float('inf')
+            return f
+
+        def _trajectory_based_fitness_func(assembly: ModuleAssembly, ga_instance: pygad.GA, solution_idx: int) -> float:
+            """Fitness function for the genetic algorithm."""
+
+            planner = SimpleHierarchicalPlanner(task=task, assembly=assembly, filters=filters)
+            trajectory = planner.solve(assembly=assembly, stop_early=True)
+            # TODO check if trajectory is valid
+            #   -> if using OMPL, trajectory should be valid
+            if trajectory is not None:
+                cost = CostFunctions.CycleTime() + CostFunctions.QDist() + CostFunctions.MechanicalEnergy()   # add RobotMass() ?
+                header = Solution.SolutionHeader(taskID=task.id)
+                solution_trajectory = Solution.SolutionTrajectory(header=header, trajectory=trajectory, task=task, assembly=assembly, cost_function=cost)
+                # TODO pseudo-normalization
+                #   * gather data from robots in first generation
+                cycle_cost = CostFunctions.CycleTime().evaluate(solution_trajectory)
+                qdist_cost = CostFunctions.QDist().evaluate(solution_trajectory)
+                energy_cost = CostFunctions.MechanicalEnergy().evaluate(solution_trajectory)
+
+                # debugging
+                robots[solution_idx] = {"dof": assembly.nJoints, "cycleTime": cycle_cost, "QDist": qdist_cost, "energy": energy_cost}
+
+                return 1 / cost.evaluate(solution_trajectory)
+            else:
+                # give flat penalty
+                return 1 / float('inf')
+            
+        def _enhanced_fitness_func(assembly: ModuleAssembly, ga_instance: pygad.GA, solution_idx: int) -> float:
             """Fitness function for the genetic algorithm."""
 
             # some ugly hyperparameters for pseudo-normalization
@@ -364,10 +402,6 @@ if __name__ == '__main__':
             filters = [RobotCreationFilter(), InverseKinematicsSolvable(task=task), StaticTorquesValid()]
             planner = SimpleHierarchicalPlanner(task=task, assembly=assembly, filters=filters)
             # TODO deactivate trajectory calculation for now
-            # TODO calculate fitness based on trajectory
-            # * eef travel distance
-            # * eef travel time
-            # * energy consumption
             if planner.solve(assembly=assembly, stop_early=False):
                 return -(assembly.mass / max_mass)
             else:
@@ -405,9 +439,16 @@ if __name__ == '__main__':
                 fitness = np.sum(scores_per_goal)
                 return -(assembly.mass / max_mass + fitness)
 
-    ga = GA('modrob-gen2')
-    ga_ins = ga.optimize(_fitness_func)
+        ga = GA('modrob-gen2')
+        ga_ins = ga.optimize(_trajectory_based_fitness_func)
+        # ga.visualize_solution(idx=idx)
 
+    # debugging
+    with open('cost_scores.csv', 'w') as csv_file:  
+        writer = csv.writer(csv_file)
+        for key, value in robots.items():
+            writer.writerow([key, value])
+        
     # visualize the best solution
     best_solution = ga_ins.best_solutions[0]
     viz = task.visualize()
