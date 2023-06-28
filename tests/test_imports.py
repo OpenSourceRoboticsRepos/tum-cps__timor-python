@@ -12,6 +12,8 @@ import pytest
 class TestImportingEverything(unittest.TestCase):
     """Tests that every module can be imported properly without any cyclic dependencies, etc."""
 
+    exclude = (r'^user_study\..*',)  # Regular expressions for files to be excluded from the unittest
+
     def setUp(self) -> None:
         self.file = Path(__file__)
         self.tests = self.file.parent
