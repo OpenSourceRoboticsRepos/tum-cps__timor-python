@@ -1,7 +1,6 @@
 import configparser
 from copy import deepcopy
 import itertools
-from pathlib import Path
 import random
 from typing import Callable, Dict, List, Optional, Tuple, Union
 
@@ -12,8 +11,6 @@ import numpy as np
 import pygad
 
 from timor import AtomicModule, Connector, ModuleAssembly, ModulesDB
-from timor.configuration_search.AssemblyFilter import default_filters, run_filters
-from timor.task import Task
 from timor.utilities import logging, module_classification
 
 
@@ -30,19 +27,23 @@ class GA:
     """
 
     # Define toolbox-level default hyperparameters which can be overwritten by user preferences.
-    hp: dict = {'population_size': 50,
-                'num_generations': 2,
-                'mutation_probability': 0.237,
-                'num_parents_mating': 5,
-                'keep_parents': 4,
-                'keep_elitism': 5,
-                'save_best_solutions': True,
-                'save_solutions': True
-                }
+    hp_default: dict = {'population_size': 50,
+                        'num_generations': 20,
+                        'mutation_probability': 0.2,
+                        'num_parents_mating': 5,
+                        'keep_parents': 4,
+                        'keep_elitism': 5,
+                        'save_best_solutions': True,
+                        'save_solutions': True
+                        }
+    bases: Tuple[AtomicModule]
+    links: Tuple[AtomicModule]
+    joints: Tuple[AtomicModule]
+    eefs: Tuple[AtomicModule]
 
     def __init__(self, mod: Union[str, ModulesDB]):
         """
-        Define several variables.
+        Set up the initial population and initializes the genetic optimizer.
 
         :param mod: Either the name of the module or a module instance that will be analyzed.
         """
@@ -51,13 +52,9 @@ class GA:
         elif isinstance(mod, ModulesDB):
             self.db: ModulesDB = mod
 
-        # divide the database into different types of modules
-        self.bases: Tuple[AtomicModule]
-        self.links: Tuple[AtomicModule]
-        self.joints: Tuple[AtomicModule]
-        self.eefs: Tuple[AtomicModule]
+        # Divide the database into different types of modules.
         self.bases, self.links, self.joints, self.eefs = map(
-            lambda DB: sorted(DB, key=lambda m: m.id),
+            lambda DB: tuple(sorted(DB, key=lambda m: m.id)),
             module_classification.divide_db_in_types(self.db)
         )
         self.base_ids: Tuple[str, ...] = tuple(m.id for m in self.bases)
@@ -65,48 +62,48 @@ class GA:
         self.joint_ids: Tuple[str, ...] = tuple(m.id for m in self.joints)
         self.eef_ids: Tuple[str, ...] = tuple(m.id for m in self.eefs)
 
-        # transform num and id to each other. Notice that 'id' is the module property in the database while 'num' is the
+        # Transform num and id to each other. Notice that 'id' is the module property in the database while 'num' is the
         # index of the module in the database starting from 1.
         self.num2id: dict = {i: m.id for i, m in zip(range(1, len(self.db) + 1),
                                                      itertools.chain(self.bases, self.eefs, self.joints, self.links))}
         self.id2num: dict = {ID: i for i, ID in self.num2id.items()}
 
-        # get the connectivity graph based on the database
         self.G: MultiDiGraph = self.db.connectivity_graph
 
-        # the length of the initial genetic section, including a base, multiple links and joints, and an end effector.
+        # The length of the initial genetic section, including a base, multiple links and joints, and an end effector.
         self.gene_len: int = 15
         # The probability of adding a joint in the func get_initial_population aiming to increase Dof of the robot.
         self.prob_joint: float = 0.5
 
-        # get gene space by initially adding the base, then the links and joints, finally the end effector
+        # Get gene space by initially adding the base, then the links and joints, finally the end effector.
         self.gene_space: list = [[self.id2num[_id] for _id in self.base_ids]]
         for _ in range(self.gene_len - 2):
             self.gene_space.append([self.id2num[_id] for _id in self.joint_ids + self.link_ids])
         self.gene_space.append([self.id2num[_id] for _id in self.eef_ids])
 
-        # store connectors in a dictionary with the id as the key, with each id corresponding to two connectors.
+        # Store connectors in a dictionary with the id as the key, with each id corresponding to two connectors.
         self.id_to_connectors: Dict[str, List[Connector, Connector]] = {}
         for connector in self.db.all_connectors:
             id_num = connector.parent.in_module.id
             # Check if the id is already in the dictionary.
-            # Notice that this particular part actually works for more than 2 connectors.
+            # Notice that this particular part actually can work for more than 2 connectors.
             if id_num in self.id_to_connectors:
                 self.id_to_connectors[id_num].append(connector)
             else:
                 self.id_to_connectors[id_num] = [connector]
 
-        # check the number of connectors for each key
+        # Check the number of connectors for each key.
         for key, value in self.id_to_connectors.items():
             if len(value) != 2:
                 raise ValueError("Our module base only supports modules with exactly two connectors.")
 
-        # get the hyperparameters from the config file. They will overwrite the class defaults if given.
+        self.hp: Dict[str, any] = deepcopy(self.hp_default)
+
+        # Get the hyperparameters from the config file. They will overwrite the class defaults if given.
         config = configparser.ConfigParser()
         config.read('timor.config')
         section = 'ga_hp'
         if section in config.sections():
-            self.hp: dict = {}
             for option in config.options(section):
                 self.hp[option] = config.get(section, option)
 
@@ -119,23 +116,20 @@ class GA:
         :param offspring: The offspring to be checked. Notice, offspring consists of "num", not "id".
         """
         id_list = tuple(map(self.num2id.get, offspring))
-        # Create a dictionary to keep track of used connectors
-        most_recently_used_connector = None
+        used_connector = None
 
         for i in range(len(id_list) - 1):
             curr_id = id_list[i]
             next_id = id_list[i + 1]
-            # get the connectors for the current and next ids
             curr_connectors = self.id_to_connectors[curr_id]
             next_connectors = self.id_to_connectors[next_id]
-            # check each pair of neighboring connectors
             found_connection = False
             for curr_connector, next_connector in itertools.product(curr_connectors, next_connectors):
-                if curr_connector.id == most_recently_used_connector:
+                if curr_connector.id == used_connector:
                     continue
                 if curr_connector.connects(next_connector):
                     found_connection = True
-                    most_recently_used_connector = next_connector.id
+                    used_connector = next_connector.id
                     break
             if not found_connection:
                 return False
@@ -143,7 +137,7 @@ class GA:
 
     def single_crossover(self, parents: np.ndarray, offspring_size: Tuple, ga_instance: pygad.GA) -> np.ndarray:
         """
-        Performs single-point crossover between parents to create new offspring, which is returned when it is valid.
+        Performs single-point crossover between parents to create new offspring.
 
         Generally speaking, the genetic section after the split point in 'parent1' is replaced with the genetic section
         after the same split point in 'parent2'. Notice parents consists of "num" not "id".
@@ -152,16 +146,23 @@ class GA:
         :params offspring_size: Indicates the size of the offspring to be produced. It is a tuple (N,M).
         :params ga_instance: The instance of pygad.GA class.
         """
-        offspring = []  # store the generated offspring
-        while len(offspring) != offspring_size[0]:
-            parent1 = parents[random.randint(0, parents.shape[0] - 1), :].copy()
-            parent2 = parents[random.randint(0, parents.shape[0] - 1), :].copy()
-            random_split_point = np.random.choice(range(offspring_size[1]))
-            # assemble the two sections of the parents
-            parent1[random_split_point:] = parent2[random_split_point:]
-            # if self.check_split_point(random_split_point, parent1):
-            if self.check_offspring(parent1):
-                offspring.append(parent1)
+        offspring = []
+        split = np.array(range(offspring_size[1]))
+        combination = tuple(p for p in itertools.product(parents, parents, split))
+
+        for p1, p2, s in combination:
+            child = np.concatenate((p1[:s], p2[s:]))
+            if self.check_offspring(child):
+                offspring.append(child)
+            if len(offspring) == offspring_size[0]:
+                break
+
+        if len(offspring) == 0:
+            raise ValueError("No valid offspring found after searching all combinations.")
+
+        if len(offspring) != offspring_size[0]:
+            raise ValueError("All combinations searched, but the desired number of offspring was not found.")
+
         return np.array(offspring)
 
     def _find_modules_with_same_connectors(self, key: str) -> List[str]:
@@ -169,14 +170,13 @@ class GA:
         Serves as a helper function for mutation.
 
         Find all keys in id_to_connectors that contain the same value, since a module can only be replaced by a module
-        with the same connectors regarding its type, size and gender, not necessarily the same id.
+        with the same connectors regarding its type, size and gender, not necessarily the same id. Including itself.
 
         :param key: The key to be checked
         """
         same_connectors = self.id_to_connectors[key]
         modules_with_same_connectors = []
         for k, connectors in self.id_to_connectors.items():
-            # check if the two connectors are the same
             connector_1 = (connectors[0].type, connectors[0].size, connectors[0].gender)
             connector_2 = (connectors[1].type, connectors[1].size, connectors[1].gender)
             same_connector_1 = (same_connectors[0].type, same_connectors[0].size, same_connectors[0].gender)
@@ -198,16 +198,12 @@ class GA:
         :param ga_instance: The instance of pygad.GA class.
         """
         for chromosome_idx in range(offspring.shape[0]):
-            # get random mutated gene location
             random_gene_idx = np.random.choice(range(offspring.shape[1]))
             gene_initial_num = offspring[chromosome_idx, random_gene_idx]
             gene_initial_id = self.num2id[gene_initial_num]
-            # find all modules with the same connectors as the initial module
             replacement_candidates = self._find_modules_with_same_connectors(gene_initial_id)
-            # choose a random module from the candidates
             gene_new_id = np.random.choice(replacement_candidates)
             gene_new_num = self.id2num[gene_new_id]
-            # replace the gene
             offspring[chromosome_idx, random_gene_idx] = gene_new_num
         return offspring
 
@@ -321,31 +317,20 @@ class GA:
         self._last_ga_instance = ga_instance
         return ga_instance
 
-    def visualize_solution(self):
-        """Visualize the fitness values over generations."""
+    def visualize_solution(self, show_figure: bool = True):
+        """
+        Visualize the fitness values over generations.
+
+        :param show_figure: Toggle call to plt.show() which might disable some figure manipulations.
+        """
         if self._last_ga_instance is None:
             logging.warning('No GA instance has been run yet.')
             return
-        plt.plot(self._last_ga_instance.best_solutions_fitness)
-        plt.xlabel('Generation')
-        plt.ylabel('Fitness')
-        plt.title('Fitness values over generations')
-        plt.show()
+        f, ax = plt.subplots(1, 1)
+        ax.plot(self._last_ga_instance.best_solutions_fitness)
+        ax.set_xlabel('Generation')
+        ax.set_ylabel('Fitness')
+        if show_figure:
+            plt.show()
 
-
-if __name__ == '__main__':
-    task_file = 'user_study/task_seed_28.json'
-    task = Task.Task.from_json_file(Path(__file__).parent.parent.parent.parent.joinpath(task_file), None)
-    filters = default_filters(task)
-
-    def _fitness_func(assembly: ModuleAssembly, ga_instance: pygad.GA, solution_idx: int) -> float:
-        """Fitness function for the genetic algorithm."""
-        results, suc = run_filters(filters, assembly, task)
-        if suc:
-            f = 1 / assembly.mass
-        else:
-            f = 1 / float('inf')
         return f
-
-    ga = GA('modrob-gen2')
-    ga_ins = ga.optimize(_fitness_func)

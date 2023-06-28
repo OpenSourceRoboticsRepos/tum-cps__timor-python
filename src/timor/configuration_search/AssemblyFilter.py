@@ -497,7 +497,14 @@ def assert_filters_compatible(filters: Iterable[Type[AssemblyFilter]]) -> None:
 
 
 def default_filters(t: Task.Task) -> Tuple[RobotCreationFilter, InverseKinematicsSolvable, InverseKinematicsSolvable]:
-    """Default filters for assembly planning."""
+    """
+    Default filters for assembly planning.
+
+    These filters are designed to handle various aspects of robot manipulation and can be used as a starting point for
+    configuring the system.
+
+    :param t: The task to be evaluated.
+    """
     create_robot = RobotCreationFilter()
     ik_simple = InverseKinematicsSolvable(ignore_self_collision=True, max_iter=150, max_n_tries=3)
     ik_complex = InverseKinematicsSolvable(task=t, max_iter=2000, max_n_tries=100, check_static_torques=True)
