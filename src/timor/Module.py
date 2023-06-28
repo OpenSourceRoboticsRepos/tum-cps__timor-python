@@ -458,7 +458,7 @@ class ModulesDB(SingleSet, JSONable_mixin):
         if validate:
             _, validator = get_schema_validator(schema_dir.joinpath("ModuleSchema.json"))
             if not validator.is_valid(data):
-                logging.debug(f"Errors: {tuple(validator.iter_errors(data))}")
+                logging.warning(f"Errors: {tuple(validator.iter_errors(data))}")
                 raise ValueError("modules.json invalid.")
         db = cls(name=name, **{k: data[k] for k in data if k != "modules"})
 

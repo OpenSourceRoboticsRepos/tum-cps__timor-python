@@ -117,7 +117,7 @@ class Task(JSONable_mixin):
         if 'header' not in content or 'ID' not in content['header']:
             raise ValueError(f"Content of {filepath} describing task does not contain an ID.")
         id = content['header']['ID']
-        if not filepath.match(f"**/{id}.json"):
+        if not filepath.expanduser().absolute().match(f"**/{id}.json"):
             raise ValueError(f"Filepath {filepath} of task does not end in ID {id}")
         # Only keep parts of abs path before ID
         return Path(*filepath.with_suffix("").parts[:-len(Path(id).parts)])
@@ -131,7 +131,7 @@ class Task(JSONable_mixin):
         """
         _, validator = get_schema_validator(schema_dir.joinpath("TaskSchema.json"))
         if not validator.is_valid(d):
-            logging.debug(f"Errors: {tuple(validator.iter_errors(d))}")
+            logging.warning(f"Errors: {tuple(validator.iter_errors(d))}")
             raise ValueError("task.json invalid.")
         content = deepcopy(d)  # Make sure we don't modify the original data while popping items
         header = TaskHeader(**{key: arg for key, arg in content.pop('header').items()})
