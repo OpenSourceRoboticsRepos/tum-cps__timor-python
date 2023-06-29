@@ -5,7 +5,7 @@ from abc import ABC, abstractmethod
 import contextlib
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Collection, Dict, Generator, Iterable, List, Tuple, Type, Union
+from typing import Collection, Dict, Generator, Iterable, List, Sequence, Tuple, Type, Union
 
 import numpy as np
 
@@ -496,17 +496,24 @@ def assert_filters_compatible(filters: Iterable[Type[AssemblyFilter]]) -> None:
         requirements_given.extend(filter_class.provides)
 
 
-def default_filters(t: Task.Task) -> Tuple[AssemblyFilter, ...]:
-    """Returns the default filters."""
+def default_filters(t: Task.Task) -> Tuple[RobotCreationFilter, InverseKinematicsSolvable, InverseKinematicsSolvable]:
+    """
+    Default filters for assembly planning.
+
+    These filters are designed to handle various aspects of robot manipulation and can be used as a starting point for
+    configuring the system.
+
+    :param t: The task to be evaluated.
+    """
     create_robot = RobotCreationFilter()
     ik_simple = InverseKinematicsSolvable(ignore_self_collision=True, max_iter=150, max_n_tries=3)
-    ik_complex = InverseKinematicsSolvable(task=t, max_iter=5000, max_n_tries=100, check_static_torques=True)
+    ik_complex = InverseKinematicsSolvable(task=t, max_iter=2000, max_n_tries=100, check_static_torques=True)
     return create_robot, ik_simple, ik_complex
 
 
-def run_filters(fil: Iterable[AssemblyFilter],
+def run_filters(fil: Sequence[AssemblyFilter],
                 assembly: ModuleAssembly,
-                t: Task.Task) -> Tuple[bool, IntermediateFilterResults]:
+                t: Task.Task) -> Tuple[IntermediateFilterResults, bool]:
     """
     Runs a sequence of filters on an assembly.
 
@@ -521,21 +528,5 @@ def run_filters(fil: Iterable[AssemblyFilter],
         with results.allow_changes():
             # TODO: Jonathan.
             if not fltr.check(assembly, t, results):
-                return False, results
-    return True, results
-
-
-def eval_with_filters(assembly: ModuleAssembly, t: Task.Task,
-                      fil: Tuple[AssemblyFilter, ...],
-                      verbose: bool = False) -> Tuple[IntermediateFilterResults, int]:
-    """Evaluates whether the assembly is a valid solution for the task.
-
-    :param assembly: The assembly to evaluate
-    :param t: The task to evaluate the assembly for
-    :param fil: The filters to apply to the assembly in evaluation
-    :param verbose: Whether to print information to the console
-    """
-    success, results = run_filters(fil, assembly, t)
-    if verbose:
-        raise NotImplementedError("Verbose mode not implemented")
-    return results, success
+                return results, False
+    return results, True
