@@ -97,7 +97,9 @@ def map2path(p: Union[str, Path]) -> Path:
     """Maps strings to paths, but does nothing else s.t. e.g. Django paths are not casted."""
     if isinstance(p, str):
         return Path(p)
-    return p.expanduser()
+    if hasattr(p, 'expanduser'):
+        return p.expanduser()
+    return p
 
 
 def clean_caches():
