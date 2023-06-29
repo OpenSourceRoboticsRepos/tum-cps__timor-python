@@ -35,7 +35,7 @@ class GA:
     """
 
     # Define toolbox-level default hyperparameters which can be overwritten by user preferences.
-    hp: dict = {'population_size': 30,
+    hp: dict = {'population_size': 200,
                 'num_generations': 1,
                 'mutation_probability': 0.237,
                 'num_parents_mating': 5,
@@ -348,9 +348,9 @@ if __name__ == '__main__':
     # task = Task.Task.from_json_file(Path(__file__).parent.parent.parent.parent.joinpath(task_file), None)
     tasks = prepare_tasks(testing=False, difficulty="easy", n_training_tasks=1)
 
-    # for debugging
-    robots = {}         # store [dof, cycleTime, QDist, energy] for each robot in gen 1
-    robot_idx = 0
+    with open('cost_scores.csv', 'w') as csv_file:  
+        writer = csv.writer(csv_file)
+        writer.writerow(["idx", "dof", "cycleTime", "QDist", "energy"])
 
     for idx, task in enumerate(tasks):
         filters = default_filters(task)
@@ -381,7 +381,9 @@ if __name__ == '__main__':
                 energy_cost = CostFunctions.MechanicalEnergy().evaluate(solution_trajectory)
 
                 # debugging
-                robots[solution_idx] = {"dof": assembly.nJoints, "cycleTime": cycle_cost, "QDist": qdist_cost, "energy": energy_cost}
+                with open('cost_scores.csv', 'a+') as csv_file:  
+                    writer = csv.writer(csv_file)
+                    writer.writerow([solution_idx, assembly.nJoints, cycle_cost, qdist_cost,energy_cost])
 
                 return 1 / cost.evaluate(solution_trajectory)
             else:
@@ -442,16 +444,10 @@ if __name__ == '__main__':
         ga = GA('modrob-gen2')
         ga_ins = ga.optimize(_trajectory_based_fitness_func)
         # ga.visualize_solution(idx=idx)
-
-    # debugging
-    with open('cost_scores.csv', 'w') as csv_file:  
-        writer = csv.writer(csv_file)
-        for key, value in robots.items():
-            writer.writerow([key, value])
         
-    # visualize the best solution
-    best_solution = ga_ins.best_solutions[0]
-    viz = task.visualize()
-    best_assembly = ga.pre_computation_fitness(best_solution)
-    best_robot = best_assembly.to_pin_robot()
-    best_robot.visualize(viz)
+    # # visualize the best solution
+    # best_solution = ga_ins.best_solutions[0]
+    # viz = task.visualize()
+    # best_assembly = ga.pre_computation_fitness(best_solution)
+    # best_robot = best_assembly.to_pin_robot()
+    # best_robot.visualize(viz)
