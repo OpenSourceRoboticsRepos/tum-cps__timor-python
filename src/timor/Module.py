@@ -49,6 +49,10 @@ class ModuleHeader(TypedHeader):
     affiliation: List[str] = TypedHeader.string_list_factory()
     cost: float = 0.
 
+    def __hash__(self):
+        """Hash the header by hashing the unique ID and name."""
+        return hash((self.ID, self.name))
+
 
 class ModuleBase(abc.ABC, JSONable_mixin):
     """Base class for any robot module."""
@@ -80,14 +84,6 @@ class ModuleBase(abc.ABC, JSONable_mixin):
         self._joints: JointSet = JointSet(joints)
         self._check_unique_connectors()
         self._module_graph: nx.DiGraph = self._build_module_graph()
-
-    def __copy__(self):
-        """Disable builtin copy, there should be no use case for two instances of a module with the same ID."""
-        raise NotImplementedError("Use custom module copy function and provide an ID suffix")
-
-    def __str__(self):
-        """String representation for the module."""
-        return f"Module {self.name}, ID: {self.id}"
 
     @property
     def connectors_by_own_id(self) -> Dict[str, Connector]:
@@ -157,6 +153,74 @@ class ModuleBase(abc.ABC, JSONable_mixin):
         """Returns the unique name of this module."""
         return self.header.name
 
+    def can_connect(self, other: ModuleBase) -> bool:
+        """Returns true if at least one of the connectors of this module matches at least one connector of other"""
+        return any(this_con.connects(other_con) for this_con, other_con
+                   in itertools.product(self.available_connectors.values(), other.available_connectors.values()))
+
+    def copy(self, suffix: str) -> ModuleBase:
+        """
+        Copies a module, but changes the id of the copy.
+
+        :param suffix: Suffix to add to the copies' id. Necessary, to distinguish original and copy
+        :return: A functional copy of this module with altered ID
+        """
+        new_header = ModuleHeader(
+            ID=self.id + suffix,
+            name=self.name + suffix,
+            author=self.header.author, email=self.header.email, affiliation=self.header.affiliation
+        )
+        new_bodies = BodySet(copy.copy(body) for body in self.bodies)
+        bodies_by_id = {body.id: body for body in new_bodies}
+        new_joints = JointSet()
+        for jnt in self.joints:
+            new = copy.copy(jnt)
+            new.parent_body = bodies_by_id[new.parent_body.id]
+            new.child_body = bodies_by_id[new.child_body.id]
+            new_joints.add(new)
+        return self.__class__(new_header, new_bodies, new_joints)
+
+    def debug_visualization(self,
+                            viz: pin.visualize.MeshcatVisualizer = None,
+                            show_com: bool = True,
+                            base_placement: np.array = Transformation.neutral()
+                            ) -> pin.visualize.MeshcatVisualizer:  # pragma: no cover
+        """
+        Do not use this method in proper environment visualizations
+
+        :param viz: MeshcatVisualizer to show debug information in
+        :param show_com: show center of mass frame
+        :param base_placement: where to show this module in the global frame
+        :return: visualizer object (keep if you want to add more to this)
+        """
+        base_connectors = [c for c in self.available_connectors.values() if c.type == 'base']
+        if len(base_connectors) == 0:
+            # Usually single female is connector closer to base
+            base_connectors = [c for c in self.available_connectors.values() if c.gender is Gender.female]
+        if len(base_connectors) >= 1:
+            base_connector_id = (0, base_connectors[0].own_id)
+            tmp_ass = ModuleAssembly(ModulesDB([self]), [self.id], (), base_connector_id)
+        else:  # Otherwise, any connector can be fixed to environment
+            base_connector_id = (0, list(self.available_connectors)[0][2])
+            tmp_ass = ModuleAssembly(ModulesDB([self]), [self.id], (), base_connector_id)
+
+        return tmp_ass.to_pin_robot(add_com_frames=show_com, base_placement=base_placement).visualize(viz, 'full')
+
+    def to_json_data(self) -> Dict:
+        """
+        Write a json in that fully describes this module.
+
+        :return: Returns the module specification in a json-ready dictionary
+        """
+        header = self.header.asdict()
+        header['date'] = header['date'].strftime(DEFAULT_DATE_FORMAT)
+
+        return {
+            'header': header,
+            'bodies': [body.to_json_data() for body in sorted(self.bodies, key=lambda b: b.id)],
+            'joints': [joint.to_json_data() for joint in sorted(self.joints, key=lambda j: j.id)]
+        }
+
     def _build_module_graph(self) -> nx.DiGraph:
         """Builds the directed graph of atomic module elements. See module_graph property for more information."""
         G_m = nx.DiGraph()
@@ -185,72 +249,23 @@ class ModuleBase(abc.ABC, JSONable_mixin):
         if max(counter.values()) > 1:
             raise err.UniqueValueError("A module cannot contain multiple connectors with the same id.")
 
-    def copy(self, suffix: str) -> ModuleBase:
-        """
-        Copies a module, but changes the id of the copy.
+    def __copy__(self):
+        """Disable builtin copy, there should be no use case for two instances of a module with the same ID."""
+        raise NotImplementedError("Use custom module copy function and provide an ID suffix")
 
-        :param suffix: Suffix to add to the copies' id. Necessary, to distinguish original and copy
-        :return: A functional copy of this module with altered ID
-        """
-        new_header = ModuleHeader(
-            ID=self.id + suffix,
-            name=self.name + suffix,
-            author=self.header.author, email=self.header.email, affiliation=self.header.affiliation
-        )
-        new_bodies = BodySet(copy.copy(body) for body in self.bodies)
-        bodies_by_id = {body.id: body for body in new_bodies}
-        new_joints = JointSet()
-        for jnt in self.joints:
-            new = copy.copy(jnt)
-            new.parent_body = bodies_by_id[new.parent_body.id]
-            new.child_body = bodies_by_id[new.child_body.id]
-            new_joints.add(new)
-        return self.__class__(new_header, new_bodies, new_joints)
+    def __eq__(self, other):
+        """Equality check for modules. Two modules are equal if they have the same header, bodies, names, and joints."""
+        if not isinstance(other, ModuleBase):
+            return NotImplemented
+        return self.header == other.header and self.bodies == other.bodies and self.joints == other.joints
 
-    def debug_visualization(self,  # pragma: no cover
-                            viz: pin.visualize.MeshcatVisualizer = None,
-                            show_com: bool = True,
-                            base_placement: np.array = Transformation.neutral()) -> pin.visualize.MeshcatVisualizer:
-        """
-        Do not use this method in proper environment visualizations
+    def __hash__(self):
+        """Custom hash function for modules that should be uniquely determined by their ID."""
+        return hash(self.id)
 
-        :param viz: MeshcatVisualizer to show debug information in
-        :param show_com: show center of mass frame
-        :param base_placement: where to show this module in the global frame
-        :return: visualizer object (keep if you want to add more to this)
-        """
-        base_connectors = [c for c in self.available_connectors.values() if c.type == 'base']
-        if len(base_connectors) == 0:
-            # Usually single female is connector closer to base
-            base_connectors = [c for c in self.available_connectors.values() if c.gender is Gender.female]
-        if len(base_connectors) >= 1:
-            base_connector_id = (0, base_connectors[0].own_id)
-            tmp_ass = ModuleAssembly(ModulesDB([self]), [self.id], (), base_connector_id)
-        else:  # Otherwise, any connector can be fixed to environment
-            base_connector_id = (0, list(self.available_connectors)[0][2])
-            tmp_ass = ModuleAssembly(ModulesDB([self]), [self.id], (), base_connector_id)
-
-        return tmp_ass.to_pin_robot(add_com_frames=show_com, base_placement=base_placement).visualize(viz, 'full')
-
-    def can_connect(self, other: ModuleBase) -> bool:
-        """Returns true if at least one of the connectors of this module matches at least one connector of other"""
-        return any(this_con.connects(other_con) for this_con, other_con
-                   in itertools.product(self.available_connectors.values(), other.available_connectors.values()))
-
-    def to_json_data(self) -> Dict:
-        """
-        Write a json in that fully describes this module.
-
-        :return: Returns the module specification in a json-ready dictionary
-        """
-        header = self.header.asdict()
-        header['date'] = header['date'].strftime(DEFAULT_DATE_FORMAT)
-
-        return {
-            'header': header,
-            'bodies': [body.to_json_data() for body in sorted(self.bodies, key=lambda b: b.id)],
-            'joints': [joint.to_json_data() for joint in sorted(self.joints, key=lambda j: j.id)]
-        }
+    def __str__(self):
+        """String representation for the module."""
+        return f"Module {self.name}, ID: {self.id}"
 
 
 class AtomicModule(ModuleBase):
@@ -390,40 +405,6 @@ class ModulesDB(SingleSet, JSONable_mixin):
         super().__init__(*modules)
         self._name = name
         self._model_generation_kwargs = model_generation_kwargs
-
-    def __contains__(self, item: ModuleBase) -> bool:
-        """
-        If a new module should be added to a Module DB, the following properties must be preserved:
-
-        (All of the below holds for modules and their sub-modules and their sub-sub-modules, and...
-        to keep it short, all of those are just described as "modules")
-
-          * All module IDs in the DB are unique
-          * All module names in the DB are unique
-          * All JointIDs in the DB are unique
-          * All BodyIDs in the DB are unique
-          * All ConnectorIDs in the DB are unique
-
-        :param item: A module
-        :return: Boolean indicator whether the module OR ANY OF THE INHERENT IDs are already in the DB
-        """
-        if item.id in self.all_module_ids:
-            return True
-        if item.name in self.all_module_names:
-            return True
-        if item.bodies.intersection(self.all_bodies):
-            return True
-        if item.joints.intersection(self.all_joints):
-            return True
-        return False
-
-    def __setstate__(self, state):
-        """
-        Overwrite jsonable; most is handled by __reduce__ and python internal set
-
-        just need to set helper properties
-        """
-        self.__dict__.update(state)
 
     def add(self, element: AtomicModule) -> None:
         """
@@ -612,9 +593,9 @@ class ModulesDB(SingleSet, JSONable_mixin):
             G.add_edge(mod_b, mod_a, connectors=(con_b, con_a))
         return G
 
-    def debug_visualization(self,  # pragma: no cover
+    def debug_visualization(self,
                             viz: pin.visualize.MeshcatVisualizer = None,
-                            stride: float = 1) -> pin.visualize.MeshcatVisualizer:
+                            stride: float = 1) -> pin.visualize.MeshcatVisualizer:  # pragma: no cover
         """
         Show debug visualization of all contained modules (show them in a square array)
 
@@ -633,6 +614,48 @@ class ModulesDB(SingleSet, JSONable_mixin):
                 viz=viz, base_placement=spatial.homogeneous((stride * math.floor(i / cols), stride * i % cols, 0)))
 
         return viz
+
+    def __contains__(self, item: ModuleBase) -> bool:
+        """
+        If a new module should be added to a Module DB, the following properties must be preserved:
+
+        (All of the below holds for modules and their sub-modules and their sub-sub-modules, and...
+        to keep it short, all of those are just described as "modules")
+
+          * All module IDs in the DB are unique
+          * All module names in the DB are unique
+          * All JointIDs in the DB are unique
+          * All BodyIDs in the DB are unique
+          * All ConnectorIDs in the DB are unique
+
+        :param item: A module
+        :return: Boolean indicator whether the module OR ANY OF THE INHERENT IDs are already in the DB
+        """
+        if item.id in self.all_module_ids:
+            return True
+        if item.name in self.all_module_names:
+            return True
+        if item.bodies.intersection(self.all_bodies):
+            return True
+        if item.joints.intersection(self.all_joints):
+            return True
+        return False
+
+    def __eq__(self, other):
+        """Two DBs are equal if they contain the same modules, have the same name, and generate the same robot model."""
+        if not isinstance(other, ModulesDB):
+            return NotImplemented
+        return self.name == other.name \
+            and self.default_model_generation_kwargs == other.default_model_generation_kwargs \
+            and super().__eq__(other)
+
+    def __setstate__(self, state):
+        """
+        Overwrite jsonable; most is handled by __reduce__ and python internal set
+
+        just need to set helper properties
+        """
+        self.__dict__.update(state)
 
 
 class ModuleAssembly(JSONable_mixin):
@@ -780,12 +803,6 @@ class ModuleAssembly(JSONable_mixin):
                 child_bodies[collision.parentJoint]._visual = \
                     ComposedGeometry((child_bodies[collision.parentJoint].visual, vg))
                 continue
-
-            def find_unique_child(tree, search_term):
-                candidates = tree.findall(search_term)
-                if len(candidates) != 1:
-                    raise IndexError(f"Search term \"{search_term}\" not unique: {candidates}")
-                return candidates[0]
 
             inertia = robot.model.inertias[collision.parentJoint]
             child_bodies[collision.parentJoint] = Body(body_id=collision.name, collision=cg, visual=vg, inertia=inertia)
@@ -1071,7 +1088,7 @@ class ModuleAssembly(JSONable_mixin):
         mod_b = self.module_instances[mod_b]
         return {connection for connection in self.connections if (mod_a in connection and mod_b in connection)}
 
-    def plot_graph(self):
+    def plot_graph(self):  # pragma: no cover
         """Draws the assembly graph."""
         G = self.assembly_graph
         plt.subplots(figsize=(12, 12))
@@ -1127,7 +1144,7 @@ class ModuleAssembly(JSONable_mixin):
                 'moduleConnection': module_connections,
                 # For now assumed only one base
                 'baseConnection': [(self.internal_module_ids.index(self.base_module.id), self.base_connector.id[2], 0)],
-                'basePose': [self.robot.placement.homogeneous]}
+                'basePose': [self.robot.placement.to_json_data()]}
 
     def to_pin_robot(self,
                      base_placement: TransformationLike = Transformation.neutral(),
@@ -1136,7 +1153,10 @@ class ModuleAssembly(JSONable_mixin):
         """
         Creates a pinocchio robot from a module tree
 
-        :param base_placement: placement for the (single) base connector as 4x4 hom. transformation
+        :param base_placement: Relative placement of the base in the world frame -- attention! This is not the placement
+            for the "base connector" which is pointing "away" from the base, but it is the base connector placement
+            rotated by 180° degrees around its x-axis. This way, an identity "base placement" (for the typical DB)
+            corresponds to a base standing upright on the ground, centered in (0, 0, 0).
         :param add_com_frames: Add frames for the center of mass of each Body
         :param ignore_collisions: Should be one of 'rigid', 'via_joint' or 'rigid_via_joint'. This argument defines,
             which pairs of bodies of the robot are IGNORED when checking for collisions. All possible collision pairs
@@ -1192,9 +1212,9 @@ class ModuleAssembly(JSONable_mixin):
                                                 parent_joints[successor.id],
                                                 frames[successor.id],
                                                 pin.SE3((
-                                                        Transformation(transforms[successor.id]) @
-                                                        Transformation.from_translation(successor.inertia.lever)
-                                                        ).homogeneous),
+                                                    Transformation(transforms[successor.id]) @
+                                                    Transformation.from_translation(successor.inertia.lever)
+                                                ).homogeneous),
                                                 pin.FrameType.OP_FRAME))
                         frames[successor.id + ("CoM",)] = new_frame
                         parent_joints[successor.id + ("CoM",)] = parent_joints[successor.id]
@@ -1484,6 +1504,30 @@ class ModuleAssembly(JSONable_mixin):
             raise ValueError(f"Not every module in the assembly seems to be connect!\n"
                              f"Connected: {len(seen_modules)}\n"
                              f"Modules in the assembly: {len(self.module_instances)}")
+
+    def _deterministic_connections(self) -> Tuple[Tuple[ModuleBase, Connector, ModuleBase, Connector], ...]:
+        """
+        Returns the connections in a deterministic order, so that the assembly can be hashed and compared.
+        """
+        return tuple(sorted(self.connections, key=lambda x: tuple(el.id for el in x)))
+
+    def __eq__(self, other):
+        """
+        Two assemblies are basically equal when they describe the same robot with equal modules.
+
+        Equality is given by equal connections (which implies equal connectors and modules) and equal kwargs for the
+        model generation: This means that equal assemblies must not necessarily be constructed from modules coming from
+        the same DB. However, all modules must be equal and the resulting robots must have the same kinematic, dynamic,
+        and geometric properties.
+        """
+        if not isinstance(other, ModuleAssembly):
+            return False
+        return self.connections == other.connections \
+            and self.db.default_model_generation_kwargs == other.db.default_model_generation_kwargs
+
+    def __hash__(self):
+        """Hash is based on the connections, as they are the defining property of an assembly."""
+        return hash(self._deterministic_connections())
 
     def __getstate__(self):
         """Used for pickling"""
