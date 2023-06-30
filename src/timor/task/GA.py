@@ -19,7 +19,7 @@ from timor.configuration_search.AssemblyFilter import default_filters, run_filte
 from timor.task import CostFunctions
 from timor.task import Solution
 from timor.task import Task
-from timor.utilities import logging, module_classification
+from timor.utilities import logging, module_classification, visualization
 
 
 class GA:
@@ -35,7 +35,7 @@ class GA:
     """
 
     # Define toolbox-level default hyperparameters which can be overwritten by user preferences.
-    hp: dict = {'population_size': 200,
+    hp: dict = {'population_size': 10,
                 'num_generations': 1,
                 'mutation_probability': 0.237,
                 'num_parents_mating': 5,
@@ -326,7 +326,7 @@ class GA:
         self._last_ga_instance = ga_instance
         return ga_instance
 
-    def visualize_solution(self, **kwargs):
+    def visualize_fitness_history(self, **kwargs):
         """Visualize the fitness values over generations."""
         if self._last_ga_instance is None:
             logging.warning('No GA instance has been run yet.')
@@ -365,13 +365,17 @@ if __name__ == '__main__':
 
         def _trajectory_based_fitness_func(assembly: ModuleAssembly, ga_instance: pygad.GA, solution_idx: int) -> float:
             """Fitness function for the genetic algorithm."""
+            # gathered from initial population
+            mean_cycle_time = 12.08
+            mean_qdist = 43.42
+            mean_energy = 1123.62
 
             planner = SimpleHierarchicalPlanner(task=task, assembly=assembly, filters=filters)
             trajectory = planner.solve(assembly=assembly, stop_early=True)
             # TODO check if trajectory is valid
             #   -> if using OMPL, trajectory should be valid
             if trajectory is not None:
-                cost = CostFunctions.CycleTime() + CostFunctions.QDist() + CostFunctions.MechanicalEnergy()   # add RobotMass() ?
+                cost = CostFunctions.CycleTime() / mean_cycle_time + CostFunctions.QDist() / mean_qdist + CostFunctions.MechanicalEnergy() / mean_energy  # add RobotMass() ?
                 header = Solution.SolutionHeader(taskID=task.id)
                 solution_trajectory = Solution.SolutionTrajectory(header=header, trajectory=trajectory, task=task, assembly=assembly, cost_function=cost)
                 # TODO pseudo-normalization
@@ -388,6 +392,7 @@ if __name__ == '__main__':
                 return 1 / cost.evaluate(solution_trajectory)
             else:
                 # give flat penalty
+                # TODO give score based on fine-grained filter results?
                 return 1 / float('inf')
             
         def _enhanced_fitness_func(assembly: ModuleAssembly, ga_instance: pygad.GA, solution_idx: int) -> float:
@@ -443,11 +448,15 @@ if __name__ == '__main__':
 
         ga = GA('modrob-gen2')
         ga_ins = ga.optimize(_trajectory_based_fitness_func)
-        # ga.visualize_solution(idx=idx)
-        
-    # # visualize the best solution
-    # best_solution = ga_ins.best_solutions[0]
-    # viz = task.visualize()
-    # best_assembly = ga.pre_computation_fitness(best_solution)
-    # best_robot = best_assembly.to_pin_robot()
-    # best_robot.visualize(viz)
+        # ga.visualize_fitness_history(idx=idx)
+    
+    assembly = ga._pre_computation_fitness(ga_ins.best_solutions[0])
+    robot = assembly.to_pin_robot()
+    planner = SimpleHierarchicalPlanner(task=task, assembly=assembly, filters=filters)
+    trajectory = planner.solve(assembly=assembly, stop_early=True)
+
+    if trajectory is not None:
+        viz = task.visualize()
+        visualization.animation(robot=robot, q=trajectory.q, dt=0.1, visualizer=viz)
+        input("Press Enter to continue...")
+
