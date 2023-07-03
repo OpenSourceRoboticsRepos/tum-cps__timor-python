@@ -312,7 +312,7 @@ class Task(JSONable_mixin):
             for goal in self.goals:
                 if type(goal) is Goals.ReturnTo:
                     continue  # Cannot be visualized in a task
-                goal.visualize(viz, scale=0.2)
+                goal.visualize(viz, scale=0.2, show_name=True)
 
         if show_constraints:
             for constraint in self.constraints:

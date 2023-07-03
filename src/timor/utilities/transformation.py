@@ -9,6 +9,7 @@ import numpy as np
 import pinocchio as pin
 from scipy.spatial.transform import Rotation
 
+import meshcat.geometry
 from timor.utilities import logging, spatial
 from timor.utilities import errors as err
 from timor.utilities.jsonable import JSONable_mixin
@@ -354,7 +355,8 @@ class Transformation(JSONable_mixin):
         return self.__str__(3)
 
     def visualize(self, viz: 'pin.visualize.MeshcatVisualizer', name: str,
-                  scale: float = 1., text: Optional[str] = None):  # pragma: no cover
+                  scale: float = 1., text: Optional[str] = None,
+                  text_color: str = 'white', background_color: str = 'blue'):  # pragma: no cover
         """
         Draws this placement inside the visualizer object
 
@@ -362,6 +364,8 @@ class Transformation(JSONable_mixin):
         :param name: label to add geometry to viewer under (overwrites existing!)
         :param scale: Size in meter of each axis of placement
         :param text: Optional descriptive text put next to placement
+        :param text_color: Color of text
+        :param background_color: Color of background of text
         """
         import timor.utilities.visualization
 
@@ -369,7 +373,8 @@ class Transformation(JSONable_mixin):
         viz.viewer[name].set_object(geom)
 
         if text:
-            text_geom = timor.utilities.visualization.scene_text(text, font_size=100, size=scale)
+            text_geom = meshcat.geometry.BillboardObject(text, base_width=100, size=32, global_scale=scale * 0.01,
+                                                         text_color=text_color, background_color=background_color)
             viz.viewer[f"{name}_text"].set_object(text_geom)
             viz.viewer[f"{name}_text"].set_transform(self.homogeneous)
 
