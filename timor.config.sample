@@ -7,7 +7,7 @@
 # All arguments declared here will be passed to timor.utilities.logging.basicConfig
 [LOGGING]
 filemode = a  # Append. This can also be 'w' to overwrite previous logs
-level = INFO
+level = ERROR
 filename = /tmp/timor.log  # If you do not provide a filename, stdout will be the logging destination
 
 

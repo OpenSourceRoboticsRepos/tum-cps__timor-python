@@ -956,6 +956,7 @@ class PinRobot(RobotBase):
                 kwargs['closest_translation_q'] = closest_translation
                 return random_restart(max_iter - i)
 
+        # todo check that ignore_self_collision is False
         if self.has_self_collision(q) and not kwargs.get('ignore_self_collision', False):
             logging.info("IK solution had self-collisions, re-try")
             if i < max_iter:
@@ -1094,13 +1095,13 @@ class PinRobot(RobotBase):
         request = CollisionRequest()
         result = CollisionResult()
 
-        # todo don't count self collisions
-        # if self.has_self_collision():
-        #     if return_at_first:
-        #         return True
-        #     collisions.append((self, self))
+        # todo don't count self collisions?
+        if self.has_self_collision():
+            if return_at_first:
+                return True
+            collisions.append((self, self))
 
-        geometries = [rco.geometry for rco in self.collision_objects if rco.parentJoint not in (0, 1)] # todo test if redundancy of if statement
+        geometries = [rco.geometry for rco in self.collision_objects if rco.parentJoint in (0, 1)] # todo test if redundancy of if statement
         for obstacle in task.obstacles:
             for (robot_geometry, omg), (t, geometry) in \
                     itertools.product(zip(geometries, self.collision_data.oMg), obstacle.collision.collision_data):

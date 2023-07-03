@@ -221,7 +221,7 @@ class GoalsFulfilledFraction(GoalsFulfilled):
         return super()._evaluate(solution) / len(solution.task.goals)
 
 
-class MechanicalEnergy(CostFunctionBase):
+class MechanicalEnergy(CostFunctionBase): # todo change name and add original
     """
     Calculate the energy provided by the motors to move the robot along the solution trajectory.
 
@@ -232,7 +232,21 @@ class MechanicalEnergy(CostFunctionBase):
 
     def _evaluate(self, solution: Solution.SolutionBase) -> float:
         """The integral of mechanical power over time in the solution."""
-        return solution.get_mechanical_energy(motor_inertia=True, friction=True)
+        collisions = solution.module_assembly.robot.has_collisions(solution.task)
+        collision_objects = solution.module_assembly.robot.collision_objects
+        j1_j2_collisions = [obj for obj in collision_objects if obj.parentJoint in (0, 1)]
+        _names = [a.name for a in j1_j2_collisions] # todo delete
+
+        mech_energy = solution.get_mechanical_energy(motor_inertia=True, friction=True)
+
+        if collisions and j1_j2_collisions: # strangely there are cases where they are not equal - should NOT be related to self collisions as I get: INFO:Timor:IK solution had self-collisions, re-try
+            print(f"J1 J2 COLLISION WITH mechENERGY {mech_energy * 1.5}") # todo delete stuff before return
+            if _names != ['105.105B-116.c0', '2.2_proximal.c0', '2.2_distal.c0', '2-1.2_proximal.c0']: # seems to be never the case
+                print(j1_j2_collisions)
+                c="check"
+            return mech_energy * 1.5 # todo optimize penalty, tested for test energy * 1.5 and +300 (-300 had no solution but 1.5 had many)
+        else:
+            return mech_energy
 
 
 class LinkSideMechanicalEnergy(CostFunctionBase):
