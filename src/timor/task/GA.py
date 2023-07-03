@@ -135,6 +135,60 @@ class GA:
                 return False
         return True
 
+    def mutation(self, offspring: np.ndarray, ga_instance: pygad.GA) -> np.ndarray:
+        """
+        Performs mutation on each chromosome of the offspring by randomly selecting a gene and replacing it.
+
+        The replacement is based on finding modules with the same connectors as the initial module, and the
+        replacement candidate is chosen randomly. Notice offspring contains "num" not "id".
+
+        :param offspring: The offspring to be mutated.
+        :param ga_instance: The instance of pygad.GA class.
+        """
+        for chromosome_idx in range(offspring.shape[0]):
+            random_gene_idx = np.random.choice(range(offspring.shape[1]))
+            gene_initial_num = offspring[chromosome_idx, random_gene_idx]
+            gene_initial_id = self.num2id[gene_initial_num]
+            replacement_candidates = self._find_modules_with_same_connectors(gene_initial_id)
+            gene_new_id = np.random.choice(replacement_candidates)
+            gene_new_num = self.id2num[gene_new_id]
+            offspring[chromosome_idx, random_gene_idx] = gene_new_num
+        return offspring
+
+    def optimize(self, fitness_function: Callable[[ModuleAssembly, pygad.GA, int], float], hp: dict = None) -> pygad.GA:
+        """
+        Optimize the solution for the GA solver.
+
+        Users can specify the hyperparameters for the GA. If not specified, the default hyperparameters will be used.
+        :param fitness_function: the fitness function for the GA. It should take three arguments: a ModuleAssembly
+            which is to be evaluated as well as the GA instance and the index of the solution in the population. It is
+            up to the user which of these arguments are used in the fitness function.
+        :param hp: Optional hyperparameters overriding the user and default hyperparameters.
+        """
+        if hp is None:
+            hp = {}
+        run_hp = deepcopy(self.hp)
+        run_hp.update(hp)
+
+        def fitness(_ga: pygad.GA, solution: List[int], solution_idx: int) -> float:
+            """Fitness function for the genetic algorithm."""
+            assembly = self._pre_computation_fitness(solution)
+            return fitness_function(assembly, _ga, solution_idx)
+
+        ga_instance = pygad.GA(
+            num_genes=self.gene_len,
+            fitness_func=fitness,
+            gene_space=self.gene_space,
+            gene_type=int,
+            initial_population=self._get_initial_population(run_hp.pop('population_size')),
+            crossover_type=self.single_crossover,
+            mutation_type=self.mutation,
+            **run_hp
+        )
+        ga_instance.run()
+        self._last_ga_instance = ga_instance
+        return ga_instance
+
     def single_crossover(self, parents: np.ndarray, offspring_size: Tuple, ga_instance: pygad.GA) -> np.ndarray:
         """
         Performs single-point crossover between parents to create new offspring.
@@ -165,6 +219,24 @@ class GA:
 
         return np.array(offspring)
 
+    def visualize_solution(self, show_figure: bool = True):
+        """
+        Visualize the fitness values over generations.
+
+        :param show_figure: Toggle call to plt.show() which might disable some figure manipulations.
+        """
+        if self._last_ga_instance is None:
+            logging.warning('No GA instance has been run yet.')
+            return
+        f, ax = plt.subplots(1, 1)
+        ax.plot(self._last_ga_instance.best_solutions_fitness)
+        ax.set_xlabel('Generation')
+        ax.set_ylabel('Fitness')
+        if show_figure:
+            plt.show()
+
+        return f
+
     def _find_modules_with_same_connectors(self, key: str) -> List[str]:
         """
         Serves as a helper function for mutation.
@@ -187,27 +259,7 @@ class GA:
                 modules_with_same_connectors.append(k)
         return modules_with_same_connectors
 
-    def mutation(self, offspring: np.ndarray, ga_instance: pygad.GA) -> np.ndarray:
-        """
-        Performs mutation on each chromosome of the offspring by randomly selecting a gene and replacing it.
-
-        The replacement is based on finding modules with the same connectors as the initial module, and the
-        replacement candidate is chosen randomly. Notice offspring contains "num" not "id".
-
-        :param offspring: The offspring to be mutated.
-        :param ga_instance: The instance of pygad.GA class.
-        """
-        for chromosome_idx in range(offspring.shape[0]):
-            random_gene_idx = np.random.choice(range(offspring.shape[1]))
-            gene_initial_num = offspring[chromosome_idx, random_gene_idx]
-            gene_initial_id = self.num2id[gene_initial_num]
-            replacement_candidates = self._find_modules_with_same_connectors(gene_initial_id)
-            gene_new_id = np.random.choice(replacement_candidates)
-            gene_new_num = self.id2num[gene_new_id]
-            offspring[chromosome_idx, random_gene_idx] = gene_new_num
-        return offspring
-
-    def _get_initial_population(self, population_size) -> List[Union[list, dict]]:
+    def _get_initial_population(self, population_size: int) -> List[Union[list, dict]]:
         """
         Generates the initial population for the genetic algorithm.
 
@@ -282,55 +334,3 @@ class GA:
         robot = map(self.num2id.get, solution)
         assembly = ModuleAssembly.from_serial_modules(self.db, robot)
         return assembly
-
-    def optimize(self, fitness_function: Callable[[ModuleAssembly, pygad.GA, int], float], hp: dict = None) -> pygad.GA:
-        """
-        Optimize the solution for the GA solver.
-
-        Users can specify the hyperparameters for the GA. If not specified, the default hyperparameters will be used.
-        :param fitness_function: the fitness function for the GA. It should take three arguments: a ModuleAssembly
-            which is to be evaluated as well as the GA instance and the index of the solution in the population. It is
-            up to the user which of these arguments are used in the fitness function.
-        :param hp: Optional hyperparameters overriding the user and default hyperparameters.
-        """
-        if hp is None:
-            hp = {}
-        run_hp = deepcopy(self.hp)
-        run_hp.update(hp)
-
-        def fitness(_ga: pygad.GA, solution: List[int], solution_idx: int) -> float:
-            """Fitness function for the genetic algorithm."""
-            assembly = self._pre_computation_fitness(solution)
-            return fitness_function(assembly, _ga, solution_idx)
-
-        ga_instance = pygad.GA(
-            num_genes=self.gene_len,
-            fitness_func=fitness,
-            gene_space=self.gene_space,
-            gene_type=int,
-            initial_population=self._get_initial_population(run_hp.pop('population_size')),
-            crossover_type=self.single_crossover,
-            mutation_type=self.mutation,
-            **run_hp
-        )
-        ga_instance.run()
-        self._last_ga_instance = ga_instance
-        return ga_instance
-
-    def visualize_solution(self, show_figure: bool = True):
-        """
-        Visualize the fitness values over generations.
-
-        :param show_figure: Toggle call to plt.show() which might disable some figure manipulations.
-        """
-        if self._last_ga_instance is None:
-            logging.warning('No GA instance has been run yet.')
-            return
-        f, ax = plt.subplots(1, 1)
-        ax.plot(self._last_ga_instance.best_solutions_fitness)
-        ax.set_xlabel('Generation')
-        ax.set_ylabel('Fitness')
-        if show_figure:
-            plt.show()
-
-        return f
