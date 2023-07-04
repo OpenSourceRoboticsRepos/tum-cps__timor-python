@@ -1136,7 +1136,7 @@ class ModuleAssembly(JSONable_mixin):
             - default: moduleOrder + moduleConnection + baseConnection
         :param module_db: Optional db if generated adhoc or to recycle already loaded
         """
-        db = module_db if module_db else ModulesDB.from_file(filepath='/home/friedrich/Desktop/mcs_featl/timor-python/src/cache/robots/modrob-gen2/modules.json', package_dir='/home/friedrich/Desktop/mcs_featl/timor-python/src/cache/robots/modrob-gen2') #from_name(d["moduleSet"])
+        db = module_db if module_db else ModulesDB.from_name(d["moduleSet"])
 
         if 'moduleConnection' not in d:
             warnings.warn("Module Order should be replaced by proper module arrangement definition",

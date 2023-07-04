@@ -27,7 +27,6 @@ def getLogger() -> root_logging.Logger:
 
 def setLevel(level):
     """Set the logger level."""
-    level = CRITICAL # todo delete
     getLogger().setLevel(level)
 
 

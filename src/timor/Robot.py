@@ -1095,13 +1095,12 @@ class PinRobot(RobotBase):
         request = CollisionRequest()
         result = CollisionResult()
 
-        # todo don't count self collisions?
         if self.has_self_collision():
             if return_at_first:
                 return True
             collisions.append((self, self))
 
-        geometries = [rco.geometry for rco in self.collision_objects if rco.parentJoint in (0, 1)] # todo test if redundancy of if statement
+        geometries = [rco.geometry for rco in self.collision_objects]
         for obstacle in task.obstacles:
             for (robot_geometry, omg), (t, geometry) in \
                     itertools.product(zip(geometries, self.collision_data.oMg), obstacle.collision.collision_data):
@@ -1422,13 +1421,13 @@ class PinRobot(RobotBase):
             self.model.inertias[idx] = inertia
         self.configuration = np.hstack([self.configuration, 0.])
 
-        if update_kinematics and update_home_collisions and idx in (1, 2):
+        if update_kinematics and update_home_collisions:
             self._update_kinematic()
             self._remove_home_collisions()
         elif update_kinematics:
             self._update_kinematic()
         else:
-            assert (not update_home_collisions) or (idx not in (1, 2)), "Cannot update geometries without updating kinematics"
+            assert not update_home_collisions, "Cannot update geometries without updating kinematics"
 
         if self.model.frames[self.tcp].name != 'TCP':
             # No dedicated TCP frame yet, so defaulting to most recently added joint

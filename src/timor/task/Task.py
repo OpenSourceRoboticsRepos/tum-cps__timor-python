@@ -114,9 +114,9 @@ class Task(JSONable_mixin):
         :param package_dir: The path to the package directory of contained mesh files.
         """
         _, validator = get_schema_validator(schema_dir.joinpath("TaskSchema.json"))
-        # if not validator.is_valid(d):
-        #     logging.debug(f"Errors: {tuple(validator.iter_errors(d))}")
-        #     raise ValueError("task.json invalid.")
+        if not validator.is_valid(d):
+            logging.debug(f"Errors: {tuple(validator.iter_errors(d))}")
+            raise ValueError("task.json invalid.")
         content = deepcopy(d)  # Make sure we don't modify the original data while popping items
         header = TaskHeader(**{key: arg for key, arg in content.pop('header').items()})
         obstacles = [Obstacle.from_json_data(

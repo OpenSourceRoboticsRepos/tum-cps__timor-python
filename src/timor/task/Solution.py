@@ -217,7 +217,7 @@ class SolutionBase(abc.ABC, JSONable_mixin):
 
     def _check_valid(self) -> bool:
         """
-        Returns true if all all constraints are fulfilled by this solution.
+        Returns true if all constraints are fulfilled by this solution.
 
         :note: add allGoalsFulfilled Constraint if you want to ensure all goals and their constraints are fulfilled
         """
