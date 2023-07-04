@@ -10,7 +10,7 @@ import networkx as nx
 import numpy as np
 import pygad
 
-from timor import AtomicModule, Connector, ModuleAssembly, ModulesDB
+from timor import Connector, ModuleAssembly, ModulesDB
 from timor.utilities import logging, module_classification
 
 
@@ -36,10 +36,6 @@ class GA:
                         'save_best_solutions': True,
                         'save_solutions': True
                         }
-    bases: Tuple[AtomicModule]
-    links: Tuple[AtomicModule]
-    joints: Tuple[AtomicModule]
-    eefs: Tuple[AtomicModule]
 
     def __init__(self, mod: Union[str, ModulesDB]):
         """
@@ -53,23 +49,22 @@ class GA:
             self.db: ModulesDB = mod
 
         # Divide the database into different types of modules.
-        self.bases, self.links, self.joints, self.eefs = map(
-            lambda DB: tuple(sorted(DB, key=lambda m: m.id)),
+        bases, links, joints, eefs = map(
+            lambda sub_db: tuple(sorted(sub_db, key=lambda m: m.id)),
             module_classification.divide_db_in_types(self.db)
         )
-        self.base_ids: Tuple[str, ...] = tuple(m.id for m in self.bases)
-        self.link_ids: Tuple[str, ...] = tuple(m.id for m in self.links)
-        self.joint_ids: Tuple[str, ...] = tuple(m.id for m in self.joints)
-        self.eef_ids: Tuple[str, ...] = tuple(m.id for m in self.eefs)
+        self.base_ids: Tuple[str, ...] = tuple(m.id for m in bases)
+        self.link_ids: Tuple[str, ...] = tuple(m.id for m in links)
+        self.joint_ids: Tuple[str, ...] = tuple(m.id for m in joints)
+        self.eef_ids: Tuple[str, ...] = tuple(m.id for m in eefs)
 
         # Transform num and id to each other. Notice that 'id' is the module property in the database while 'num' is the
         # index of the module in the database starting from 1.
-        self.num2id: dict = {i: m.id for i, m in zip(range(1, len(self.db) + 1),
-                                                     itertools.chain(self.bases, self.eefs, self.joints, self.links))}
+        self.num2id: dict = {i: _id for i, _id in enumerate(itertools.chain(
+            self.base_ids, self.joint_ids, self.link_ids, self.eef_ids))}
         self.id2num: dict = {ID: i for i, ID in self.num2id.items()}
 
         self.G: MultiDiGraph = self.db.connectivity_graph
-
         # The length of the initial genetic section, including a base, multiple links and joints, and an end effector.
         self.gene_len: int = 15
         # The probability of adding a joint in the func get_initial_population aiming to increase Dof of the robot.
@@ -272,10 +267,9 @@ class GA:
         """
         initial_population = []
         for _ in range(population_size):
-            # randomly choose a base and an end effector, and get the shortest path between them initially
-            B = self.db.by_id[random.choice(self.base_ids)]
-            E = self.db.by_id[random.choice(self.eef_ids)]
-            path = nx.shortest_path(self.G, B, E)
+            base = self.db.by_id[random.choice(self.base_ids)]
+            eef = self.db.by_id[random.choice(self.eef_ids)]
+            path = nx.shortest_path(self.G, base, eef)
             while len(path) < self.gene_len:
                 # return edge connecting the two modules in the randomly selected location
                 loc = random.randint(0, len(path) - 2)
@@ -285,42 +279,29 @@ class GA:
                     shortest_path = [[(path[loc], path[loc + 1], rand_edge)]]
                 else:
                     shortest_path = list(nx.all_simple_edge_paths(self.G, path[loc], path[loc + 1], cutoff=1))
-                # c_p,c_f are connectors on previous edges
-                c_p = self.G.edges[shortest_path[0][0]]['connectors'][0]
-                c_f = self.G.edges[shortest_path[0][0]]['connectors'][1]
-                # P_n,F_n are the modules that are connected to the previous and following modules
-                P_n = list(self.G.neighbors(path[0]))
-                F_n = list(self.G.neighbors(path[1]))
-                # shared_n are the modules that are shared by the two modules
-                shared_n = [m for m in P_n if m in F_n]
-                # remove the modules that are base or end effector modules.
-                shared_n = [m for m in shared_n if not any(
-                    con.type == 'eef' or con.type == 'base' for con in
-                    m.available_connectors.values())]
-                # shuffle the shared_n to avoid the same module being selected
-                random.shuffle(shared_n)
-                # loop through the shared_n and stops when the first joint is found
-                loc_joint = 0
-                for i in range(len(shared_n)):
-                    if shared_n[i].id in self.joint_ids:
-                        loc_joint = i
-                        break
-                if random.random() < self.prob_joint:
-                    shared_n = shared_n[loc_joint:] + shared_n[:loc_joint]
-                # loop through the shared_n to find the compatible module
-                for m in shared_n:
-                    # c1,c2 are connectors on X(inserted module)
+                connector_parent = self.G.edges[shortest_path[0][0]]['connectors'][0]
+                connector_child = self.G.edges[shortest_path[0][0]]['connectors'][1]
+                neighbors_parent = set(self.G.neighbors(path[0]))
+                neighbors_child = set(self.G.neighbors(path[1]))
+                shared = [m for m in neighbors_parent.intersection(neighbors_child)
+                          if not any(con.type in {'base', 'eef'} for con in m.available_connectors.values())]
+                random.shuffle(shared)
+                try_choose_joint = random.random() < self.prob_joint
+                if try_choose_joint:
+                    _shared = {m for m in shared if m.num_joints > 0}
+                    shared = _shared if len(_shared) > 0 else shared
+                for m in shared:
                     c_x1 = list(m.available_connectors.values())[0]
                     c_x2 = list(m.available_connectors.values())[1]
                     # check if the two connectors are compatible
-                    if (c_p.connects(c_x2) and c_f.connects(c_x1)) or (c_p.connects(c_x1) and c_f.connects(c_x2)):
+                    if (connector_parent.connects(c_x2) and connector_child.connects(c_x1)) \
+                            or (connector_parent.connects(c_x1) and connector_child.connects(c_x2)):
                         path.insert(1, m)
                         break
             for i in range(len(path)):
                 path[i] = self.id2num[path[i].id]
             initial_population.append(path)
 
-        # remove population_size from hp to avoid error in pygad
         return initial_population
 
     def _pre_computation_fitness(self, solution: List[int]) -> ModuleAssembly:

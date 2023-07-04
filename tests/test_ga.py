@@ -1,5 +1,4 @@
 import configparser
-import itertools
 from pathlib import Path
 import unittest
 
@@ -10,7 +9,6 @@ from timor import ModuleAssembly, ModulesDB
 from timor.configuration_search.AssemblyFilter import default_filters
 from timor.task import Task
 from timor.task.GA import GA
-from timor.utilities import module_classification
 
 
 class TestGAProperties(unittest.TestCase):
@@ -21,10 +19,6 @@ class TestGAProperties(unittest.TestCase):
         self.module = 'modrob-gen2'
         self.task_file = "tests/data/sample_tasks/simple/traj_1.json"
         self.db = ModulesDB.from_name(self.module)
-        self.bases, self.links, self.joints, self.eefs = map(lambda DB: sorted(DB, key=lambda m: m.id),
-                                                             module_classification.divide_db_in_types(self.db))
-        self.num2id: dict = {i: m.id for i, m in zip(range(1, len(self.db) + 1),
-                                                     itertools.chain(self.bases, self.eefs, self.joints, self.links))}
         self.task = Task.Task.from_json_file(Path(__file__).parent.parent.joinpath(self.task_file), None)
         self.filters = default_filters(self.task)
         self.hp = {'population_size': 10,
