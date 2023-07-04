@@ -249,7 +249,7 @@ class J1J2CollisionPenalty(CostFunctionBase):  # todo featl: add j3 and test
         j1_j2_collisions = [obj for obj in collision_objects if obj.parentJoint in (0, 1)]
 
         if collisions and j1_j2_collisions: # todo strangely collisions can be None and j1_j2 not None - should NOT be related to self collisions as I get: INFO:Timor:IK solution had self-collisions, re-try
-            return 100 # todo featl: test with different weight e.g. 1.5 (-300 had no solution but mechEnergy*1.5 had many)
+            return 100
         else:
             return 0
 
