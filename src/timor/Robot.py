@@ -956,7 +956,6 @@ class PinRobot(RobotBase):
                 kwargs['closest_translation_q'] = closest_translation
                 return random_restart(max_iter - i)
 
-        # todo check that ignore_self_collision is False
         if self.has_self_collision(q) and not kwargs.get('ignore_self_collision', False):
             logging.info("IK solution had self-collisions, re-try")
             if i < max_iter:
