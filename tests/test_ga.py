@@ -1,6 +1,7 @@
 import configparser
 import itertools
 from pathlib import Path
+import random
 import unittest
 
 import numpy as np
@@ -63,6 +64,43 @@ class TestGAProperties(unittest.TestCase):
         for i in self.ga_ins.initial_population:
             self.assertTrue(self.ga.check_offspring(i))
 
+    def test_initial_population_deterministic(self):
+        """Test if the initial population is deterministic provided a seed."""
+        np.random.seed(2022)
+        random.seed(2022)
+        first_pop = self.ga._get_initial_population(10)
+        np.random.seed(2022)
+        random.seed(2022)
+        second_pop = self.ga._get_initial_population(10)
+        self.assertEqual(first_pop, second_pop)
+
+    def test_mutation_deterministic(self):
+        """Test if mutation produces deterministic output provided a seed."""
+        # TODO test with setting seed after init population
+        init_assemblies = np.array(self.ga._get_initial_population(5))
+        np.random.seed(2022)
+        random.seed(2022)
+        mutated_1 = self.ga.mutation(init_assemblies, None)
+        np.random.seed(2022)
+        random.seed(2022)
+        mutated_2 = self.ga.mutation(init_assemblies, None)
+        self.assertTrue(np.array_equal(mutated_1, mutated_2))
+
+    def test_cost_deterministic(self):
+        """Test if cost based on trajectory computed with OMPL is determinsitc provided a seed."""
+        # TODO
+
+    def test_crossover_deterministic(self):
+        """Test if crossover produces deterministic output provided a seed."""
+        init_assemblies = np.array(self.ga._get_initial_population(5))
+        np.random.seed(2022)
+        random.seed(2022)
+        crossover_1 = self.ga.single_crossover(init_assemblies, init_assemblies.shape, None)
+        np.random.seed(2022)
+        random.seed(2022)
+        crossover_2 = self.ga.single_crossover(init_assemblies, init_assemblies.shape, None)
+        self.assertTrue(np.array_equal(crossover_1, crossover_2))
+
     def test_crossover(self):
         """Test if the functionality of single crossover is valid."""
         test_parents = self.ga_ins.initial_population
@@ -90,5 +128,19 @@ class TestGAProperties(unittest.TestCase):
             self.assertLessEqual(len(mutated_indices), 1)
 
 
+def test_mutation_deterministic():
+    """Test if mutation produces deterministic output provided a seed."""
+    ga = GA('modrob-gen2')
+    init_assemblies = np.array(ga._get_initial_population(5))
+    np.random.seed(2022)
+    random.seed(2022)
+    mutated_1 = ga.mutation(init_assemblies, None)
+    np.random.seed(2022)
+    random.seed(2022)
+    mutated_2 = ga.mutation(init_assemblies, None)
+    equal = np.array_equal(mutated_1, mutated_2)
+    equal = all(mutated_1[0] == mutated_2[0])
+
 if __name__ == '__main__':
-    unittest.main()
+    # unittest.main()
+    test_mutation_deterministic()

@@ -35,7 +35,7 @@ class GA:
     """
 
     # Define toolbox-level default hyperparameters which can be overwritten by user preferences.
-    hp: dict = {'population_size': 10,
+    hp: dict = {'population_size': 20,
                 'num_generations': 1,
                 'mutation_probability': 0.237,
                 'num_parents_mating': 5,
@@ -346,7 +346,7 @@ if __name__ == '__main__':
     logging.setLevel("WARNING")
     # task_file = 'user_study/task_seed_28.json'
     # task = Task.Task.from_json_file(Path(__file__).parent.parent.parent.parent.joinpath(task_file), None)
-    tasks = prepare_tasks(testing=False, difficulty="easy", n_training_tasks=1)
+    tasks = prepare_tasks(testing=True, difficulty="easy", n_training_tasks=1)
 
     with open('cost_scores.csv', 'w') as csv_file:  
         writer = csv.writer(csv_file)
@@ -365,21 +365,21 @@ if __name__ == '__main__':
 
         def _trajectory_based_fitness_func(assembly: ModuleAssembly, ga_instance: pygad.GA, solution_idx: int) -> float:
             """Fitness function for the genetic algorithm."""
-            # gathered from initial population
+            # gathered from initial population over one "easy" task
             mean_cycle_time = 12.08
             mean_qdist = 43.42
             mean_energy = 1123.62
 
+            # weights as used in Liu paper "Optimizing performance in automation through modular robots"
+            w_energy = 1
+            w_time = 0.2
+
             planner = SimpleHierarchicalPlanner(task=task, assembly=assembly, filters=filters)
             trajectory = planner.solve(assembly=assembly, stop_early=True)
-            # TODO check if trajectory is valid
-            #   -> if using OMPL, trajectory should be valid
             if trajectory is not None:
-                cost = CostFunctions.CycleTime() / mean_cycle_time + CostFunctions.QDist() / mean_qdist + CostFunctions.MechanicalEnergy() / mean_energy  # add RobotMass() ?
+                cost = CostFunctions.CycleTime() * w_time + CostFunctions.MechanicalEnergy() * w_energy
                 header = Solution.SolutionHeader(taskID=task.id)
                 solution_trajectory = Solution.SolutionTrajectory(header=header, trajectory=trajectory, task=task, assembly=assembly, cost_function=cost)
-                # TODO pseudo-normalization
-                #   * gather data from robots in first generation
                 cycle_cost = CostFunctions.CycleTime().evaluate(solution_trajectory)
                 qdist_cost = CostFunctions.QDist().evaluate(solution_trajectory)
                 energy_cost = CostFunctions.MechanicalEnergy().evaluate(solution_trajectory)
@@ -448,8 +448,10 @@ if __name__ == '__main__':
 
         ga = GA('modrob-gen2')
         ga_ins = ga.optimize(_trajectory_based_fitness_func)
+        # TODO log if task was solvable/ with what fitness
         # ga.visualize_fitness_history(idx=idx)
-    
+
+    # visualize trajectory of best solution
     assembly = ga._pre_computation_fitness(ga_ins.best_solutions[0])
     robot = assembly.to_pin_robot()
     planner = SimpleHierarchicalPlanner(task=task, assembly=assembly, filters=filters)
@@ -457,6 +459,7 @@ if __name__ == '__main__':
 
     if trajectory is not None:
         viz = task.visualize()
+        trajectory.visualize(viz=viz, assembly=assembly)
         visualization.animation(robot=robot, q=trajectory.q, dt=0.1, visualizer=viz)
         input("Press Enter to continue...")
 
