@@ -2,7 +2,7 @@ import configparser
 from copy import deepcopy
 import itertools
 import random
-from typing import Callable, Dict, List, Optional, Tuple, Union
+from typing import Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 from matplotlib import pyplot as plt
 from networkx import MultiDiGraph
@@ -10,7 +10,7 @@ import networkx as nx
 import numpy as np
 import pygad
 
-from timor import Connector, ModuleAssembly, ModulesDB
+from timor import ModuleAssembly, ModulesDB
 from timor.utilities import logging, module_classification
 
 
@@ -27,9 +27,11 @@ class GA:
     """
 
     # Define toolbox-level default hyperparameters which can be overwritten by user preferences.
-    hp_default: dict = {'population_size': 50,
-                        'num_generations': 20,
+    hp_default: dict = {'population_size': 20,
+                        'num_generations': 100,
+                        'num_genes': 12,
                         'mutation_probability': 0.2,
+                        'initial_prob_joint': .5,
                         'num_parents_mating': 5,
                         'keep_parents': 4,
                         'keep_elitism': 5,
@@ -37,16 +39,21 @@ class GA:
                         'save_solutions': True
                         }
 
-    def __init__(self, mod: Union[str, ModulesDB]):
+    def __init__(self, db: Union[str, ModulesDB]):
         """
         Set up the initial population and initializes the genetic optimizer.
 
-        :param mod: Either the name of the module or a module instance that will be analyzed.
+        :param db: Either the name of a ModulesDB or a ModulesDB instance that will be used for the GA. The operators
+        for the genetic optimization expect each module to have exactly two connectors -- if the DB contains any
+        modules with more or less connectors, this method will raise an error.
         """
-        if isinstance(mod, str):
-            self.db: ModulesDB = ModulesDB.from_name(mod)
-        elif isinstance(mod, ModulesDB):
-            self.db: ModulesDB = mod
+        if isinstance(db, str):
+            self.db: ModulesDB = ModulesDB.from_name(db)
+        elif isinstance(db, ModulesDB):
+            self.db: ModulesDB = db
+
+        if not all(len(m.available_connectors) == 2 for m in self.db):
+            raise ValueError('The GA optimizer only works for modules with exactly two connectors!')
 
         # Divide the database into different types of modules.
         bases, links, joints, eefs = map(
@@ -65,35 +72,7 @@ class GA:
         self.id2num: dict = {ID: i for i, ID in self.num2id.items()}
 
         self.G: MultiDiGraph = self.db.connectivity_graph
-        # The length of the initial genetic section, including a base, multiple links and joints, and an end effector.
-        self.gene_len: int = 15
-        # The probability of adding a joint in the func get_initial_population aiming to increase Dof of the robot.
-        self.prob_joint: float = 0.5
-
-        # Get gene space by initially adding the base, then the links and joints, finally the end effector.
-        self.gene_space: list = [[self.id2num[_id] for _id in self.base_ids]]
-        for _ in range(self.gene_len - 2):
-            self.gene_space.append([self.id2num[_id] for _id in self.joint_ids + self.link_ids])
-        self.gene_space.append([self.id2num[_id] for _id in self.eef_ids])
-
-        # Store connectors in a dictionary with the id as the key, with each id corresponding to two connectors.
-        self.id_to_connectors: Dict[str, List[Connector, Connector]] = {}
-        for connector in self.db.all_connectors:
-            id_num = connector.parent.in_module.id
-            # Check if the id is already in the dictionary.
-            # Notice that this particular part actually can work for more than 2 connectors.
-            if id_num in self.id_to_connectors:
-                self.id_to_connectors[id_num].append(connector)
-            else:
-                self.id_to_connectors[id_num] = [connector]
-
-        # Check the number of connectors for each key.
-        for key, value in self.id_to_connectors.items():
-            if len(value) != 2:
-                raise ValueError("Our module base only supports modules with exactly two connectors.")
-
         self.hp: Dict[str, any] = deepcopy(self.hp_default)
-
         # Get the hyperparameters from the config file. They will overwrite the class defaults if given.
         config = configparser.ConfigParser()
         config.read('timor.config')
@@ -109,6 +88,7 @@ class GA:
         Serves as a testing-helper function to check whether all the modules in an offspring can be connected.
 
         :param offspring: The offspring to be checked. Notice, offspring consists of "num", not "id".
+        :return: True of the offspring is valid, False otherwise.
         """
         id_list = tuple(map(self.num2id.get, offspring))
         used_connector = None
@@ -116,71 +96,93 @@ class GA:
         for i in range(len(id_list) - 1):
             curr_id = id_list[i]
             next_id = id_list[i + 1]
-            curr_connectors = self.id_to_connectors[curr_id]
-            next_connectors = self.id_to_connectors[next_id]
+            curr_connectors = self.db.by_id[curr_id].available_connectors.items()
+            next_connectors = self.db.by_id[next_id].available_connectors.items()
             found_connection = False
-            for curr_connector, next_connector in itertools.product(curr_connectors, next_connectors):
-                if curr_connector.id == used_connector:
+            for (cid, cc), (nid, nc) in itertools.product(curr_connectors, next_connectors):
+                if cid == used_connector:
                     continue
-                if curr_connector.connects(next_connector):
+                if cc.connects(nc):
                     found_connection = True
-                    used_connector = next_connector.id
+                    used_connector = nid
                     break
             if not found_connection:
                 return False
         return True
 
-    def mutation(self, offspring: np.ndarray, ga_instance: pygad.GA) -> np.ndarray:
+    def mutation(self, population: np.ndarray, ga_instance: pygad.GA) -> np.ndarray:
         """
         Performs mutation on each chromosome of the offspring by randomly selecting a gene and replacing it.
 
         The replacement is based on finding modules with the same connectors as the initial module, and the
         replacement candidate is chosen randomly. Notice offspring contains "num" not "id".
 
-        :param offspring: The offspring to be mutated.
+        :param population: The offspring to be mutated.
         :param ga_instance: The instance of pygad.GA class.
         """
-        for chromosome_idx in range(offspring.shape[0]):
-            random_gene_idx = np.random.choice(range(offspring.shape[1]))
-            gene_initial_num = offspring[chromosome_idx, random_gene_idx]
-            gene_initial_id = self.num2id[gene_initial_num]
-            replacement_candidates = self._find_modules_with_same_connectors(gene_initial_id)
+        mutate = np.where(np.random.random(population.shape) < ga_instance.mutation_probability)
+        offspring = population.copy()
+        for (i, j) in zip(*mutate):
+            gene_initial = self.num2id[offspring[i, j]]
+            replacement_candidates = self._find_modules_with_same_connectors(gene_initial)
             gene_new_id = np.random.choice(replacement_candidates)
             gene_new_num = self.id2num[gene_new_id]
-            offspring[chromosome_idx, random_gene_idx] = gene_new_num
+            offspring[i, j] = gene_new_num
         return offspring
 
-    def optimize(self, fitness_function: Callable[[ModuleAssembly, pygad.GA, int], float], hp: dict = None) -> pygad.GA:
+    def optimize(self,
+                 fitness_function: Callable[[ModuleAssembly, pygad.GA, int], float],
+                 hp: dict = None,
+                 sane_keyboard_interrupt: bool = True
+                 ) -> pygad.GA:
         """
-        Optimize the solution for the GA solver.
+        Perform optimization utilizing a GA by trying to optimize the fitness function over module assemblies.
 
         Users can specify the hyperparameters for the GA. If not specified, the default hyperparameters will be used.
         :param fitness_function: the fitness function for the GA. It should take three arguments: a ModuleAssembly
             which is to be evaluated as well as the GA instance and the index of the solution in the population. It is
             up to the user which of these arguments are used in the fitness function.
         :param hp: Optional hyperparameters overriding the user and default hyperparameters.
+        :param sane_keyboard_interrupt: If True, the GA will be stopped when a keyboard interrupt is received, but the
+            exception will not be raised.
         """
         if hp is None:
             hp = {}
         run_hp = deepcopy(self.hp)
         run_hp.update(hp)
 
+        if run_hp['num_genes'] < 3:
+            raise ValueError('The number of genes must be at least 3!')
+
+        gene_space: List[List[int]] = [[self.id2num[_id] for _id in self.base_ids]]
+        for _ in range(run_hp['num_genes'] - 2):
+            gene_space.append([self.id2num[_id] for _id in self.joint_ids + self.link_ids])
+        gene_space.append([self.id2num[_id] for _id in self.eef_ids])
+
         def fitness(_ga: pygad.GA, solution: List[int], solution_idx: int) -> float:
             """Fitness function for the genetic algorithm."""
             assembly = self._pre_computation_fitness(solution)
             return fitness_function(assembly, _ga, solution_idx)
 
+        initial_population = self._get_initial_population((run_hp.pop('population_size'), run_hp['num_genes']),
+                                                          run_hp.pop('initial_prob_joint'))
+
         ga_instance = pygad.GA(
-            num_genes=self.gene_len,
             fitness_func=fitness,
-            gene_space=self.gene_space,
+            gene_space=gene_space,
             gene_type=int,
-            initial_population=self._get_initial_population(run_hp.pop('population_size')),
+            initial_population=initial_population,
             crossover_type=self.single_crossover,
             mutation_type=self.mutation,
             **run_hp
         )
-        ga_instance.run()
+        try:
+            ga_instance.run()
+        except KeyboardInterrupt:
+            if sane_keyboard_interrupt:
+                pass
+            else:
+                raise
         self._last_ga_instance = ga_instance
         return ga_instance
 
@@ -191,28 +193,26 @@ class GA:
         Generally speaking, the genetic section after the split point in 'parent1' is replaced with the genetic section
         after the same split point in 'parent2'. Notice parents consists of "num" not "id".
 
-        :params parents: Indicates the whole parental generation of genetic sections. The shape is (N,M).
-        :params offspring_size: Indicates the size of the offspring to be produced. It is a tuple (N,M).
+        :params parents: Indicates the whole parental generation of genetic sections
+        :params offspring_size: Indicates the size of the offspring to be produced
         :params ga_instance: The instance of pygad.GA class.
         """
-        offspring = []
-        split = np.array(range(offspring_size[1]))
-        combination = tuple(p for p in itertools.product(parents, parents, split))
+        offsprings = []
+        split_positions = np.array(range(offspring_size[1]))
 
-        for p1, p2, s in combination:
+        for p1, p2, s in itertools.product(parents, parents, split_positions):
             child = np.concatenate((p1[:s], p2[s:]))
             if self.check_offspring(child):
-                offspring.append(child)
-            if len(offspring) == offspring_size[0]:
+                offsprings.append(child)
+            if len(offsprings) >= offspring_size[0]:
                 break
 
-        if len(offspring) == 0:
-            raise ValueError("No valid offspring found after searching all combinations.")
+        if len(offsprings) == 0:
+            raise ValueError("No valid offspring found after checking all possible crossovers.")
+        if len(offsprings) != offspring_size[0]:
+            raise ValueError("All crossovers searched, but the desired number of offspring was not found.")
 
-        if len(offspring) != offspring_size[0]:
-            raise ValueError("All combinations searched, but the desired number of offspring was not found.")
-
-        return np.array(offspring)
+        return np.array(offsprings)
 
     def visualize_solution(self, show_figure: bool = True):
         """
@@ -221,7 +221,7 @@ class GA:
         :param show_figure: Toggle call to plt.show() which might disable some figure manipulations.
         """
         if self._last_ga_instance is None:
-            logging.warning('No GA instance has been run yet.')
+            logging.warning('No GA optimization has been run yet.')
             return
         f, ax = plt.subplots(1, 1)
         ax.plot(self._last_ga_instance.best_solutions_fitness)
@@ -232,29 +232,29 @@ class GA:
 
         return f
 
-    def _find_modules_with_same_connectors(self, key: str) -> List[str]:
+    def _find_modules_with_same_connectors(self, module_id: str) -> List[str]:
         """
-        Serves as a helper function for mutation.
+        Serves as a helper function for the mutation operation.
 
-        Find all keys in id_to_connectors that contain the same value, since a module can only be replaced by a module
-        with the same connectors regarding its type, size and gender, not necessarily the same id. Including itself.
+        Find all modules that can potentially replace the module given. In order to do so, we look for modules  with the
+        same connectors regarding its type, size and gender, including itself.
 
-        :param key: The key to be checked
+        :param module_id: The module for which we are looking for replacement candidates.
         """
-        same_connectors = self.id_to_connectors[key]
+        properties = {(c.type, np.asarray(c.size).tobytes(), c.gender)
+                      for c in self.db.by_id[module_id].available_connectors.values()}
         modules_with_same_connectors = []
-        for k, connectors in self.id_to_connectors.items():
-            connector_1 = (connectors[0].type, connectors[0].size, connectors[0].gender)
-            connector_2 = (connectors[1].type, connectors[1].size, connectors[1].gender)
-            same_connector_1 = (same_connectors[0].type, same_connectors[0].size, same_connectors[0].gender)
-            same_connector_2 = (same_connectors[1].type, same_connectors[1].size, same_connectors[1].gender)
-
-            if (connector_1 == same_connector_1 and connector_2 == same_connector_2) or \
-                    (connector_1 == same_connector_2 and connector_2 == same_connector_1):
-                modules_with_same_connectors.append(k)
+        for module in self.db:
+            other_properties = {(c.type, np.asarray(c.size).tobytes(), c.gender)
+                                for c in module.available_connectors.values()}
+            if properties == other_properties:
+                modules_with_same_connectors.append(module.id)
         return modules_with_same_connectors
 
-    def _get_initial_population(self, population_size: int) -> List[Union[list, dict]]:
+    def _get_initial_population(self,
+                                population_size: Tuple[int, int],
+                                prob_joint: float = None
+                                ) -> np.ndarray:
         """
         Generates the initial population for the genetic algorithm.
 
@@ -263,14 +263,17 @@ class GA:
         the last gene is the end effector, and the genes in between are links and joints. The length of the chromosome
         equals to the gene_len.
 
-        :param population_size: The number of chromosomes in the initial population.
+        :param population_size: The size of the initial population as a tuple of (num_solutions, num_genes).
+        :param prob_joint: The probability of a joint being selected as a gene.
         """
+        if prob_joint is None:
+            prob_joint = self.hp_default['initial_prob_joint']
         initial_population = []
-        for _ in range(population_size):
+        for _ in range(population_size[0]):
             base = self.db.by_id[random.choice(self.base_ids)]
             eef = self.db.by_id[random.choice(self.eef_ids)]
             path = nx.shortest_path(self.G, base, eef)
-            while len(path) < self.gene_len:
+            while len(path) < population_size[1]:
                 # return edge connecting the two modules in the randomly selected location
                 loc = random.randint(0, len(path) - 2)
                 if path[loc] is path[loc + 1]:
@@ -286,9 +289,12 @@ class GA:
                 shared = [m for m in neighbors_parent.intersection(neighbors_child)
                           if not any(con.type in {'base', 'eef'} for con in m.available_connectors.values())]
                 random.shuffle(shared)
-                try_choose_joint = random.random() < self.prob_joint
+                try_choose_joint = random.random() < prob_joint
                 if try_choose_joint:
                     _shared = {m for m in shared if m.num_joints > 0}
+                    shared = _shared if len(_shared) > 0 else shared
+                else:
+                    _shared = {m for m in shared if m.num_joints == 0}
                     shared = _shared if len(_shared) > 0 else shared
                 for m in shared:
                     c_x1 = list(m.available_connectors.values())[0]
@@ -302,9 +308,9 @@ class GA:
                 path[i] = self.id2num[path[i].id]
             initial_population.append(path)
 
-        return initial_population
+        return np.array(initial_population)
 
-    def _pre_computation_fitness(self, solution: List[int]) -> ModuleAssembly:
+    def _pre_computation_fitness(self, solution: Sequence[int]) -> ModuleAssembly:
         """
         Perform pre-computation for the fitness function.
 
@@ -312,6 +318,6 @@ class GA:
 
         :param solution: The solution to be evaluated, which consists of "num" not "id".
         """
-        robot = map(self.num2id.get, solution)
-        assembly = ModuleAssembly.from_serial_modules(self.db, robot)
+        module_ids = map(self.num2id.get, solution)
+        assembly = ModuleAssembly.from_serial_modules(self.db, module_ids)
         return assembly
