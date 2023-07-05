@@ -526,7 +526,6 @@ def run_filters(fil: Sequence[AssemblyFilter],
     results = IntermediateFilterResults()
     for fltr in fil:
         with results.allow_changes():
-            # TODO: Jonathan.
             if not fltr.check(assembly, t, results):
                 return results, False
     return results, True
