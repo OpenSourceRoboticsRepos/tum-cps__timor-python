@@ -12,40 +12,47 @@ import pygad
 
 from timor import ModuleAssembly, ModulesDB
 from timor.utilities import logging, module_classification
+from timor.utilities.logging import getLogger
 
 
 class GA:
     """
-    Set up a GA solver to optimize the solution for the module assembly problem.
+    This class provides an interface to optimize assemblies with genetic algorithms using a custom fitness function.
 
     The idea of a genetic algorithm is to mimic the process of natural selection and evolution to solve optimization
     problems. It involves creating a population of potential solutions (chromosomes), applying genetic operators
     like crossover and mutation to generate offsprings, evaluating their fitness, and selecting the fittest individuals
-    for the next generation. In this solver, our target is to select candidate modules from a module base and assemble
-    them in a sequence aiming to minimize a pre-given fitness function.The iterative process ends after a pre-defined
-    number of iterations. Notice that our solver is only written for modules with exactly two connectors!
+    for the next generation. Here, our target is to select candidate modules from a module base and assemble
+    them in a sequence aiming to minimize a user-specified fitness function.The iterative process ends after a
+    pre-defined number of iterations.
+
+    Currently, this class is limited to modules that have exactly two connectors, so it can only be used for the
+    assembly of serial kinematic chains.
     """
 
     # Define toolbox-level default hyperparameters which can be overwritten by user preferences.
-    hp_default: dict = {'population_size': 20,
-                        'num_generations': 100,
-                        'num_genes': 12,
-                        'mutation_probability': 0.2,
-                        'initial_prob_joint': .5,
-                        'num_parents_mating': 5,
-                        'keep_parents': 4,
-                        'keep_elitism': 5,
-                        'save_best_solutions': True,
-                        'save_solutions': True
-                        }
+    hp_default: Dict[str, any] = {'population_size': 20,
+                                  'num_generations': 100,
+                                  'num_genes': 12,
+                                  'mutation_probability': 0.2,
+                                  'initial_prob_joint': .5,
+                                  'num_parents_mating': 5,
+                                  'keep_parents': 4,
+                                  'keep_elitism': 5,
+                                  'save_best_solutions': True,
+                                  'save_solutions': True
+                                  }
 
     def __init__(self, db: Union[str, ModulesDB]):
         """
-        Set up the initial population and initializes the genetic optimizer.
+        Initialize the GA optimizer by performing necessary pre-computations once a DB is provided.
+
+        The initialization itself does not perform any optimization and is computationally cheap. To start the actual
+        optimization, call the optimize() method.
 
         :param db: Either the name of a ModulesDB or a ModulesDB instance that will be used for the GA. The operators
-        for the genetic optimization expect each module to have exactly two connectors -- if the DB contains any
-        modules with more or less connectors, this method will raise an error.
+            for the genetic optimization expect each module to have exactly two connectors -- if the DB contains any
+            modules with more or less connectors, this method will raise an error.
         """
         if isinstance(db, str):
             self.db: ModulesDB = ModulesDB.from_name(db)
@@ -71,9 +78,11 @@ class GA:
             self.base_ids, self.joint_ids, self.link_ids, self.eef_ids))}
         self.id2num: dict = {ID: i for i, ID in self.num2id.items()}
 
+        # Store the graph in memory for faster access.
         self.G: MultiDiGraph = self.db.connectivity_graph
+
+        # Hyperparameter priority: user preferences > config file > toolbox default values.
         self.hp: Dict[str, any] = deepcopy(self.hp_default)
-        # Get the hyperparameters from the config file. They will overwrite the class defaults if given.
         config = configparser.ConfigParser()
         config.read('timor.config')
         section = 'ga_hp'
@@ -83,14 +92,14 @@ class GA:
 
         self._last_ga_instance: Optional[pygad.GA] = None
 
-    def check_offspring(self, offspring: np.ndarray) -> bool:
+    def check_individual(self, individual: np.ndarray) -> bool:
         """
-        Serves as a testing-helper function to check whether all the modules in an offspring can be connected.
+        Checks whether an integer-encoded individual (i.e. a module sequence) can be assembled.
 
-        :param offspring: The offspring to be checked. Notice, offspring consists of "num", not "id".
+        :param individual: The individual/offspring to be checked. Notice it consists of integers, not ids.
         :return: True of the offspring is valid, False otherwise.
         """
-        id_list = tuple(map(self.num2id.get, offspring))
+        id_list = tuple(map(self.num2id.get, individual))
         used_connector = None
 
         for i in range(len(id_list) - 1):
@@ -174,6 +183,7 @@ class GA:
             initial_population=initial_population,
             crossover_type=self.single_crossover,
             mutation_type=self.mutation,
+            logger=getLogger(),
             **run_hp
         )
         try:
@@ -202,7 +212,7 @@ class GA:
 
         for p1, p2, s in itertools.product(parents, parents, split_positions):
             child = np.concatenate((p1[:s], p2[s:]))
-            if self.check_offspring(child):
+            if self.check_individual(child):
                 offsprings.append(child)
             if len(offsprings) >= offspring_size[0]:
                 break
@@ -212,7 +222,8 @@ class GA:
         if len(offsprings) != offspring_size[0]:
             raise ValueError("All crossovers searched, but the desired number of offspring was not found.")
 
-        return np.array(offsprings)
+        offsprings = np.array(offsprings)
+        return offsprings
 
     def visualize_solution(self, show_figure: bool = True):
         """
