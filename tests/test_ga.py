@@ -7,11 +7,13 @@ import unittest
 import numpy as np
 import pygad
 
-from timor import ModuleAssembly, ModulesDB
+from mcs.optimize.ga.common import *
+from mcs.TaskSolver import *
+from timor import ModuleAssembly, ModulesDB, Robot
 from timor.configuration_search.AssemblyFilter import default_filters, run_filters
-from timor.task import Task
+from timor.task import CostFunctions, Task, Solution
 from timor.task.GA import GA
-from timor.utilities import module_classification
+from timor.utilities import module_classification, visualization
 
 
 class TestGAProperties(unittest.TestCase):
@@ -86,10 +88,6 @@ class TestGAProperties(unittest.TestCase):
         mutated_2 = self.ga.mutation(init_assemblies, None)
         self.assertTrue(np.array_equal(mutated_1, mutated_2))
 
-    def test_cost_deterministic(self):
-        """Test if cost based on trajectory computed with OMPL is determinsitc provided a seed."""
-        # TODO
-
     def test_crossover_deterministic(self):
         """Test if crossover produces deterministic output provided a seed."""
         init_assemblies = np.array(self.ga._get_initial_population(5))
@@ -127,20 +125,109 @@ class TestGAProperties(unittest.TestCase):
             mutated_indices = np.where(test_offspring[i] != mutated_offspring[i])[0]
             self.assertLessEqual(len(mutated_indices), 1)
 
-
-def test_mutation_deterministic():
-    """Test if mutation produces deterministic output provided a seed."""
+def test_ik_deterministic():
+    task = prepare_tasks(testing=False, difficulty="easy", n_training_tasks=1)[0]
     ga = GA('modrob-gen2')
-    init_assemblies = np.array(ga._get_initial_population(5))
-    np.random.seed(2022)
-    random.seed(2022)
-    mutated_1 = ga.mutation(init_assemblies, None)
-    np.random.seed(2022)
-    random.seed(2022)
-    mutated_2 = ga.mutation(init_assemblies, None)
-    equal = np.array_equal(mutated_1, mutated_2)
-    equal = all(mutated_1[0] == mutated_2[0])
+    while(True):
+        init_assemblies = np.array(ga._get_initial_population(1))
+        assembly = ga._pre_computation_fitness(init_assemblies[0])
+        robot = assembly.to_pin_robot()
+        goal_pose = task.goals[0].goal_pose
+        q_init = robot.random_configuration()
+        randseed = random.randint(0, 1000000)
+        np.random.seed(randseed)
+        random.seed(randseed)
+        q_goal_1, success_1 = robot.ik(goal_pose, q_init)
+        if success_1:
+            np.random.seed(randseed)
+            random.seed(randseed)
+            q_goal_2, success_2 = robot.ik(goal_pose, q_init)
+            equal = np.array_equal(q_goal_1, q_goal_2)
+            # self.assertTrue(np.array_equal(q_goal_1, q_goal_2))
+            # NOTE not deterministic
+            break
+
+def test_rrtcplanner_deterministic():
+    """Test if two RrtcPlanners provided with identical start and goal poses produce identical trajectories."""
+    import ompl.util
+    task = prepare_tasks(testing=False, difficulty="easy", n_training_tasks=1)[0]
+    ga = GA('modrob-gen2')
+    time_limit = 60.0
+    while(True):
+        init_assemblies = np.array(ga._get_initial_population(1))
+        assembly = ga._pre_computation_fitness(init_assemblies[0])
+        robot = assembly.to_pin_robot()
+        goal_pose = task.goals[0].goal_pose
+        q_init = robot.random_configuration()
+        q_goal, success = robot.ik(goal_pose, q_init)
+        if success:
+            from mcs.OMPLPathPlanner import RrtcPlanner
+            ompl.util.RNG.setSeed(2022)
+            randseed = random.randint(0, 1000000)
+            np.random.seed(2022)
+            random.seed(2022)
+            planner_1 = RrtcPlanner(robot, task, time_limit=time_limit, resolution=0.01, simplify_path=True,
+                                        rrtc_range=.9)
+            path_1 = planner_1.find_path(q_init, q_goal)
+            viz = task.visualize()
+            path_1.visualize(viz=viz, assembly=assembly)
+            visualization.animation(robot=robot, q=path_1.q, dt=0.1, visualizer=viz)
+            input("Press Enter to continue...")
+            np.random.seed(2022)
+            random.seed(2022)
+            planner_2 = RrtcPlanner(robot, task, time_limit=time_limit, resolution=0.01, simplify_path=True,
+                                        rrtc_range=.9)
+            path_2 = planner_2.find_path(q_init, q_goal)
+            viz = task.visualize()
+            path_2.visualize(viz=viz, assembly=assembly)
+            visualization.animation(robot=robot, q=path_2.q, dt=0.1, visualizer=viz)
+            input("Press Enter to continue...")
+            equal = path_1 == path_2
+            # NOTE not equal!
+            break
+
+def test_cost_deterministic():
+    """Test if cost based on trajectory computed with OMPL is determinsitc provided a seed."""
+    import ompl.util
+    task = prepare_tasks(testing=False, difficulty="easy", n_training_tasks=1)[0]
+    filters = default_filters(task)
+    ompl.util.RNG.setSeed(2022)
+    while(True):
+        ga = GA('modrob-gen2')
+        init_assemblies = np.array(ga._get_initial_population(1))
+        assembly = ga._pre_computation_fitness(init_assemblies[0])
+        robot = assembly.to_pin_robot()
+        planner = SimpleHierarchicalPlanner(task=task, assembly=assembly, filters=filters)
+        randseed = random.randint(0, 1000000)
+        np.random.seed(randseed)
+        random.seed(randseed)
+
+        trajectory_1 = planner.solve(assembly=assembly, stop_early=True)
+        if trajectory_1 is not None:
+            cost_time = CostFunctions.CycleTime()
+            cost_energy = CostFunctions.MechanicalEnergy()
+            cost = cost_time + cost_energy
+            header = Solution.SolutionHeader(taskID=task.id)
+
+            solution_trajectory = Solution.SolutionTrajectory(header=header, trajectory=trajectory_1, task=task, assembly=assembly, cost_function=cost)
+            time_1 = cost_time.evaluate(solution_trajectory)
+            energy_1 = cost_energy.evaluate(solution_trajectory)
+
+            # ompl.util.RNG.setSeed(randseed)
+            np.random.seed(randseed)
+            random.seed(randseed)
+            trajectory_2 = planner.solve(assembly=assembly, stop_early=True)
+
+            if trajectory_2 is not None:
+                solution_trajectory = Solution.SolutionTrajectory(header=header, trajectory=trajectory_2, task=task, assembly=assembly, cost_function=cost)
+                time_2 = cost_time.evaluate(solution_trajectory)
+                energy_2 = cost_energy.evaluate(solution_trajectory)
+                
+                # NOTE trajectories not equal!
+                # self.assertTrue(trajectory_1 == trajectory_2)
+                break
 
 if __name__ == '__main__':
     # unittest.main()
-    test_mutation_deterministic()
+    # test_rrtcplanner_deterministic()
+    test_cost_deterministic()

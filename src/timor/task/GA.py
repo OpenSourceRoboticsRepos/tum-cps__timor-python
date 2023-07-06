@@ -36,7 +36,7 @@ class GA:
 
     # Define toolbox-level default hyperparameters which can be overwritten by user preferences.
     hp: dict = {'population_size': 20,
-                'num_generations': 1,
+                'num_generations': 3,
                 'mutation_probability': 0.237,
                 'num_parents_mating': 5,
                 'keep_parents': 4,
@@ -346,7 +346,7 @@ if __name__ == '__main__':
     logging.setLevel("WARNING")
     # task_file = 'user_study/task_seed_28.json'
     # task = Task.Task.from_json_file(Path(__file__).parent.parent.parent.parent.joinpath(task_file), None)
-    tasks = prepare_tasks(testing=True, difficulty="easy", n_training_tasks=1)
+    tasks = prepare_tasks(testing=False, difficulty="easy", n_training_tasks=1)
 
     with open('cost_scores.csv', 'w') as csv_file:  
         writer = csv.writer(csv_file)
@@ -377,7 +377,7 @@ if __name__ == '__main__':
             planner = SimpleHierarchicalPlanner(task=task, assembly=assembly, filters=filters)
             trajectory = planner.solve(assembly=assembly, stop_early=True)
             if trajectory is not None:
-                cost = CostFunctions.CycleTime() * w_time + CostFunctions.MechanicalEnergy() * w_energy
+                cost = CostFunctions.CycleTime() * w_time + CostFunctions.MechanicalEnergy() * w_energy     # TODO add Robotmass to optimize directly
                 header = Solution.SolutionHeader(taskID=task.id)
                 solution_trajectory = Solution.SolutionTrajectory(header=header, trajectory=trajectory, task=task, assembly=assembly, cost_function=cost)
                 cycle_cost = CostFunctions.CycleTime().evaluate(solution_trajectory)
@@ -395,57 +395,6 @@ if __name__ == '__main__':
                 # TODO give score based on fine-grained filter results?
                 return 1 / float('inf')
             
-        def _enhanced_fitness_func(assembly: ModuleAssembly, ga_instance: pygad.GA, solution_idx: int) -> float:
-            """Fitness function for the genetic algorithm."""
-
-            # some ugly hyperparameters for pseudo-normalization
-            max_mass = 50
-            max_l2_norm = 10
-            max_angle = np.pi
-            penalty = 1
-            fitness = 0
-
-            robot = assembly.to_pin_robot()
-            filters = [RobotCreationFilter(), InverseKinematicsSolvable(task=task), StaticTorquesValid()]
-            planner = SimpleHierarchicalPlanner(task=task, assembly=assembly, filters=filters)
-            # TODO deactivate trajectory calculation for now
-            if planner.solve(assembly=assembly, stop_early=False):
-                return -(assembly.mass / max_mass)
-            else:
-                # TODO where retries for ik() performed?
-                ik_score = []
-                penalty_score = []
-                for goal in task.goals:
-                    if not intermediate_results.goal_ik_success[goal.id]:  # case: ik() fail, with or without self collisions
-                        # calculate scores for ik()
-                        pose_closest = robot.fk(intermediate_results.q_goal_pose[goal.id])
-                        t_goal = goal.goal_pose[:3, 3]
-                        r_goal = goal.goal_pose[:3, :3]
-                        t_closest = pose_closest[:3, 3]
-                        r_closest = pose_closest[:3, :3]
-                        axisangle = rot_mat2axis_angle(
-                            r_goal @ r_closest.T)
-                        angle = abs(axisangle[-1])
-                        l2_norm = np.linalg.norm(t_goal - t_closest)
-                        ik_score.append(l2_norm / max_l2_norm + angle / max_angle)
-                    else:
-                        ik_score.append(0)
-
-                    # calculate score resulting from torque violations or obstacle collisions
-                    torques = intermediate_results.tau_static[goal.id]
-                    max_torques = robot.joint_torque_limits
-                    torque_violation = np.any(np.greater(torques, max_torques))
-                    collision = not intermediate_results.avoid_obstcl_collision[goal.id]
-                    if torque_violation or collision:
-                        penalty_score.append(penalty)
-                    else:
-                        penalty_score.append(0)
-
-                # calculate final score
-                scores_per_goal = np.sum(ik_score, penalty_score)   # TODO ensure elementwise sum
-                fitness = np.sum(scores_per_goal)
-                return -(assembly.mass / max_mass + fitness)
-
         ga = GA('modrob-gen2')
         ga_ins = ga.optimize(_trajectory_based_fitness_func)
         # TODO log if task was solvable/ with what fitness
