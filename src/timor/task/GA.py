@@ -271,7 +271,7 @@ class GA:
         # remove population_size from hp to avoid error in pygad
         return initial_population
 
-    def _pre_computation_fitness(self, solution: List[int]) -> ModuleAssembly:
+    def pre_computation_fitness(self, solution: List[int]) -> ModuleAssembly:
         """
         Perform pre-computation for the fitness function.
 
@@ -300,7 +300,7 @@ class GA:
 
         def fitness(_ga: pygad.GA, solution: List[int], solution_idx: int) -> float:
             """Fitness function for the genetic algorithm."""
-            assembly = self._pre_computation_fitness(solution)
+            assembly = self.pre_computation_fitness(solution)
             return fitness_function(assembly, _ga, solution_idx)
 
         ga_instance = pygad.GA(
