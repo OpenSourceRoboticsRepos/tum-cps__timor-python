@@ -235,7 +235,7 @@ class MechanicalEnergy(CostFunctionBase):
         return solution.get_mechanical_energy(motor_inertia=True, friction=True)
 
 
-class J1J2CollisionPenalty(CostFunctionBase):  # todo featl: add j3 and test
+class J1J2CollisionPenalty(CostFunctionBase):
     """
     Checks solution for collisions. Adds a fixed penalty if J1, J2 are objects with collisions.
     """
