@@ -7,9 +7,10 @@ import zipfile
 import requests
 
 from timor.utilities import logging
+from timor.utilities.configurations import download_data
 
 
-def download_schemata(schema_dir: Path) -> Dict[str, Path]:
+def download_schemata(schema_dir: Path, download_data: bool = download_data) -> Dict[str, Path]:
     """Download schemata from CoBRA; return dict from schema short name to paths where stored."""
     schemata = {}
     wanted_schemas = {'PoseSchema', 'TaskSchema', 'ModuleSchema', 'SolutionSchema'}
@@ -19,27 +20,31 @@ def download_schemata(schema_dir: Path) -> Dict[str, Path]:
         if s.stem in wanted_schemas:
             schemata[s.stem] = s
 
-    # --- Begin download schemata ---
-    tld = "https://cobra.cps.cit.tum.de/api/schemas/"
-    for schema in wanted_schemas - schemata.keys():
-        url = tld + schema + '.json'
-        logging.info(f"Downloading schema from {url}")
-        try:
-            r = requests.get(url, timeout=2.)
-            schema_file_name = schema_dir.joinpath(schema + '.json')
-            with open(schema_file_name, 'wb') as f:
-                f.write(r.content)
-            schemata[schema] = schema_file_name
-        except TimeoutError:  # pragma: no cover
-            logging.warning("Could not get updated schemata from CoBRA website.")
-        except Exception as e:  # pragma: no cover
-            logging.warning(f"Could not download from {url}: {e}")
-    # --- End download schemata ---
+    if download_data:
+        # --- Begin download schemata ---
+        tld = "https://cobra.cps.cit.tum.de/api/schemas/"
+        for schema in wanted_schemas - schemata.keys():
+            url = tld + schema + '.json'
+            logging.info(f"Downloading schema from {url}")
+            try:
+                r = requests.get(url, timeout=2.)
+                schema_file_name = schema_dir.joinpath(schema + '.json')
+                with open(schema_file_name, 'wb') as f:
+                    f.write(r.content)
+                schemata[schema] = schema_file_name
+            except TimeoutError:  # pragma: no cover
+                logging.warning("Could not get updated schemata from CoBRA website.")
+            except Exception as e:  # pragma: no cover
+                logging.warning(f"Could not download from {url}: {e}")
+        # --- End download schemata ---
     return schemata
 
 
-def download_additional_robots(default_robot_dir: Path, robots: Dict[str, Path]):
+def download_additional_robots(default_robot_dir: Path, robots: Dict[str, Path], download_data: bool = download_data):
     """Downloads all non-locally found robots available from CoBRA."""
+    if not download_data:
+        return
+
     robot_tld = "https://cobra.cps.cit.tum.de/api/robots"
     additional_robots = set()
     try:
