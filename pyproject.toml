@@ -18,7 +18,7 @@ dependencies = [
     "jsonschema >= 4.10",
     "pin > 2.6.12",
     "matplotlib >= 3.5.1",
-    "meshcat@git+https://github.com/kingjin94/meshcat-python#egg=dev/billboards",
+    "meshcat@git+https://github.com/kingjin94/meshcat-python@dev/billboards",
     "networkx >= 2.6.3",
     "numpy >= 1.21.0",
     "roboticstoolbox-python >= 0.11.0",
