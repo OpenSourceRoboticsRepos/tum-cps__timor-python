@@ -241,6 +241,36 @@ class TestSolution(unittest.TestCase):
             self.assertTrue(eef_constraint_allow_any_pose.is_valid_until(sol, t))
             self.assertFalse(eef_constraint_allow_first_pose.is_valid_until(sol, t))
 
+    def test_integration_constraint(self):
+        # Construct valid trajectory by integration of constant acceleration
+        t = np.asarray([0., 1., 2., 3., 3.5, 4.])
+        ddq = 1.5 * np.ones((6, 7))
+        dq = np.cumsum(ddq * np.diff(t, prepend=0.)[:, None], axis=0)
+        q = np.cumsum(dq * np.diff(t, prepend=0.)[:, None], axis=0)
+
+        sol = Solution.SolutionTrajectory(
+            Trajectory(t=t, q=q, dq=dq, ddq=ddq, goal2time={}), Solution.SolutionHeader("tmp"),
+            Task.Task(Task.TaskHeader("tmp")), get_six_axis_assembly(),
+            CostFunctions.RobotMass(), Transformation.neutral())
+        c = Constraints.IntegrationConsistent(0.1)
+        c.fulfilled(sol)
+
+        # TODO negative test case
+
+    def test_maximum_sampling_time_constraint(self):
+        sol = Solution.SolutionTrajectory(
+            Trajectory(0.1, q=np.zeros((5, 7)), goal2time={}), Solution.SolutionHeader("tmp"),
+            Task.Task(Task.TaskHeader("tmp")), get_six_axis_assembly(),
+            CostFunctions.RobotMass(), Transformation.neutral())
+        c = Constraints.MaximumSamplingTime(0.1)
+        self.assertTrue(c.is_valid_until(sol, 0.))
+        self.assertTrue(c.fulfilled(sol))
+
+        c = Constraints.MaximumSamplingTime(0.01)
+        self.assertTrue(c.is_valid_until(sol, 0.))  # First sample is always valid as there cannot yet be a time delta
+        self.assertFalse(c.fulfilled(sol))
+        self.assertFalse(c.is_valid_until(sol, sol.time_steps[2]))
+
     def test_goals(self):
         task = Task.Task({'ID': 'dummy'})
         cost_function = CostFunctions.GoalsFulfilled()

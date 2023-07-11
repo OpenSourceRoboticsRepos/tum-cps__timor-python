@@ -44,7 +44,9 @@ class ConstraintBase(ABC, JSONable_mixin):
             'selfCollisionFree': SelfCollisionFree,
             'validAssembly': AlwaysTrueConstraint,
             'basePlacement': BasePlacement,
-            'endEffector': EndEffector
+            'endEffector': EndEffector,
+            'maximumSamplingTime': MaximumSamplingTime,
+            'integrationConsistent': IntegrationConsistent,
         }
 
         # Shortcut to _from_json_data if used on subclasses to return Error or expected type if possible
@@ -543,13 +545,15 @@ class EndEffector(ConstraintBase):
         return (self.pose,) + tuple(self.velocity_lim.flat) + tuple(self.rotation_velocity_lim.flat)
 
 
-class MaximumSamplingTimeConstraint(ConstraintBase):
+class MaximumSamplingTime(ConstraintBase):
     r"""
     This constraint ensures that a solution is sampled with a maximum sampling time.
 
     With this constraint one can ensure that other, such as, Collision Free are evaluated at a desired frequency.
     It ensures that :math:`|t_{i+1} - t_i| <= \Delta t_{max}` for all time steps `t_i` in the solution.
     """
+
+    epsilon = 1e-9  # Small value for numerical stability
 
     def __init__(self, max_delta_t: float):
         """
@@ -575,14 +579,14 @@ class MaximumSamplingTimeConstraint(ConstraintBase):
 
     def is_valid_until(self, solution: Solution.SolutionBase, t: float) -> bool:
         """Checks whether the robot obeys maximum sampling time constraint until time t."""
-        return np.all(np.diff(solution.time_steps[solution.get_time_id(t)]) <= self.max_delta_t)
+        return np.all(np.diff(solution.time_steps[:solution.get_time_id(t) + 1]) <= self.max_delta_t + self.epsilon)
 
     def to_json_data(self) -> Dict[str, any]:
         """Dumps this constraint to a dictionary."""
         return {'type': 'maximumSamplingTime', 'max_delta_t': self.max_delta_t}
 
 
-class IntegrationConsistentConstraint(ConstraintBase):
+class IntegrationConsistent(ConstraintBase):
     r"""
     This constraint ensures that the solution trajectory is locally integration consistent.
 
@@ -611,14 +615,14 @@ class IntegrationConsistentConstraint(ConstraintBase):
 
     def is_valid_until(self, solution: Solution.SolutionBase, t: float) -> bool:
         """Checks whether the robot obeys integration consistent constraint until time t."""
-        q = solution.q[:solution.get_time_id(t)]
-        dq = solution.dq[:solution.get_time_id(t)]
-        ddq = solution.ddq[:solution.get_time_id(t)]
-        t = solution.time_steps[:solution.get_time_id(t)]
-        dt = np.diff(t)
+        q = solution.q[:solution.get_time_id(t) + 1]
+        dq = solution.dq[:solution.get_time_id(t) + 1]
+        ddq = solution.ddq[:solution.get_time_id(t) + 1]
+        t = solution.time_steps[:solution.get_time_id(t) + 1]
+        dt = np.diff(t, prepend=0)
 
-        integrated_dq = ddq * dt + dq[:-1]
-        integrated_q = dq * dt + q[:-1]
+        integrated_dq = ddq * dt[:, None] + np.vstack((np.zeros(dq.shape[1]), dq[:-1]))
+        integrated_q = dq * dt[:, None] + np.vstack((np.zeros(q.shape[1]), q[:-1]))
         return np.all(np.abs(integrated_q - q) < self.max_deviation) \
             and np.all(np.abs(integrated_dq - dq) < self.max_deviation)
 
