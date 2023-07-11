@@ -541,3 +541,87 @@ class EndEffector(ConstraintBase):
     def _equality_parameters(self) -> Tuple[any, ...]:
         """End-effector constraints are equal if they have the same pose and limits"""
         return (self.pose,) + tuple(self.velocity_lim.flat) + tuple(self.rotation_velocity_lim.flat)
+
+
+class MaximumSamplingTimeConstraint(ConstraintBase):
+    r"""
+    This constraint ensures that a solution is sampled with a maximum sampling time.
+
+    With this constraint one can ensure that other, such as, Collision Free are evaluated at a desired frequency.
+    It ensures that :math:`|t_{i+1} - t_i| <= \Delta t_{max}` for all time steps `t_i` in the solution.
+    """
+
+    def __init__(self, max_delta_t: float):
+        """
+        Initialize maximum sampling time constraint.
+
+        :param max_delta_t: Sampling time in seconds
+        """
+        self.max_delta_t = max_delta_t
+
+    @classmethod
+    def _from_json_data(cls, description: Dict[str, any]) -> ConstraintBase:
+        """Loads this constraint from a dictionary."""
+        return cls(description.pop('max_delta_t'))
+
+    @property
+    def _equality_parameters(self) -> Tuple[any, ...]:
+        """Maximum sampling time constraints are equal if they have the same sampling time."""
+        return (self.max_delta_t,)
+
+    def fulfilled(self, solution: Solution.SolutionBase) -> bool:
+        """Ensure that the solution is sampled with a maximum sampling time."""
+        return self.is_valid_until(solution, solution.time_steps[-1])
+
+    def is_valid_until(self, solution: Solution.SolutionBase, t: float) -> bool:
+        """Checks whether the robot obeys maximum sampling time constraint until time t."""
+        return np.all(np.diff(solution.time_steps[solution.get_time_id(t)]) <= self.max_delta_t)
+
+    def to_json_data(self) -> Dict[str, any]:
+        """Dumps this constraint to a dictionary."""
+        return {'type': 'maximumSamplingTime', 'max_delta_t': self.max_delta_t}
+
+
+class IntegrationConsistentConstraint(ConstraintBase):
+    r"""
+    This constraint ensures that the solution trajectory is locally integration consistent.
+
+    The constraint ensures for all time-steps :math:`i` that:
+     * :math:`| q_i + \dot{q}_i \Delta t_i - q_{i+1}| \leq \Delta q_{max}`
+     * :math:`| \dot{q}_i + \ddot{q}_i \Delta t_i - \dot{q}_{i+1}| \leq \Delta q_{max}`
+    """
+
+    def __init__(self, max_deviation: float):
+        r"""Creates a new integration consistent constraint with maximum allowed deviation :math:`\Delta q_{max}`."""
+        self.max_deviation = max_deviation
+
+    @classmethod
+    def _from_json_data(cls, description: Dict[str, any]) -> ConstraintBase:
+        """Loads this constraint from a dictionary."""
+        return cls(description.pop('max_deviation'))
+
+    @property
+    def _equality_parameters(self) -> Tuple[any, ...]:
+        """Same max deviation means same constraint"""
+        return (self.max_deviation,)
+
+    def fulfilled(self, solution: Solution.SolutionBase) -> bool:
+        """Evaluates the whole solution for obeying the integration consistent constraint."""
+        return self.is_valid_until(solution, solution.time_steps[-1])
+
+    def is_valid_until(self, solution: Solution.SolutionBase, t: float) -> bool:
+        """Checks whether the robot obeys integration consistent constraint until time t."""
+        q = solution.q[:solution.get_time_id(t)]
+        dq = solution.dq[:solution.get_time_id(t)]
+        ddq = solution.ddq[:solution.get_time_id(t)]
+        t = solution.time_steps[:solution.get_time_id(t)]
+        dt = np.diff(t)
+
+        integrated_dq = ddq * dt + dq[:-1]
+        integrated_q = dq * dt + q[:-1]
+        return np.all(np.abs(integrated_q - q) < self.max_deviation) \
+            and np.all(np.abs(integrated_dq - dq) < self.max_deviation)
+
+    def to_json_data(self) -> Dict[str, any]:
+        """Dumps this constraint to a dictionary."""
+        return {'type': 'integrationConsistent', 'max_deviation': self.max_deviation}
