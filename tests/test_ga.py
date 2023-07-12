@@ -6,7 +6,7 @@ import pygad
 from timor import ModuleAssembly, ModulesDB
 from timor.configuration_search.AssemblyFilter import default_filters
 from timor.task import Task
-from timor.task.GA import GA
+from timor.configuration_search.GA import GA
 from timor.utilities import file_locations
 
 
@@ -15,7 +15,7 @@ class TestGAProperties(unittest.TestCase):
 
     def setUp(self) -> None:
         np.random.seed(2022)
-        self.task_file = file_locations.test_data.joinpath("sample_tasks/simple/traj_1.json")
+        self.task_file = file_locations.test_data.joinpath("sample_tasks/simple/PTP_1.json")
         self.db = ModulesDB.from_name('modrob-gen2')
         self.task = Task.Task.from_json_file(self.task_file, self.task_file.parent)
         self.filters = default_filters(self.task)
@@ -25,7 +25,7 @@ class TestGAProperties(unittest.TestCase):
                    'num_parents_mating': 2,
                    'keep_parents': 2,
                    'keep_elitism': 2,
-                   'num_generations': 2,
+                   'num_generations': 20,
                    'mutation_probability': 0.11}
 
         self.fitness_func_calls = 0
@@ -45,7 +45,7 @@ class TestGAProperties(unittest.TestCase):
         ga_ins2 = ga2.optimize(self._fitness_func, hp=self.hp)
         self.assertGreater(self.fitness_func_calls, fitness_calls)
         self.assertFalse(np.array_equal(ga_ins.initial_population, ga_ins2.initial_population))
-        fig = ga.visualize_solution(show_figure=False)
+        fig = ga.plot_fitness(show_figure=False)
 
     def test_callbacks(self):
         """Test the mutation and crossover callbacks provided by pyGAD work with custom operations."""
@@ -71,7 +71,7 @@ class TestGAProperties(unittest.TestCase):
         for _ in range(10):
             test_parents = ga_ins.initial_population
             offspring_size = ga_ins.initial_population.shape
-            crossover = ga.single_crossover(test_parents, offspring_size, ga_ins)
+            crossover = ga.single_valid_crossover(test_parents, offspring_size, ga_ins)
             # Check if the shape of the offspring is correct
             self.assertEqual(crossover.shape, tuple(offspring_size))
 
@@ -105,6 +105,7 @@ class TestGAProperties(unittest.TestCase):
             self.assertTrue(ga.check_individual(i))
         for i in ga_ins.best_solutions:
             self.assertTrue(ga.check_individual(i))
+        # TODO: serial
 
     def test_population_initialization(self):
         """Test if the initial population is valid."""

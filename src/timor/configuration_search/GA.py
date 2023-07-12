@@ -1,18 +1,22 @@
 import configparser
 from copy import deepcopy
 import itertools
+import json
 import random
 from typing import Callable, Dict, List, Optional, Sequence, Tuple, Union
 
-from matplotlib import pyplot as plt
 from networkx import MultiDiGraph
 import networkx as nx
 import numpy as np
 import pygad
 
 from timor import ModuleAssembly, ModulesDB
-from timor.utilities import logging, module_classification
+from timor.configuration_search.AssemblyFilter import default_filters
+from timor.task.Task import Task
+from timor.utilities import file_locations, logging, module_classification
+import timor.utilities.errors as err
 from timor.utilities.logging import getLogger
+from timor.utilities.visualization import plot_time_series
 
 
 class GA:
@@ -42,6 +46,7 @@ class GA:
                                   'save_best_solutions': True,
                                   'save_solutions': True
                                   }
+    # TODO: empty slot module virtual
 
     def __init__(self, db: Union[str, ModulesDB]):
         """
@@ -74,21 +79,34 @@ class GA:
 
         # Transform num and id to each other. Notice that 'id' is the module property in the database while 'num' is the
         # index of the module in the database starting from 1.
-        self.num2id: dict = {i: _id for i, _id in enumerate(itertools.chain(
-            self.base_ids, self.joint_ids, self.link_ids, self.eef_ids))}
+        self._chained_modules = tuple(itertools.chain(self.base_ids, self.joint_ids, self.link_ids, self.eef_ids))
+        self.num2id: dict = {i: _id for i, _id in enumerate(self._chained_modules)}
         self.id2num: dict = {ID: i for i, ID in self.num2id.items()}
+        empty_num = len(self.id2num)
+        self.id2num['000'] = empty_num
+        self.num2id[empty_num] = '000'
 
         # Store the graph in memory for faster access.
         self.G: MultiDiGraph = self.db.connectivity_graph
+
+        # Cache the modules with the same connectors for faster access.
+        self.same_connector_cache: Dict[str, List[str]] = {}
+        for module in self._chained_modules:
+            temp_list = ModulesDB.find_modules_with_same_connectors(self.db, self.db.by_id[module])
+            self.same_connector_cache[module] = [m.id for m in temp_list]
+            self.same_connector_cache['000'] = ['000']
 
         # Hyperparameter priority: user preferences > config file > toolbox default values.
         self.hp: Dict[str, any] = deepcopy(self.hp_default)
         config = configparser.ConfigParser()
         config.read('timor.config')
-        section = 'ga_hp'
-        if section in config.sections():
-            for option in config.options(section):
-                self.hp[option] = config.get(section, option)
+        if 'Optimizers' in config.sections():
+            for option in config.options('Optimizers'):
+                self.hp[option] = config.get('Optimizers', option)
+        if 'Optimizers.GA' in config.sections():
+            for option in config.options('Optimizers.GA'):
+                self.hp[option] = config.get('Optimizers.GA', option)
+        logging.debug(f"Hyperparameters: {json.dumps(self.hp)}")
 
         self._last_ga_instance: Optional[pygad.GA] = None
 
@@ -96,27 +114,15 @@ class GA:
         """
         Checks whether an integer-encoded individual (i.e. a module sequence) can be assembled.
 
-        :param individual: The individual/offspring to be checked. Notice it consists of integers, not ids.
+        :param individual: The individual/offspring to be checked. Notice it consists of "num", not "id".
         :return: True of the offspring is valid, False otherwise.
         """
-        id_list = tuple(map(self.num2id.get, individual))
-        used_connector = None
-
-        for i in range(len(id_list) - 1):
-            curr_id = id_list[i]
-            next_id = id_list[i + 1]
-            curr_connectors = self.db.by_id[curr_id].available_connectors.items()
-            next_connectors = self.db.by_id[next_id].available_connectors.items()
-            found_connection = False
-            for (cid, cc), (nid, nc) in itertools.product(curr_connectors, next_connectors):
-                if cid == used_connector:
-                    continue
-                if cc.connects(nc):
-                    found_connection = True
-                    used_connector = nid
-                    break
-            if not found_connection:
-                return False
+        # id_list = tuple(map(self.num2id.get, individual))
+        id_list = tuple(gene_id for gene_id in map(self.num2id.get, individual) if gene_id != '000')
+        try:
+            ModuleAssembly.from_serial_modules(self.db, id_list)
+        except (err.InvalidAssemblyError, ValueError):
+            return False
         return True
 
     def mutation(self, population: np.ndarray, ga_instance: pygad.GA) -> np.ndarray:
@@ -132,11 +138,16 @@ class GA:
         mutate = np.where(np.random.random(population.shape) < ga_instance.mutation_probability)
         offspring = population.copy()
         for (i, j) in zip(*mutate):
-            gene_initial = self.num2id[offspring[i, j]]
-            replacement_candidates = self._find_modules_with_same_connectors(gene_initial)
-            gene_new_id = np.random.choice(replacement_candidates)
-            gene_new_num = self.id2num[gene_new_id]
-            offspring[i, j] = gene_new_num
+            gene_initial_id = self.num2id[offspring[i, j]]
+            replacement_candidates = self.same_connector_cache[gene_initial_id]
+            if '000' not in replacement_candidates:
+                replacement_candidates.append('000')
+            valid_gene_found = False
+            while not valid_gene_found:
+                gene_new_id = np.random.choice(replacement_candidates)
+                offspring[i, j] = self.id2num[gene_new_id]
+                if self.check_individual(offspring[i]):
+                    valid_gene_found = True
         return offspring
 
     def optimize(self,
@@ -168,49 +179,58 @@ class GA:
             gene_space.append([self.id2num[_id] for _id in self.joint_ids + self.link_ids])
         gene_space.append([self.id2num[_id] for _id in self.eef_ids])
 
-        def fitness(_ga: pygad.GA, solution: List[int], solution_idx: int) -> float:
+        def fitness(_ga: pygad.GA, individual: List[int], individual_idx: int) -> float:
             """Fitness function for the genetic algorithm."""
-            assembly = self._pre_computation_fitness(solution)
-            return fitness_function(assembly, _ga, solution_idx)
+            assembly = self._pre_computation_fitness(individual)
+            return fitness_function(assembly, _ga, individual_idx)
 
         initial_population = self._get_initial_population((run_hp.pop('population_size'), run_hp['num_genes']),
                                                           run_hp.pop('initial_prob_joint'))
+
+        getLogger().propagate = False
 
         ga_instance = pygad.GA(
             fitness_func=fitness,
             gene_space=gene_space,
             gene_type=int,
             initial_population=initial_population,
-            crossover_type=self.single_crossover,
+            crossover_type=self.single_valid_crossover,
             mutation_type=self.mutation,
             logger=getLogger(),
             **run_hp
         )
         try:
+            logging.info(f"Hyperparameters used: {json.dumps(run_hp)}")
             ga_instance.run()
+            best_solution_modules = ga_instance.best_solutions[-1]
+            best_solution = ga_instance.best_solutions_fitness[-1]
+            logging.info(f"Best solution modules: {best_solution_modules}")
+            logging.info(f"Best solution fitness: {best_solution}")
         except KeyboardInterrupt:
             if sane_keyboard_interrupt:
-                pass
+                logging.warning("Keyboard interrupt received, stopping optimization.")
             else:
                 raise
         self._last_ga_instance = ga_instance
         return ga_instance
 
-    def single_crossover(self, parents: np.ndarray, offspring_size: Tuple, ga_instance: pygad.GA) -> np.ndarray:
+    def single_valid_crossover(self, parents: np.ndarray, offspring_size: Tuple, ga_instance: pygad.GA) -> np.ndarray:
         """
         Performs single-point crossover between parents to create new offspring.
 
         Generally speaking, the genetic section after the split point in 'parent1' is replaced with the genetic section
         after the same split point in 'parent2'. Notice parents consists of "num" not "id".
 
-        :params parents: Indicates the whole parental generation of genetic sections
-        :params offspring_size: Indicates the size of the offspring to be produced
+        :params parents: Indicates the whole parental generation of genetic sections.
+        :params offspring_size: Indicates the size of the offspring, which is a tuple of (num_offsprings, num_genes).
         :params ga_instance: The instance of pygad.GA class.
         """
         offsprings = []
         split_positions = np.array(range(offspring_size[1]))
 
-        for p1, p2, s in itertools.product(parents, parents, split_positions):
+        combinations = list(itertools.product(parents, parents, split_positions))
+        random.shuffle(combinations)
+        for p1, p2, s in combinations:
             child = np.concatenate((p1[:s], p2[s:]))
             if self.check_individual(child):
                 offsprings.append(child)
@@ -225,42 +245,20 @@ class GA:
         offsprings = np.array(offsprings)
         return offsprings
 
-    def visualize_solution(self, show_figure: bool = True):
+    def plot_fitness(self, show_figure: bool = True):
         """
         Visualize the fitness values over generations.
 
-        :param show_figure: Toggle call to plt.show() which might disable some figure manipulations.
+        :param show_figure: If True, the figure will be shown.
         """
         if self._last_ga_instance is None:
             logging.warning('No GA optimization has been run yet.')
             return
-        f, ax = plt.subplots(1, 1)
-        ax.plot(self._last_ga_instance.best_solutions_fitness)
-        ax.set_xlabel('Generation')
-        ax.set_ylabel('Fitness')
-        if show_figure:
-            plt.show()
-
+        num_data_points = len(self._last_ga_instance.best_solutions_fitness)
+        times = [i for i in range(num_data_points)]
+        data = [(self._last_ga_instance.best_solutions_fitness, "Fitness")]
+        f = plot_time_series(times, data, show_figure=show_figure)
         return f
-
-    def _find_modules_with_same_connectors(self, module_id: str) -> List[str]:
-        """
-        Serves as a helper function for the mutation operation.
-
-        Find all modules that can potentially replace the module given. In order to do so, we look for modules  with the
-        same connectors regarding its type, size and gender, including itself.
-
-        :param module_id: The module for which we are looking for replacement candidates.
-        """
-        properties = {(c.type, np.asarray(c.size).tobytes(), c.gender)
-                      for c in self.db.by_id[module_id].available_connectors.values()}
-        modules_with_same_connectors = []
-        for module in self.db:
-            other_properties = {(c.type, np.asarray(c.size).tobytes(), c.gender)
-                                for c in module.available_connectors.values()}
-            if properties == other_properties:
-                modules_with_same_connectors.append(module.id)
-        return modules_with_same_connectors
 
     def _get_initial_population(self,
                                 population_size: Tuple[int, int],
@@ -269,12 +267,12 @@ class GA:
         """
         Generates the initial population for the genetic algorithm.
 
-        It returns a list of chromosomes, where each chromosome represents a potential solution.
-        Each chromosome is a list of genes, where each gene represents a module. The first gene is the base,
-        the last gene is the end effector, and the genes in between are links and joints. The length of the chromosome
-        equals to the gene_len.
+        It returns a list of chromosomes, where each chromosome represents a potential solution. It extends the shortest
+        paths to a desired length by successively adding detours of length 1. Each chromosome is a list of genes, where
+        each gene represents a module. The first gene is the base, the last gene is the end effector, and the genes in
+        between are links and joints. The length of the chromosome equals to the gene_len.
 
-        :param population_size: The size of the initial population as a tuple of (num_solutions, num_genes).
+        :param population_size: The size of the initial population as a tuple of (num_offsprings, num_genes).
         :param prob_joint: The probability of a joint being selected as a gene.
         """
         if prob_joint is None:
@@ -329,6 +327,27 @@ class GA:
 
         :param solution: The solution to be evaluated, which consists of "num" not "id".
         """
-        module_ids = map(self.num2id.get, solution)
-        assembly = ModuleAssembly.from_serial_modules(self.db, module_ids)
+        id_list = tuple(gene_id for gene_id in map(self.num2id.get, solution) if gene_id != '000')
+        assembly = ModuleAssembly.from_serial_modules(self.db, id_list)
         return assembly
+
+
+if __name__ == '__main__':
+    task_file = file_locations.test_data.joinpath(
+        "/home/drla/Documents/hiwi/timor-python/tests/data/sample_tasks/simple/PTP_1.json")
+    task = Task.from_json_file(task_file, task_file.parent)
+    filters = default_filters(task)
+
+    def _fitness_func(assembly: ModuleAssembly, ga_instance: pygad.GA, solution_idx: int) -> float:
+        """Fitness function for the genetic algorithm which is fast du evaluate."""
+        return 1 / assembly.mass
+
+    hp = {'population_size': 4,
+          'num_parents_mating': 2,
+          'keep_parents': 2,
+          'keep_elitism': 2,
+          'num_generations': 20,
+          'mutation_probability': 0.11}
+
+    ga = GA('modrob-gen2')
+    ga_ins = ga.optimize(_fitness_func, hp=hp)
