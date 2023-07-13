@@ -105,7 +105,6 @@ class TestGAProperties(unittest.TestCase):
             self.assertTrue(ga.check_individual(i))
         for i in ga_ins.best_solutions:
             self.assertTrue(ga.check_individual(i))
-        # TODO: serial
 
     def test_population_initialization(self):
         """Test if the initial population is valid."""

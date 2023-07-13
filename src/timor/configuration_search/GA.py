@@ -11,9 +11,7 @@ import numpy as np
 import pygad
 
 from timor import ModuleAssembly, ModulesDB
-from timor.configuration_search.AssemblyFilter import default_filters
-from timor.task.Task import Task
-from timor.utilities import file_locations, logging, module_classification
+from timor.utilities import logging, module_classification
 import timor.utilities.errors as err
 from timor.utilities.logging import getLogger
 from timor.utilities.visualization import plot_time_series
@@ -46,7 +44,6 @@ class GA:
                                   'save_best_solutions': True,
                                   'save_solutions': True
                                   }
-    # TODO: empty slot module virtual
 
     def __init__(self, db: Union[str, ModulesDB]):
         """
@@ -80,11 +77,10 @@ class GA:
         # Transform num and id to each other. Notice that 'id' is the module property in the database while 'num' is the
         # index of the module in the database starting from 1.
         self._chained_modules = tuple(itertools.chain(self.base_ids, self.joint_ids, self.link_ids, self.eef_ids))
-        self.num2id: dict = {i: _id for i, _id in enumerate(self._chained_modules)}
+        self.num2id: dict = {i + 1: _id for i, _id in enumerate(self._chained_modules)}
         self.id2num: dict = {ID: i for i, ID in self.num2id.items()}
-        empty_num = len(self.id2num)
-        self.id2num['000'] = empty_num
-        self.num2id[empty_num] = '000'
+        self.id2num['000'] = 0
+        self.num2id[0] = '000'
 
         # Store the graph in memory for faster access.
         self.G: MultiDiGraph = self.db.connectivity_graph
@@ -110,6 +106,9 @@ class GA:
 
         self._last_ga_instance: Optional[pygad.GA] = None
 
+        # Cache the assembly results for faster access.
+        self.assembly_cache: Dict[Tuple[int], ModuleAssembly] = {}
+
     def check_individual(self, individual: np.ndarray) -> bool:
         """
         Checks whether an integer-encoded individual (i.e. a module sequence) can be assembled.
@@ -117,13 +116,17 @@ class GA:
         :param individual: The individual/offspring to be checked. Notice it consists of "num", not "id".
         :return: True of the offspring is valid, False otherwise.
         """
-        # id_list = tuple(map(self.num2id.get, individual))
+        individual_tuple = tuple(individual)
+        if individual_tuple in self.assembly_cache:
+            return True
+
         id_list = tuple(gene_id for gene_id in map(self.num2id.get, individual) if gene_id != '000')
         try:
-            ModuleAssembly.from_serial_modules(self.db, id_list)
+            assembly = ModuleAssembly.from_serial_modules(self.db, id_list)
+            self.assembly_cache[individual_tuple] = assembly
+            return True
         except (err.InvalidAssemblyError, ValueError):
             return False
-        return True
 
     def mutation(self, population: np.ndarray, ga_instance: pygad.GA) -> np.ndarray:
         """
@@ -140,7 +143,8 @@ class GA:
         for (i, j) in zip(*mutate):
             gene_initial_id = self.num2id[offspring[i, j]]
             replacement_candidates = self.same_connector_cache[gene_initial_id]
-            if '000' not in replacement_candidates:
+            # Check if gene is at the start or end of chromosome. We will never replace base and eef with empty module.
+            if j != 0 and j != offspring.shape[1] - 1 and '000' not in replacement_candidates:
                 replacement_candidates.append('000')
             valid_gene_found = False
             while not valid_gene_found:
@@ -327,27 +331,11 @@ class GA:
 
         :param solution: The solution to be evaluated, which consists of "num" not "id".
         """
-        id_list = tuple(gene_id for gene_id in map(self.num2id.get, solution) if gene_id != '000')
-        assembly = ModuleAssembly.from_serial_modules(self.db, id_list)
+        solution_tuple = tuple(solution)
+        if solution_tuple in self.assembly_cache:
+            assembly = self.assembly_cache[solution_tuple]
+        else:
+            id_list = tuple(gene_id for gene_id in map(self.num2id.get, solution) if gene_id != '000')
+            assembly = ModuleAssembly.from_serial_modules(self.db, id_list)
+            self.assembly_cache[solution_tuple] = assembly
         return assembly
-
-
-if __name__ == '__main__':
-    task_file = file_locations.test_data.joinpath(
-        "/home/drla/Documents/hiwi/timor-python/tests/data/sample_tasks/simple/PTP_1.json")
-    task = Task.from_json_file(task_file, task_file.parent)
-    filters = default_filters(task)
-
-    def _fitness_func(assembly: ModuleAssembly, ga_instance: pygad.GA, solution_idx: int) -> float:
-        """Fitness function for the genetic algorithm which is fast du evaluate."""
-        return 1 / assembly.mass
-
-    hp = {'population_size': 4,
-          'num_parents_mating': 2,
-          'keep_parents': 2,
-          'keep_elitism': 2,
-          'num_generations': 20,
-          'mutation_probability': 0.11}
-
-    ga = GA('modrob-gen2')
-    ga_ins = ga.optimize(_fitness_func, hp=hp)
