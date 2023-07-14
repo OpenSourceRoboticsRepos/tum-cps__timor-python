@@ -19,7 +19,7 @@ def download_schemata(schema_dir: Path) -> Dict[str, Path]:
             continue
         if s.stem in wanted_schemas:
             schemata[s.stem] = s
-    
+
     # --- Begin download schemata ---
     tld = "https://cobra.cps.cit.tum.de/api/schemas/"
     for schema in wanted_schemas - schemata.keys():
