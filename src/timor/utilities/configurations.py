@@ -38,4 +38,3 @@ db_assets_copy_behavior = SERIALIZING_CONFIG.get("db_assets_copy_behavior", DEFA
 if db_assets_copy_behavior not in possible_copy_behaviors:
     raise ValueError("Invalid DB assets copy behavior: {}".format(db_assets_copy_behavior))
 FILE_LOCATION_CONF = TIMOR_CONFIG['FILE_LOCATIONS'] if TIMOR_CONFIG.has_section('FILE_LOCATIONS') else dict()
-download_data = FILE_LOCATION_CONF.get("download_data", "True") == "True"

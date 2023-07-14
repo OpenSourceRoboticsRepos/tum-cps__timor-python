@@ -7,7 +7,6 @@ import zipfile
 import requests
 
 from timor.utilities import logging
-from timor.utilities.configurations import download_data
 
 
 def download_schemata(schema_dir: Path) -> Dict[str, Path]:
@@ -39,11 +38,8 @@ def download_schemata(schema_dir: Path) -> Dict[str, Path]:
     return schemata
 
 
-def download_additional_robots(default_robot_dir: Path, robots: Dict[str, Path], download_data: bool = download_data):
+def download_additional_robots(default_robot_dir: Path, robots: Dict[str, Path]):
     """Downloads all non-locally found robots available from CoBRA."""
-    if not download_data:
-        return
-
     robot_tld = "https://cobra.cps.cit.tum.de/api/robots"
     additional_robots = set()
     try:
