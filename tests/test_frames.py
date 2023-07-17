@@ -1,6 +1,7 @@
 import json
 import unittest
 
+from timor.task import Tolerance
 from timor.task.Task import Task
 from timor.utilities.file_locations import get_test_tasks
 from timor.utilities.transformation import Transformation
@@ -106,3 +107,25 @@ class TestFrames(unittest.TestCase):
         self.assertEqual(task.frames, FrameTree(self.data))
         task2 = Task.from_json_data(task.to_json_data(), validate=False)  # TODO: needs patched CoBRA schema
         self.assertEqual(task, task2)
+
+        # TODO Test frame reference in graspPose for object
+        # TODO Test frame reference in goalPose for reach, at, ... goals
+        # TODO Test frame reference in pose for trajectory
+        # TODO Test frame reference in pose for geometry
+
+    def test_frames_with_tolerated_poses(self):
+        frames = {
+            "1": {
+                "transformation": Transformation.from_translation((1, 2, 3)), "parent": "world"
+            }
+        }
+        ft = FrameTree(frames)
+
+        tolerance = Tolerance.CartesianXYZ((-.1, .2), (-.3, .4), (-.5, .6), frame=ft["1"])
+        self.assertTrue(tolerance.valid(Transformation.neutral(), Transformation.from_translation((1, 2, 3))))
+        self.assertTrue(tolerance.valid(Transformation.neutral(), Transformation.from_translation((1.2, 2, 3))))
+        self.assertTrue(tolerance.valid(Transformation.neutral(), Transformation.from_translation((.9, 2, 3))))
+        self.assertTrue(tolerance.valid(Transformation.neutral(), Transformation.from_translation((1, 1.7, 3))))
+        self.assertTrue(tolerance.valid(Transformation.neutral(), Transformation.from_translation((1, 2.4, 3))))
+        self.assertTrue(tolerance.valid(Transformation.neutral(), Transformation.from_translation((1, 2, 2.5))))
+        self.assertTrue(tolerance.valid(Transformation.neutral(), Transformation.from_translation((1, 2, 3.6))))

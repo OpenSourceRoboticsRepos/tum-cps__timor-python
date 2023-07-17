@@ -14,6 +14,7 @@ from pinocchio.visualize import MeshcatVisualizer
 
 from timor import Volume as TimorVolume
 from timor.utilities import spatial
+from timor.utilities.frames import Frame
 from timor.utilities.transformation import Transformation, TransformationLike
 
 
@@ -306,12 +307,16 @@ class Spatial(ToleranceBase, abc.ABC):
     _max_possible: np.ndarray  # Tolerance lower and upper boundaries
     _rounding_error: float = 1e-12  # Valid rounding error for numerical stability
 
-    def __init__(self, *args):
+    def __init__(self, frame: Frame = None, *args):
         """Sanity checks"""
         if not all(tol.shape == (2,) for tol in args):
             raise ValueError("Tolerances need to define an interval.")
         if not all(tol[0] <= tol[1] for tol in args):
             raise ValueError("Your lower bounds seem to be larger than the upper bounds.")
+
+        self._frame = frame
+        if frame is None:
+            self._frame = Frame.world()
 
     def to_projection(self) -> Dict[str, Tuple[Union[str, np.ndarray], ...]]:
         """
@@ -327,13 +332,19 @@ class Spatial(ToleranceBase, abc.ABC):
         tol = ret['tolerance']
         keep = np.where(np.logical_or(tol[:, 0] > self._max_possible[:, 0],
                                       tol[:, 1] < self._max_possible[:, 1]))[0]
-        return {'toleranceProjection': tuple(ret['toleranceProjection'][i] for i in keep),
-                'tolerance': tuple(ret['tolerance'][i].tolist() for i in keep)}
+        ret = {'toleranceProjection': tuple(ret['toleranceProjection'][i] for i in keep),
+               'tolerance': tuple(ret['tolerance'][i].tolist() for i in keep)}
+        if self._frame != Frame.world():
+            ret['frame'] = self._frame.name
+        return ret
 
     def valid(self, desired: TransformationLike, real: TransformationLike) -> bool:
         """Public interface, makes sure child classes only work on (3,) shaped points"""
         desired, real = map(Transformation, (desired, real))
-        diff = self._projection(desired.inv @ real).round(16)  # Tries to prevent precision errors close to 0
+        # Rounding tries to prevent precision errors close to 0
+        delta = desired.inv @ real
+        delta_in_frame = self._frame.from_world(desired).inv @ delta
+        diff = self._projection(delta_in_frame).round(16)
         return (all(self.stacked[:, 0] - self._rounding_error <= diff)
                 and all(self.stacked[:, 1] + self._rounding_error >= diff))
 
@@ -407,10 +418,11 @@ class Cartesian(Spatial, abc.ABC):
     def __init__(self,
                  a: Union[List[float], Tuple[float, float], np.ndarray],
                  b: Union[List[float], Tuple[float, float], np.ndarray],
-                 c: Union[List[float], Tuple[float, float], np.ndarray]):
+                 c: Union[List[float], Tuple[float, float], np.ndarray],
+                 frame: Optional[Frame] = None):
         """Tolerance is valid if all proj(desired-real) is in the interval [tolerances[:, 0], tolerances[:, 1]]"""
         a, b, c = map(np.squeeze, map(np.asarray, (a, b, c)))
-        super().__init__(a, b, c)
+        super().__init__(frame, a, b, c)
         self._a, self._b, self._c = a, b, c
 
     @property
@@ -425,14 +437,15 @@ class CartesianXYZ(Cartesian):
     def __init__(self,
                  x: Union[List[float], Tuple[float, float], np.ndarray],
                  y: Union[List[float], Tuple[float, float], np.ndarray],
-                 z: Union[List[float], Tuple[float, float], np.ndarray]):
+                 z: Union[List[float], Tuple[float, float], np.ndarray],
+                 frame: Optional[Frame] = None):
         """Defines a box-shaped tolerance
 
         :param x: Tolerances for x. Usually expected to be of format [negative, positive]
         :param y: Tolerances for y. Usually expected to be of format [negative, positive]
         :param z: Tolerances for z. Usually expected to be of format [negative, positive]
         """
-        super().__init__(x, y, z)
+        super().__init__(x, y, z, frame)
         if any(tol[0] > 0 for tol in (x, y, z)):
             logging.warning("Got a positive lower tolerance - are you sure you want to define a positive lower bound?")
 
@@ -451,7 +464,7 @@ class CartesianXYZ(Cartesian):
     @classmethod
     def default(cls):
         """Returns a CartesianXYZ with default tolerances"""
-        return cls(*[[-1e-3, 1e-3]] * 3)
+        return cls(*[[-1e-3, 1e-3]] * 3, Frame.world())
 
     def _projection(self, nominal: Transformation) -> np.ndarray:
         """CartesianXYZ works in default cartesian coordinates"""
@@ -489,7 +502,8 @@ class CartesianCylindrical(Cartesian):
     def __init__(self,
                  r: Union[List[float], Tuple[float, float], np.ndarray],
                  phi_cyl: Union[List[float], Tuple[float, float], np.ndarray] = (-np.pi, np.pi),
-                 z: Union[List[float], Tuple[float, float], np.ndarray] = (-np.inf, np.inf)
+                 z: Union[List[float], Tuple[float, float], np.ndarray] = (-np.inf, np.inf),
+                 frame: Optional[Frame] = None
                  ):
         """Defines a (partial) cylinder as tolerance.
 
@@ -497,7 +511,7 @@ class CartesianCylindrical(Cartesian):
         :param phi_cyl: Lower and upper tolerance for angle of cylinder coordinates between -pi and pi (radian)
         :param z: lower and upper tolerance for the cylinder z coordinates.
         """
-        super().__init__(r, phi_cyl, z)
+        super().__init__(r, phi_cyl, z, frame)
         if not all(np.array(r) >= 0):
             raise ValueError("Can only accept positive radius in cylinder coordinates")
         if all(np.array(z) > 0) or all(np.array(z) < 0):
@@ -520,7 +534,7 @@ class CartesianCylindrical(Cartesian):
     @classmethod
     def default(cls):
         """Returns a CartesianCylindrical with default tolerances"""
-        return cls(r=[0, 1e-3], phi_cyl=[-np.pi, np.pi], z=[-1e-3, 1e-3])
+        return cls(r=[0, 1e-3], phi_cyl=[-np.pi, np.pi], z=[-1e-3, 1e-3], frame=Frame.world())
 
     def _projection(self, nominal: Transformation) -> np.ndarray:
         """Map cartesian to cylindrical coordinates"""
@@ -565,7 +579,8 @@ class CartesianSpheric(Cartesian):
     def __init__(self,
                  r: Union[List[float], Tuple[float, float], np.ndarray],
                  theta: Union[List[float], Tuple[float, float], np.ndarray] = (0, np.pi),
-                 phi_sph: Union[List[float], Tuple[float, float], np.ndarray] = (-np.pi, np.pi)
+                 phi_sph: Union[List[float], Tuple[float, float], np.ndarray] = (-np.pi, np.pi),
+                 frame: Optional[Frame] = None
                  ):
         """Defines a potentially cut out spherical-shaped tolerance
 
@@ -573,7 +588,7 @@ class CartesianSpheric(Cartesian):
         :param theta: lower and upper tolerance for the inclination angle theta between 0 and 180 degree (in radian).
         :param phi_sph: Lower and upper tolerance for the polar angle phi between -180 and 180 degrees (in radian).
         """
-        super().__init__(r, theta, phi_sph)
+        super().__init__(r, theta, phi_sph, frame)
         if not all(np.array(r) >= 0):
             raise ValueError("Can only accept positive radius in spherical coordinates")
         if not theta[0] >= 0 and theta[1] <= np.pi:
@@ -584,7 +599,7 @@ class CartesianSpheric(Cartesian):
     @classmethod
     def default(cls):
         """Returns a CartesianSpheric with default tolerances"""
-        return cls([0, 1e-3])
+        return cls([0, 1e-3], Frame.world())
 
     def _projection(self, nominal: Transformation) -> np.ndarray:
         """Map cartesian to spherical coordinates"""
@@ -627,7 +642,8 @@ class Rotation(Spatial, abc.ABC):
                  a: Union[List[float], Tuple[float, float], np.ndarray],
                  b: Union[List[float], Tuple[float, float], np.ndarray],
                  c: Union[List[float], Tuple[float, float], np.ndarray],
-                 d: Union[List[float], Tuple[float, float], np.ndarray]):
+                 d: Union[List[float], Tuple[float, float], np.ndarray],
+                 frame: Optional[Frame] = None):
         """In general, four values suffice to define a rotation tolerance
 
         :param a: Lower and upper tolerance for the value for the first projection dimension of the rotation.
@@ -636,7 +652,7 @@ class Rotation(Spatial, abc.ABC):
         :param d: Lower and upper tolerance for the value for the fourth projection dimension of the rotation.
         """
         a, b, c, d = map(np.squeeze, map(np.asarray, (a, b, c, d)))
-        super().__init__(a, b, c, d)
+        super().__init__(frame, a, b, c, d)
         self._a, self._b, self._c, self._d = a, b, c, d
 
     @property
@@ -667,7 +683,8 @@ class RotationAxisAngle(Rotation):
                  n_x: Union[List[float], Tuple[float, float], np.ndarray],
                  n_y: Union[List[float], Tuple[float, float], np.ndarray],
                  n_z: Union[List[float], Tuple[float, float], np.ndarray],
-                 theta_r: Union[List[float], Tuple[float, float], np.ndarray]):
+                 theta_r: Union[List[float], Tuple[float, float], np.ndarray],
+                 frame: Optional[Frame] = None):
         """The axis angle tolerance is defined by four parameters:
 
         :param n_x: Lower and upper tolerance for the x-part of the unit rotation axis.
@@ -686,7 +703,7 @@ class RotationAxisAngle(Rotation):
         for tolerance in itertools.chain(n_x, n_y, n_z):
             if abs(tolerance) > 1:
                 raise ValueError("Cannot interpret a unit vector element tolerance larger than 1.")
-        super().__init__(n_x, n_y, n_z, theta_r)
+        super().__init__(n_x, n_y, n_z, theta_r, frame)
 
     @classmethod
     def default(cls):
@@ -701,7 +718,7 @@ class RotationAxisAngle(Rotation):
     @classmethod
     def max_abs_rotation(cls, theta_r: np.ndarray) -> 'RotationAxisAngle':
         """A utility method to easily create a tolerance on theta_r and an arbitrary axis."""
-        return cls((-1, 1), (-1, 1), (-1, 1), theta_r)
+        return cls((-1, 1), (-1, 1), (-1, 1), theta_r, Frame.world())
 
     def valid(self, desired: TransformationLike, real: TransformationLike) -> bool:
         """
