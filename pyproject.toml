@@ -18,7 +18,7 @@ dependencies = [
     "jsonschema >= 4.10",
     "pin > 2.6.12",
     "matplotlib >= 3.5.1",
-    "meshcat@git+https://github.com/kingjin94/meshcat-python@dev/billboards",
+    "meshcat",
     "networkx >= 2.6.3",
     "numpy >= 1.21.0",
     "roboticstoolbox-python >= 0.11.0",
@@ -31,7 +31,8 @@ dynamic = ["version", "readme"]
 [project.optional-dependencies]
 dev = ["flake8>=5.0", "coverage>=6.3", "pre-commit", "pip-tools", "pytest>=6.0", "setuptools>=61.0.0"]
 optimization = ["pygad>=2.18.0", "optuna>=3.1", "plotly", "scikit-learn"]
-full = ["flake8>=5.0", "coverage>=6.3", "pre-commit", "pip-tools", "pytest>=6.0", "setuptools>=61.0.0", "jupyterlab", "trimesh >= 3.18", "tqdm"]
+full = ["flake8>=5.0", "coverage>=6.3", "pre-commit", "pip-tools", "pytest>=6.0", "setuptools>=61.0.0", "jupyterlab",
+    "trimesh >= 3.18", "tqdm", "meshcat@git+https://github.com/kingjin94/meshcat-python@dev/billboards"]
 
 [tool.setuptools.dynamic]
 readme = {file = "README.rst"}

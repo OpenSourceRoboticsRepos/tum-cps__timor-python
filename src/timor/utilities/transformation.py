@@ -373,8 +373,13 @@ class Transformation(JSONable_mixin):
         viz.viewer[name].set_object(geom)
 
         if text:
-            text_geom = meshcat.geometry.BillboardObject(text, base_width=100, size=32, global_scale=scale * 0.01,
-                                                         text_color=text_color, background_color=background_color)
+            if not hasattr(meshcat.geometry, 'BillboardObject'):
+                logging.warning("Please use modified mesh cat version for best text visualization. "
+                                "Install with timor-python.[full]")
+                text_geom = timor.utilities.visualization.scene_text(text, font_size=100, size=scale)
+            else:
+                text_geom = meshcat.geometry.BillboardObject(text, base_width=100, size=32, global_scale=scale * 0.01,
+                                                             text_color=text_color, background_color=background_color)
             viz.viewer[f"{name}_text"].set_object(text_geom)
             viz.viewer[f"{name}_text"].set_transform(self.homogeneous)
 
