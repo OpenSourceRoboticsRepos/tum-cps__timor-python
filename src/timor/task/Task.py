@@ -23,6 +23,7 @@ from timor.task.Obstacle import Obstacle
 from timor.utilities import configurations
 from timor.utilities.dtypes import TypedHeader
 from timor.utilities.file_locations import map2path, schema_dir
+from timor.utilities.frames import FrameTree
 from timor.utilities.jsonable import JSONable_mixin
 import timor.utilities.logging as logging
 from timor.utilities.schema import DEFAULT_DATE_FORMAT, get_schema_validator
@@ -70,7 +71,8 @@ class Task(JSONable_mixin):
                  header: Union[TaskHeader, Dict],
                  obstacles: Collection[Obstacle] = None,
                  goals: Sequence['Goals.GoalBase'] = None,
-                 constraints: Collection['Constraints.ConstraintBase'] = None
+                 constraints: Collection['Constraints.ConstraintBase'] = None,
+                 frames: FrameTree = None,
                  ):
         """Create a Task:
 
@@ -89,6 +91,10 @@ class Task(JSONable_mixin):
         if obstacles is not None:
             for obstacle in obstacles:
                 self.add_obstacle(obstacle)
+
+        self.frames = frames
+        if frames is None:
+            self.frames = FrameTree({})
 
     @classmethod
     def from_id(cls, id: str, package_dir: Path) -> Task:
@@ -128,11 +134,13 @@ class Task(JSONable_mixin):
         Loads a task from a parsed json (=dictionary).
 
         :param d: The parsed json data
+        :param validate: Whether to validate the data against the task schema (default: True)
         """
-        _, validator = get_schema_validator(schema_dir.joinpath("TaskSchema.json"))
-        if not validator.is_valid(d):
-            logging.debug(f"Errors: {tuple(validator.iter_errors(d))}")
-            raise ValueError("task.json invalid.")
+        if kwargs.get("validate", True):
+            _, validator = get_schema_validator(schema_dir.joinpath("TaskSchema.json"))
+            if not validator.is_valid(d):
+                logging.debug(f"Errors: {tuple(validator.iter_errors(d))}")
+                raise ValueError("task.json invalid.")
         content = deepcopy(d)  # Make sure we don't modify the original data while popping items
         header = TaskHeader(**{key: arg for key, arg in content.pop('header').items()})
         obstacles = [Obstacle.from_json_data(specs) for specs in content.pop('obstacles')]
@@ -141,9 +149,10 @@ class Task(JSONable_mixin):
             logging.error("Constraints is written in upper case but should be lower case!")
             content['constraints'] = content.pop('Constraints')
         constraints = [Constraints.ConstraintBase.from_json_data(c) for c in content.pop('constraints', [])]
+        frames = FrameTree.from_json_data(content.pop('frames', []))
         if len(content) > 0:
             raise ValueError("Unresolved keys: {}".format(', '.join(content)))
-        task = cls(header, obstacles, goals=goals, constraints=constraints)
+        task = cls(header, obstacles, goals=goals, constraints=constraints, frames=frames)
         return task
 
     def to_json_file(self, save_at: Union[Path, str],
