@@ -142,6 +142,8 @@ class Task(JSONable_mixin):
                 logging.debug(f"Errors: {tuple(validator.iter_errors(d))}")
                 raise ValueError("task.json invalid.")
         content = deepcopy(d)  # Make sure we don't modify the original data while popping items
+        frames = FrameTree.from_json_data(content.pop('frames', []))
+        # TODO : Replace all poses with frame references by actual poses in world frame
         header = TaskHeader(**{key: arg for key, arg in content.pop('header').items()})
         obstacles = [Obstacle.from_json_data(specs) for specs in content.pop('obstacles')]
         goals = [Goals.GoalBase.goal_from_json_data(goal) for goal in content.pop('goals', [])]
@@ -149,7 +151,6 @@ class Task(JSONable_mixin):
             logging.error("Constraints is written in upper case but should be lower case!")
             content['constraints'] = content.pop('Constraints')
         constraints = [Constraints.ConstraintBase.from_json_data(c) for c in content.pop('constraints', [])]
-        frames = FrameTree.from_json_data(content.pop('frames', []))
         if len(content) > 0:
             raise ValueError("Unresolved keys: {}".format(', '.join(content)))
         task = cls(header, obstacles, goals=goals, constraints=constraints, frames=frames)
@@ -233,6 +234,11 @@ class Task(JSONable_mixin):
 
         # Goals
         content['goals'] = [goal.to_json_data() for goal in self.goals]
+
+        # Frames
+        content['frames'] = self.frames.to_json_data()
+        # TODO: Replace all poses with frame references by actual poses in world frame
+
         return content
 
     @property

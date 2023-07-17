@@ -102,3 +102,5 @@ class TestFrames(unittest.TestCase):
         description["frames"] = self.data
         task = Task.from_json_data(description, validate=False)  # TODO: needs patched CoBRA schema
         self.assertEqual(task.frames, FrameTree(self.data))
+        task2 = Task.from_json_data(task.to_json_data(), validate=False)  # TODO: needs patched CoBRA schema
+        self.assertEqual(task, task2)
