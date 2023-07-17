@@ -37,10 +37,6 @@ class TestFrames(unittest.TestCase):
         """Make sure nominal and nominal_parallel_to_world work as expected."""
         ft = FrameTree(self.data)
         with self.assertRaises(ValueError):
-            _ = ft["nominal"]
-        with self.assertRaises(ValueError):
-            _ = ft["nominal_parallel_to_world"]
-        with self.assertRaises(ValueError):
             _ = ft.get_world_to_frame("nominal_parallel_to_world")
         self.assertEqual(ft.get_world_to_frame("nominal"), Transformation.neutral())
         for name in ft:
@@ -48,6 +44,12 @@ class TestFrames(unittest.TestCase):
                              Transformation.from_rotation(ft.get_world_to_frame(name).rotation))
             self.assertEqual(ft.get_world_to_frame("nominal_parallel_to_world", ft.get_world_to_frame(name)),
                              Transformation.from_rotation(ft.get_world_to_frame(name).rotation))
+
+        # Ensure that special frames are singletons
+        ft2 = FrameTree(self.data)
+        self.assertTrue(ft["world"] is ft2["world"])
+        self.assertTrue(ft["nominal"] is ft2["nominal"])
+        self.assertTrue(ft["nominal_parallel_to_world"] is ft2["nominal_parallel_to_world"])
 
     def test_frame_tree_reserved_keywords(self):
         with self.assertRaises(ValueError):

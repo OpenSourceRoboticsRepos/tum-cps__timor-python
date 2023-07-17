@@ -8,7 +8,11 @@ from timor.utilities.jsonable import JSONable_mixin
 class Frame:
     """A frame is a coordinate system with a transformation from its parent frame."""
 
-    def __init__(self, transformation: Transformation = None, parent: 'Frame' = None):
+    _WORLD_FRAME = None  # The world frame is a singleton
+    _NOMINAL_FRAME = None  # The nominal frame is a singleton
+    _NOMINAL_PARALLEL_TO_WORLD_FRAME = None  # The nominal_parallel_to_world frame is a singleton
+
+    def __init__(self, name: str, transformation: Transformation = None, parent: 'Frame' = None):
         """
         Create a frame with a given transformation relative to its parent frame.
 
@@ -19,6 +23,7 @@ class Frame:
             transformation = Transformation.neutral()
         self.transformation = Transformation(transformation)
         self.parent = parent
+        self.name = name
 
     def __eq__(self, other):
         """Check if two frames are equal by ensuring transformation and parent are equal."""
@@ -37,6 +42,39 @@ class Frame:
     def __str__(self):
         """Return a string representation of the frame."""
         return self.__repr__()
+
+    def from_world(self, nominal: Transformation = None) -> Transformation:
+        """Return the transformation from the world frame to this frame."""
+        if self is self.world():
+            return Transformation.neutral()
+        if self is self.nominal():
+            return Transformation.neutral()
+        if self is self.nominal_parallel_to_world():
+            if nominal is None:
+                raise ValueError("nominal must be provided to get transformation from nominal_parallel_to_world")
+            return Transformation.from_rotation(nominal.rotation)
+        return self.parent.from_world() @ self.transformation
+
+    @classmethod
+    def world(cls):
+        """Return the world frame."""
+        if cls._WORLD_FRAME is None:
+            cls._WORLD_FRAME = Frame("world", Transformation.neutral(), None)
+        return cls._WORLD_FRAME
+
+    @classmethod
+    def nominal(cls):
+        """Return the nominal frame."""
+        if cls._NOMINAL_FRAME is None:
+            cls._NOMINAL_FRAME = Frame("nominal", Transformation.neutral(), None)
+        return cls._NOMINAL_FRAME
+
+    @classmethod
+    def nominal_parallel_to_world(cls):
+        """Return the nominal_parallel_to_world frame."""
+        if cls._NOMINAL_PARALLEL_TO_WORLD_FRAME is None:
+            cls._NOMINAL_PARALLEL_TO_WORLD_FRAME = Frame("nominal_parallel_to_world", Transformation.neutral(), None)
+        return cls._NOMINAL_PARALLEL_TO_WORLD_FRAME
 
 
 class FrameTree(JSONable_mixin):
@@ -59,13 +97,15 @@ class FrameTree(JSONable_mixin):
             raise ValueError("The nominal_parallel_to_world frame is reserved and must not be used.")
 
         frames.pop("world")
-        self._known_frames = {"world": Frame()}
+        self._known_frames = {"world": Frame.world(),
+                              "nominal": Frame.nominal(),
+                              "nominal_parallel_to_world": Frame.nominal_parallel_to_world()}
         while True:  # Will terminate for finite tree as at least one frame is removed in each iteration
             new_frames = set()
             for name, frame in frames.items():
                 if frame["parent"] in self._known_frames:
                     self._known_frames[name] = \
-                        Frame(frame.get("transformation", Transformation.neutral()),
+                        Frame(name, frame.get("transformation", Transformation.neutral()),
                               self._known_frames[frame["parent"]])
                     new_frames.add(name)
             for name in new_frames:  # Remove all new frames from the input dictionary
@@ -87,14 +127,11 @@ class FrameTree(JSONable_mixin):
 
     def __getitem__(self, frame_name: str):
         """Returns the given frame."""
-        if frame_name in {"nominal", "nominal_parallel_to_world"}:
-            raise ValueError(
-                "The nominal and nominal_parallel_to_world frames are reserved and only work with get_world_to_frame.")
         return self._known_frames[frame_name]
 
     def __iter__(self):
         """Returns an iterator over the frames in the tree."""
-        return iter(self._known_frames)
+        return iter({k: v for k, v in self._known_frames.items() if k not in {"nominal", "nominal_parallel_to_world"}})
 
     def __len__(self):
         """Returns the number of frames in the tree."""
@@ -116,26 +153,15 @@ class FrameTree(JSONable_mixin):
         :param nominal: The nominal transformation or frame for which the special frame_name should be evaluated.
         :return: The transformation from the world frame to the given frame.
         """
-        if frame_name == "nominal":
-            return Transformation.neutral()
-        if frame_name == "nominal_parallel_to_world":
-            if nominal is None:
-                raise ValueError("The nominal transformation must be given if nominal_parallel_to_world wanted.")
-            if isinstance(nominal, str):
-                return Transformation.from_rotation(self.get_world_to_frame(nominal).rotation)
-            else:
-                return Transformation.from_rotation(nominal.rotation)
+        if isinstance(nominal, str):
+            nominal = self.get_world_to_frame(nominal)
 
-        ret = Transformation.neutral()
-        frame = self._known_frames[frame_name]
-        while frame.parent is not None:
-            ret = frame.transformation @ ret
-            frame = frame.parent
-        return ret
+        return self._known_frames[frame_name].from_world(nominal)
 
     def to_json_data(self):
         """Return a dictionary of frames."""
         frame2name = {frame: name for name, frame in self._known_frames.items()}
         frames = {name: {"parent": frame2name[frame.parent], "transformation": frame.transformation}
-                  for name, frame in self._known_frames.items() if name != "world"}
+                  for name, frame in self._known_frames.items()
+                  if name not in ["world", "nominal", "nominal_parallel_to_world"]}
         return frames
