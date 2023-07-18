@@ -34,6 +34,15 @@ class TestFrames(unittest.TestCase):
         self.assertEqual(ft["world"].transformation, Transformation.neutral())
         self.assertEqual(ft["world"].parent, None)
 
+    def test_frame_circle(self):
+        data = {
+            "1": {"transformation": Transformation.random(), "parent": "2"},
+            "2": {"transformation": Transformation.random(), "parent": "3"},
+            "3": {"transformation": Transformation.random(), "parent": "1"}
+        }
+        with self.assertRaises(ValueError):
+            _ = FrameTree(data)
+
     def test_special_frames(self):
         """Make sure nominal and nominal_parallel_to_world work as expected."""
         ft = FrameTree(self.data)
