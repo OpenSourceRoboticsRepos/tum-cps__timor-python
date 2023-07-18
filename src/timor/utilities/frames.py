@@ -52,7 +52,7 @@ class Frame:
         if self is self.nominal_parallel_to_world():
             if nominal is None:
                 raise ValueError("nominal must be provided to get transformation from nominal_parallel_to_world")
-            return Transformation.from_rotation(nominal.rotation)
+            return Transformation.from_rotation(nominal.rotation).inv
         return self.parent.from_world() @ self.transformation
 
     @classmethod

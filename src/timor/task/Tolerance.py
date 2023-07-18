@@ -730,6 +730,7 @@ class RotationAxisAngle(Rotation):
         rotation.
         """
         desired, real = map(Transformation, (desired, real))
+        # TODO : Need to apply frame
         diff = self._projection(desired.inv @ real).round(16)  # Tries to prevent precision errors close to 0
         if np.isclose(diff[-1], 0, rtol=0, atol=self._rounding_error):
             # theta_r is almost 0, so the axis is not reliable, and we only check if theta=0 is valid after all

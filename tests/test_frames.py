@@ -1,8 +1,11 @@
 import json
 import unittest
 
+import numpy as np
+
 from timor.task import Tolerance
 from timor.task.Task import Task
+from timor.utilities import spatial
 from timor.utilities.file_locations import get_test_tasks
 from timor.utilities.transformation import Transformation
 from timor.utilities.frames import FrameTree
@@ -51,9 +54,15 @@ class TestFrames(unittest.TestCase):
         self.assertEqual(ft.get_world_to_frame("nominal"), Transformation.neutral())
         for name in ft:
             self.assertEqual(ft.get_world_to_frame("nominal_parallel_to_world", name),
-                             Transformation.from_rotation(ft.get_world_to_frame(name).rotation))
+                             Transformation.from_rotation(ft.get_world_to_frame(name).inv.rotation))
             self.assertEqual(ft.get_world_to_frame("nominal_parallel_to_world", ft.get_world_to_frame(name)),
-                             Transformation.from_rotation(ft.get_world_to_frame(name).rotation))
+                             Transformation.from_rotation(ft.get_world_to_frame(name).inv.rotation))
+
+        # Ensure that nominal_parallel_to_world is rotating to unit rotation
+        for _ in range(10):
+            rand_T = Transformation.random()
+            self.assertEqual(rand_T @ ft.get_world_to_frame("nominal_parallel_to_world", rand_T),
+                             Transformation.from_translation(rand_T.translation))
 
         # Ensure that special frames are singletons
         ft2 = FrameTree(self.data)
@@ -126,10 +135,14 @@ class TestFrames(unittest.TestCase):
         frames = {
             "1": {
                 "transformation": Transformation.from_translation((1, 2, 3)), "parent": "world"
-            }
+            },
+            "2": {
+                "transformation": spatial.rotX(np.pi / 2), "parent": "1"
+            },
         }
         ft = FrameTree(frames)
 
+        # Check simple translated frame
         tolerance = Tolerance.CartesianXYZ((-.1, .2), (-.3, .4), (-.5, .6), frame=ft["1"])
         self.assertTrue(tolerance.valid(Transformation.neutral(), Transformation.from_translation((1, 2, 3))))
         self.assertTrue(tolerance.valid(Transformation.neutral(), Transformation.from_translation((1.2, 2, 3))))
@@ -138,3 +151,44 @@ class TestFrames(unittest.TestCase):
         self.assertTrue(tolerance.valid(Transformation.neutral(), Transformation.from_translation((1, 2.4, 3))))
         self.assertTrue(tolerance.valid(Transformation.neutral(), Transformation.from_translation((1, 2, 2.5))))
         self.assertTrue(tolerance.valid(Transformation.neutral(), Transformation.from_translation((1, 2, 3.6))))
+
+        # Check translated + rotated frame "2"
+        tolerance = Tolerance.CartesianXYZ((-.1, .2), (-.3, .4), (-.5, .6), frame=ft["2"])
+        # Center same as "1"
+        self.assertTrue(tolerance.valid(Transformation.neutral(), Transformation.from_translation((1, 2, 3))))
+        self.assertTrue(tolerance.valid(Transformation.neutral(), Transformation.from_translation((1, 2.5, 3))))
+        self.assertFalse(tolerance.valid(Transformation.neutral(), Transformation.from_translation((1, 2.51, 3))))
+        self.assertTrue(tolerance.valid(Transformation.neutral(), Transformation.from_translation((1, 2, 2.7))))
+        self.assertFalse(tolerance.valid(Transformation.neutral(), Transformation.from_translation((1, 2, 2.69))))
+
+        # Check world frame
+        tolerance = Tolerance.CartesianXYZ((-.1, .2), (-.3, .4), (-.5, .6), frame=ft["world"])
+        self.assertTrue(tolerance.valid(Transformation.neutral(), Transformation.from_translation((0, 0, 0))))
+        self.assertFalse(tolerance.valid(Transformation.neutral(), Transformation.from_translation((-.11, 0, 0))))
+        self.assertFalse(tolerance.valid(Transformation.neutral(), Transformation.from_translation((0, .41, 0))))
+        self.assertFalse(tolerance.valid(Transformation.neutral(), Transformation.from_translation((0, 0, .61))))
+
+        # Check nominal frame
+        tolerance = Tolerance.CartesianXYZ((-.1, .2), (-.3, .4), (-.5, .6), frame=ft["nominal"])
+        # RotX means y = z_world, z = -y_world
+        self.assertTrue(tolerance.valid(spatial.rotX(np.pi / 2), Transformation.from_translation((0, 0, 0))))
+        self.assertTrue(tolerance.valid(spatial.rotX(np.pi / 2), Transformation.from_translation((0, -.6, 0.))))
+        self.assertFalse(tolerance.valid(spatial.rotX(np.pi / 2), Transformation.from_translation((0, .51, 0.))))
+        self.assertTrue(tolerance.valid(spatial.rotX(np.pi / 2), Transformation.from_translation((0, 0, .4))))
+        self.assertFalse(tolerance.valid(spatial.rotX(np.pi / 2), Transformation.from_translation((0, 0, -.31))))
+
+        # Check frame parallel to world
+        tolerance = Tolerance.CartesianXYZ((-.1, .2), (-.3, .4), (-.5, .6), frame=ft["nominal_parallel_to_world"])
+        # This should ignore any rotation
+        self.assertTrue(tolerance.valid(spatial.rotX(np.pi / 2), Transformation.from_translation((0, 0, 0))))
+        self.assertTrue(tolerance.valid(spatial.rotY(np.pi / 2), Transformation.from_translation((0, 0, .6))))
+        self.assertFalse(tolerance.valid(spatial.rotZ(np.pi / 2), Transformation.from_translation((0, 0, -.51))))
+        self.assertTrue(tolerance.valid(spatial.rotX(np.pi / 2), Transformation.from_translation((0, .4, 0))))
+        self.assertFalse(tolerance.valid(spatial.rotY(np.pi / 2), Transformation.from_translation((0, -.31, 0))))
+        # But respect translation
+        self.assertTrue(tolerance.valid(Transformation.from_translation((1, 2, 3)),
+                                        Transformation.from_translation((1, 2, 3))))
+        self.assertTrue(tolerance.valid(Transformation.from_translation((1, 2, 3)),
+                                        Transformation.from_translation((1, 2, 3.6))))
+        self.assertFalse(tolerance.valid(Transformation.from_translation((1, 2, 3)),
+                                         Transformation.from_translation((1, 2, 3.61))))
