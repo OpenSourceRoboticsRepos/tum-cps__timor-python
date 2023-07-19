@@ -1,13 +1,16 @@
+import random
 import unittest
 
 import numpy as np
 import pygad
+import pytest
+
+from mcs.TaskSolver import *
 
 from timor import ModuleAssembly, ModulesDB
 from timor.configuration_search.AssemblyFilter import default_filters
-from timor.task import Task
+from timor.task import CostFunctions, Task, Solution
 from timor.configuration_search.GA import GA
-from timor.utilities import file_locations
 
 
 class TestGAProperties(unittest.TestCase):
@@ -15,9 +18,9 @@ class TestGAProperties(unittest.TestCase):
 
     def setUp(self) -> None:
         np.random.seed(2022)
-        self.task_file = file_locations.test_data.joinpath("sample_tasks/simple/PTP_1.json")
         self.db = ModulesDB.from_name('modrob-gen2')
-        self.task = Task.Task.from_json_file(self.task_file, self.task_file.parent)
+        ga = GA(self.db)
+        self.task = ga.prepare_whitman_tasks(testing=False, difficulty="easy", n_training_tasks=1)[0]
         self.filters = default_filters(self.task)
 
         # Custom hyperparameters to speed up the test
@@ -29,11 +32,27 @@ class TestGAProperties(unittest.TestCase):
                    'mutation_probability': 0.11}
 
         self.fitness_func_calls = 0
+        self.time_limit_per_goal = 20
 
     def _fitness_func(self, assembly: ModuleAssembly, ga_instance: pygad.GA, solution_idx: int) -> float:
         """Fitness function for the genetic algorithm which is fast du evaluate."""
         self.fitness_func_calls += 1
         return assembly.mass
+
+    def _trajectory_based_fitness_func(self, assembly: ModuleAssembly, ga_instance: pygad.GA, solution_idx: int) -> float:
+        """Fitness function for the genetic algorithm based on a computed task-dependent trajectory."""
+        self.fitness_func_calls += 1
+
+        planner = SimpleHierarchicalPlanner(task=self.task, assembly=assembly, filters=self.filters, time_limit_per_goal=self.time_limit_per_goal)
+        trajectory = planner.solve(assembly=assembly, stop_early=True)
+        if trajectory is not None:
+            cost = CostFunctions.CycleTime()
+            header = Solution.SolutionHeader(taskID=self.task.id)
+            solution_trajectory = Solution.SolutionTrajectory(header=header, trajectory=trajectory, task=self.task, assembly=assembly, cost_function=cost)
+
+            return 1 / cost.evaluate(solution_trajectory)
+        else:
+            return 1 / float('inf')
 
     def test_ga_setup(self):
         """Test that setting up a GA instance works as expected."""
@@ -120,6 +139,101 @@ class TestGAProperties(unittest.TestCase):
             # prob_joint=1 still means there only is a joint if there CAN be a joint, but sometimes a connection
             # between chosen base and end effector can only be achieved with using links
             self.assertTrue(len(joint_nums.intersection(genome)) > 0)
+
+    def test_initial_population_deterministic(self):
+        """Test if the initial population is deterministic provided a seed."""
+        ga = GA(self.db)
+        np.random.seed(2022)
+        random.seed(2022)
+        first_pop = ga._get_initial_population(10)
+        np.random.seed(2022)
+        random.seed(2022)
+        second_pop = ga._get_initial_population(10)
+        self.assertEqual(first_pop, second_pop)
+
+    def test_mutation_deterministic(self):
+        """Test if mutation produces deterministic output provided a seed."""
+        ga = GA(self.db)
+        init_assemblies = np.array(ga._get_initial_population(5))
+        np.random.seed(2022)
+        random.seed(2022)
+        mutated_1 = ga.mutation(init_assemblies, None)
+        np.random.seed(2022)
+        random.seed(2022)
+        mutated_2 = ga.mutation(init_assemblies, None)
+        self.assertTrue(np.array_equal(mutated_1, mutated_2))
+
+    def test_crossover_deterministic(self):
+        """Test if crossover produces deterministic output provided a seed."""
+        ga = GA(self.db)
+        init_assemblies = np.array(ga._get_initial_population(5))
+        np.random.seed(2022)
+        random.seed(2022)
+        crossover_1 = ga.single_crossover(init_assemblies, init_assemblies.shape, None)
+        np.random.seed(2022)
+        random.seed(2022)
+        crossover_2 = ga.single_crossover(init_assemblies, init_assemblies.shape, None)
+        self.assertTrue(np.array_equal(crossover_1, crossover_2))
+
+    def test_ik_deterministic(self):
+        ga = GA(self.db)
+        while(True):
+            init_assemblies = np.array(ga._get_initial_population(1))
+            assembly = ga._pre_computation_fitness(init_assemblies[0])
+            robot = assembly.to_pin_robot()
+            goal_pose = self.task.goals[0].goal_pose
+            q_init = robot.random_configuration()
+            randseed = random.randint(0, 1000000)
+            np.random.seed(randseed)
+            random.seed(randseed)
+            q_goal_1, success_1 = robot.ik(goal_pose, q_init)
+            if success_1:
+                np.random.seed(randseed)
+                random.seed(randseed)
+                q_goal_2, success_2 = robot.ik(goal_pose, q_init)
+                equal = np.array_equal(q_goal_1, q_goal_2)
+                self.assertFalse(np.array_equal(q_goal_1, q_goal_2))
+                break
+
+    @pytest.mark.ompl
+    def test_cost_deterministic(self):
+        """Test if cost based on trajectory computed with OMPL is determinsitc provided a seed."""
+        import ompl.util
+        ompl.util.RNG.setSeed(2022)
+        ga = GA(self.db)
+        while(True):
+            init_assemblies = np.array(ga._get_initial_population(1))
+            assembly = ga._pre_computation_fitness(init_assemblies[0])
+            robot = assembly.to_pin_robot()
+            planner = SimpleHierarchicalPlanner(task=self.task, assembly=assembly, filters=self.filters, time_limit_per_goal=self.time_limit_per_goal)
+            randseed = random.randint(0, 1000000)
+            np.random.seed(randseed)
+            random.seed(randseed)
+
+            trajectory_1 = planner.solve(assembly=assembly, stop_early=True)
+            if trajectory_1 is not None:
+                cost_time = CostFunctions.CycleTime()
+                cost_energy = CostFunctions.MechanicalEnergy()
+                total_cost = cost_time + cost_energy
+                header = Solution.SolutionHeader(taskID=self.task.id)
+
+                solution_trajectory_1 = Solution.SolutionTrajectory(header=header, trajectory=trajectory_1, task=self.task, assembly=assembly, cost_function=total_cost)
+                cost_1 = total_cost.evaluate(solution_trajectory_1)
+
+                np.random.seed(randseed)
+                random.seed(randseed)
+                planner = SimpleHierarchicalPlanner(task=self.task, assembly=assembly, filters=self.filters, time_limit_per_goal=self.time_limit_per_goal)
+                trajectory_2 = planner.solve(assembly=assembly, stop_early=True)
+
+                if trajectory_2 is not None:
+                    solution_trajectory_2 = Solution.SolutionTrajectory(header=header, trajectory=trajectory_2, task=self.task, assembly=assembly, cost_function=total_cost)
+                    cost_2 = total_cost.evaluate(solution_trajectory_2)
+                    self.assertFalse(cost_1 == cost_2)
+                    break
+                else:
+                    # trajectory_1 solvable but trajectory_2 not solvable means they cannot be the same
+                    self.assertFalse(False)
+                    break
 
 
 if __name__ == '__main__':

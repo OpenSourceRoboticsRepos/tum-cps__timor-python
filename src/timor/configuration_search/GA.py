@@ -10,9 +10,13 @@ import networkx as nx
 import numpy as np
 import pygad
 
+from mcs.optimize import TaskGenerator
+from mcs.TaskSolver import *
 from timor import ModuleAssembly, ModulesDB
-from timor.utilities import logging, module_classification
+from timor.task import CostFunctions, Task, Solution
+from timor.utilities import logging, module_classification, visualization
 import timor.utilities.errors as err
+from timor.utilities.file_locations import test_data
 from timor.utilities.logging import getLogger
 from timor.utilities.visualization import plot_time_series
 
@@ -339,3 +343,139 @@ class GA:
             assembly = ModuleAssembly.from_serial_modules(self.db, id_list)
             self.assembly_cache[solution_tuple] = assembly
         return assembly
+
+    @staticmethod
+    def prepare_whitman_tasks(testing: bool, difficulty: str, n_training_tasks: int, **kwargs) -> List[Task.Task]:
+        """
+        Depending on operation mode samples Whitman tasks or returns 100 COBRA tasks as test data.
+        
+        Whitman tasks are sampled with varying difficulty and are used for tuning
+        hyperparameters with optuna. COBRA tasks are used for testing the performance of the genetic optimizer.
+
+        ...
+        :param testing: if True, returns 100 COBRA tasks as test data otherwise samples Whitman tasks
+        :param difficulty: difficulty of the Whitman tasks, can be "easy", "medium" or "hard"
+        :param n_training_tasks: number of training tasks to sample
+
+        :return: list of tasks
+        """
+        difficulties = {"easy": {"n_obstacles": 3, "n_goals": 3}, 
+                    "medium": {"n_obstacles": 5, "n_goals": 5},
+                    "hard": {"n_obstacles": 10, "n_goals": 10}
+                    }
+
+        tasks = []
+
+        if testing:
+            if difficulty == "easy":
+                whitman_dir = test_data.joinpath("tasks/Whitman2020/with_torque/3g_3o")
+            elif difficulty == "medium":
+                whitman_dir = test_data.joinpath("tasks/Whitman2020/with_torque/5g_5o")
+            elif difficulty == "hard":
+                whitman_dir = test_data.joinpath("tasks/Whitman2020/with_torque/10g_10o")
+            task_jsons = [f for f in os.listdir(whitman_dir) if os.path.isfile(whitman_dir.joinpath(f))]
+            for json in task_jsons:
+                task = Task.Task.from_json_file(whitman_dir.joinpath(json), None)
+                tasks.append(task)
+
+        else:
+            suffix = kwargs["suffix"] if "suffix" in kwargs else ""
+            tags = kwargs["tags"] if "tags" in kwargs else []
+            with_static_torque_constraint = True
+            n_goals = difficulties[difficulty]["n_goals"]
+            n_obstacles = difficulties[difficulty]["n_obstacles"]
+
+            task_gen = TaskGenerator.Whitman2020TaskGenerator(
+                n_goals=n_goals, obstacle_sampler_args={"n_obstacles": n_obstacles},
+                with_static_torque_constraint=with_static_torque_constraint)
+
+            for i, task in enumerate(itertools.islice(task_gen, n_training_tasks)):
+                header = task.header.asdict()
+                header["author"] += ["Matthias Mayer"]
+                header["email"] += ["matthias.mayer@tum.de"]
+                header["affiliation"] += ["TU Munich"]
+                header["ID"] = f"Whitman-{i}{suffix}"
+                header["tags"] += tags + [f"{n_goals} goals", f"{n_obstacles} obstacles",
+                                        "static torque" if with_static_torque_constraint else ""] \
+                                    + ["Whitman 2020"]
+                header["version"] = "2022"
+                task.header = Task.TaskHeader(**header)
+
+                # TODO writing to file optional?
+                out_dir = Path(__file__).parent
+                if not os.path.exists(out_dir.joinpath("training_tasks")):
+                    os.makedirs(out_dir.joinpath("training_tasks"))
+                training_tasks = out_dir.joinpath("training_tasks")
+                task_out = training_tasks.joinpath("Whitman" + str(i) + ".json")
+                task.to_json_file(task_out)
+
+                tasks.append(task)
+        return tasks
+
+
+if __name__ == '__main__':
+    logging.setLevel("WARNING")
+    ga = GA('modrob-gen2')
+    tasks = ga.prepare_whitman_tasks(testing=False, difficulty="easy", n_training_tasks=1)
+    with open('cost_scores_energy.csv', 'w') as csv_file:
+        writer = csv.writer(csv_file)
+        writer.writerow(["idx", "dof", "cycleTime", "MASS", "energy"])
+
+    time_limit_per_goal = 20
+
+    for idx, task in enumerate(tasks):
+        filters = default_filters(task)
+        solution_times = []
+
+        def _fitness_func(assembly: ModuleAssembly, ga_instance: pygad.GA, solution_idx: int) -> float:
+            """Fitness function for the genetic algorithm."""
+            results, suc = run_filters(filters, assembly, task)
+            if suc:
+                f = 1 / assembly.mass
+            else:
+                f = 1 / float('inf')
+            return f
+
+        def _trajectory_based_fitness_func(assembly: ModuleAssembly, ga_instance: pygad.GA, solution_idx: int) -> float:
+            """Fitness function for the genetic algorithm."""
+            planner = SimpleHierarchicalPlanner(task=task, assembly=assembly, filters=filters, time_limit_per_goal=time_limit_per_goal, solution_times=solution_times)
+            trajectory = planner.solve(assembly=assembly, stop_early=True)
+            if trajectory is not None:
+                cost = CostFunctions.MechanicalEnergy()
+                header = Solution.SolutionHeader(taskID=task.id)
+                solution_trajectory = Solution.SolutionTrajectory(header=header, trajectory=trajectory, task=task, assembly=assembly, cost_function=cost)
+                cycle_cost = CostFunctions.CycleTime().evaluate(solution_trajectory)
+                mass_cost = CostFunctions.RobotMass().evaluate(solution_trajectory)
+                energy_cost = CostFunctions.MechanicalEnergy().evaluate(solution_trajectory)
+
+                # debugging
+                with open('cost_scores_energy.csv', 'a+') as csv_file:  
+                    writer = csv.writer(csv_file)
+                    writer.writerow([solution_idx, assembly.nJoints, cycle_cost, mass_cost, energy_cost])
+
+                return 1 / cost.evaluate(solution_trajectory)
+            else:
+                return 1 / float('inf')
+
+        ga_ins = ga.optimize(_trajectory_based_fitness_func)
+
+        plt.hist(solution_times, bins=time_limit_per_goal + 1)
+        plt.xlabel('Solution time')
+        plt.ylabel('Frequency')
+        plt.title(f'Solution times for {len(solution_times)} goal solutions')
+        plt.savefig(f'solution_times_{idx}.png')
+        solution_times = []
+
+    # visualize trajectory of best solution
+    assembly = ga._pre_computation_fitness(ga_ins.best_solutions[0])
+    robot = assembly.to_pin_robot()
+    planner = SimpleHierarchicalPlanner(task=task, assembly=assembly, filters=filters)
+    trajectory = planner.solve(assembly=assembly, stop_early=True)
+    if trajectory is not None:
+        viz = task.visualize()
+        trajectory.visualize(viz=viz, assembly=assembly)
+        visualization.animation(robot=robot, q=trajectory.q, dt=0.1, visualizer=viz)
+        input("Press Enter to continue...")
+    else:
+        viz = task.visualize()
+        input("Press Enter to continue...")
