@@ -1,5 +1,5 @@
 from copy import deepcopy
-from typing import Any, Dict
+from typing import Any, Dict, Set
 
 from timor.utilities.transformation import Transformation
 from timor.utilities.jsonable import JSONable_mixin
@@ -29,15 +29,15 @@ class Frame:
         """Check if two frames are equal by ensuring transformation and parent are equal."""
         if type(self) is not type(other):
             return NotImplemented
-        return self.transformation == other.transformation and self.parent == other.parent
+        return self.transformation == other.transformation and self.parent == other.parent and self.name == other.name
 
     def __hash__(self):
         """Return a hash of the frame."""
-        return hash((self.transformation.homogeneous.sum(), self.parent))
+        return hash(self.name)
 
     def __repr__(self):
         """Return a string representation of the frame."""
-        return f"Frame({self.transformation}, {self.parent})"
+        return f"Frame {self.name}: ({self.transformation}, {self.parent})"
 
     def __str__(self):
         """Return a string representation of the frame."""
@@ -56,25 +56,30 @@ class Frame:
         return self.parent.from_world() @ self.transformation
 
     @classmethod
-    def world(cls):
+    def world(cls) -> 'Frame':
         """Return the world frame."""
         if cls._WORLD_FRAME is None:
             cls._WORLD_FRAME = Frame("world", Transformation.neutral(), None)
         return cls._WORLD_FRAME
 
     @classmethod
-    def nominal(cls):
+    def nominal(cls) -> 'Frame':
         """Return the nominal frame."""
         if cls._NOMINAL_FRAME is None:
             cls._NOMINAL_FRAME = Frame("nominal", Transformation.neutral(), None)
         return cls._NOMINAL_FRAME
 
     @classmethod
-    def nominal_parallel_to_world(cls):
+    def nominal_parallel_to_world(cls) -> 'Frame':
         """Return the nominal_parallel_to_world frame."""
         if cls._NOMINAL_PARALLEL_TO_WORLD_FRAME is None:
             cls._NOMINAL_PARALLEL_TO_WORLD_FRAME = Frame("nominal_parallel_to_world", Transformation.neutral(), None)
         return cls._NOMINAL_PARALLEL_TO_WORLD_FRAME
+
+    @classmethod
+    def special(cls) -> Set['Frame']:
+        """Return the special frames."""
+        return {cls.world(), cls.nominal(), cls.nominal_parallel_to_world()}
 
 
 class FrameTree(JSONable_mixin):
