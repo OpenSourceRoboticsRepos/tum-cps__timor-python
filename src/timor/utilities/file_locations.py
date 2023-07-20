@@ -12,7 +12,7 @@ from typing import Dict, List, Union
 
 from timor.utilities import logging
 from timor.utilities.configurations import CONFIG_FILE, TIMOR_CONFIG
-from timor.utilities.download_data import download_additional_robots, download_schemata
+from timor.utilities.download_data import download_additional_robots
 
 __utilities = Path(__file__).parent.absolute()
 package = __utilities.parent  # Main directory of the package
@@ -30,11 +30,12 @@ cache_robot_dir = cache_dir.joinpath("robots")
 if not cache_robot_dir.exists():
     cache_robot_dir.mkdir()
 
-# Get schemas
-schema_dir = Path(log_conf.get('schema_dir', cache_dir.joinpath("schemata")))
-if not schema_dir.exists():
-    schema_dir.mkdir(parents=True)
-schemata = download_schemata(schema_dir)
+# Get schemas  # TODO : Remove once website adapted
+schema_dir = test_data.joinpath("schemata")  # Path(log_conf.get('schema_dir', cache_dir.joinpath("schemata")))
+# if not schema_dir.exists():
+#     schema_dir.mkdir(parents=True)
+# schemata = download_schemata(schema_dir)
+schemata = {s.name: s for s in schema_dir.iterdir() if s.suffix == ".json"}
 
 # Find local robots
 if 'robots' in log_conf:
