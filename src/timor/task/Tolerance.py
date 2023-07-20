@@ -599,7 +599,7 @@ class CartesianSpheric(Cartesian):
     @classmethod
     def default(cls):
         """Returns a CartesianSpheric with default tolerances"""
-        return cls([0, 1e-3], Frame.world())
+        return cls([0, 1e-3], frame=Frame.world())
 
     def _projection(self, nominal: Transformation) -> np.ndarray:
         """Map cartesian to spherical coordinates"""

@@ -146,8 +146,33 @@ class Task(JSONable_mixin):
             logging.debug(f"Errors: {tuple(validator.iter_errors(d))}")
             raise ValueError("task.json invalid.")
         content = deepcopy(d)  # Make sure we don't modify the original data while popping items
-        frames = FrameTree.from_json_data(content.pop('frames', []))
-        # TODO : Replace all poses with frame references by actual poses in world frame
+        frames = FrameTree.from_json_data(content.pop('frames', {}))
+        # TODO : Alternative - Replace all poses with frame references by actual poses in world frame
+        #        Would also require changing back in to_json_data
+        """
+        def pose_to_world_frame(pose):  # Alternative: Pass frame tree to all obstacles, goals, constraints?
+            # Case pure pose
+            if isinstance(pose, dict) and 'parent' in pose:
+                if 'transformation' in pose:
+                    return frames[pose['parent']] @ pose['transformation']
+                else:
+                    return frames[pose['parent']]
+            # Case pose with tolerance
+            elif isinstance(pose, dict) and 'nominal' in pose:
+                return pose_to_world_frame(pose['nominal'])
+            # Case poses in list
+            elif isinstance(pose, list):
+                return [pose_to_world_frame(p) for p in pose]
+            else:
+                return pose  # Base case is a pose in world frame
+
+        for k in ['pose', 'goalPose', 'graspPose']:
+            find_key(k, content, pose_to_world_frame)
+            find_key(k, content, pose_to_world_frame)
+            find_key(k, content, pose_to_world_frame)
+        """
+
+        # Parse rest of task
         header = TaskHeader(**{key: arg for key, arg in content.pop('header').items()})
         obstacles = [Obstacle.from_json_data(specs) for specs in content.pop('obstacles')]
         goals = [Goals.GoalBase.goal_from_json_data(goal) for goal in content.pop('goals', [])]
@@ -241,7 +266,6 @@ class Task(JSONable_mixin):
 
         # Frames
         content['frames'] = self.frames.to_json_data()
-        # TODO: Replace all poses with frame references by actual poses in world frame
 
         return content
 
