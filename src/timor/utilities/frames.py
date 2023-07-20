@@ -1,7 +1,12 @@
 from copy import deepcopy
-from typing import Any, Dict, Set
+import itertools
+from typing import Any, Dict, Iterator, Optional, Set
 
-from timor.utilities.transformation import Transformation
+import meshcat
+import numpy as np
+from pinocchio.visualize import MeshcatVisualizer
+
+from timor.utilities.transformation import Transformation, TransformationConvertable
 from timor.utilities.jsonable import JSONable_mixin
 
 
@@ -88,9 +93,10 @@ class Frame(JSONable_mixin):
         """Return the special frames."""
         return {cls.world(), cls.nominal(), cls.nominal_parallel_to_world()}
 
-    def visualize(self, *args, **kwargs):
+    def visualize(self, viz: MeshcatVisualizer, name_space: str = None, scale: float = 1., text: Optional[str] = None):
         """Visualize the frame like a transformation"""
-        self.from_world().visualize(*args, **kwargs)
+        name = f"{name_space}/{self.name}" if name_space is not None else self.name
+        self.from_world().visualize(viz, name, scale, text)
 
 
 class FrameTree(JSONable_mixin):
@@ -131,30 +137,30 @@ class FrameTree(JSONable_mixin):
             if len(frames) == 0:
                 break  # Base case
 
-    def __contains__(self, frame_name: str):
+    def __contains__(self, frame_name: str) -> bool:
         """Returns whether the given frame is known."""
         return frame_name in self._known_frames
 
-    def __eq__(self, other):
+    def __eq__(self, other) -> bool:
         """Returns whether the two frame trees are equal."""
         if type(self) is not type(other):
             return NotImplemented  # pragma: no cover
         return self._known_frames == other._known_frames
 
-    def __getitem__(self, frame_name: str):
+    def __getitem__(self, frame_name: str) -> Frame:
         """Returns the given frame."""
         return self._known_frames[frame_name]
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[Frame]:
         """Returns an iterator over the frames in the tree."""
-        return iter({k: v for k, v in self._known_frames.items() if k not in {"nominal", "nominal_parallel_to_world"}})
+        return (v for k, v in self._known_frames.items() if k not in {"nominal", "nominal_parallel_to_world"})
 
-    def __len__(self):
+    def __len__(self) -> int:
         """Returns the number of frames in the tree."""
         return len(self._known_frames)
 
     @classmethod
-    def from_json_data(cls, d: Dict, *args, **kwargs):
+    def from_json_data(cls, d: Dict, *args, **kwargs) -> 'FrameTree':
         """Create a frame tree from a dictionary of frames."""
         return cls(d)
 
@@ -174,10 +180,39 @@ class FrameTree(JSONable_mixin):
 
         return self._known_frames[frame_name].from_world(nominal)
 
-    def to_json_data(self):
+    def to_json_data(self) -> Dict[str, Dict[str, TransformationConvertable]]:
         """Return a dictionary of frames."""
         frame2name = {frame: name for name, frame in self._known_frames.items()}
         frames = {name: {"parent": frame2name[frame.parent], "transformation": frame.transformation.to_json_data()}
                   for name, frame in self._known_frames.items()
                   if name not in ["world", "nominal", "nominal_parallel_to_world"]}
         return frames
+
+    def visualize(self, viz: MeshcatVisualizer, name_space: str = "FrameTree", scale: float = 1.,
+                  line_color: Optional[np.ndarray] = None):  # pragma: no cover
+        """
+        Draws this placement inside the visualizer object
+
+        :param viz: Visualizer to add frames to
+        :param name_space: label to add geometry to viewer under (overwrites existing!)
+        :param scale: Size in meter of each axis of placement
+        :param line_color: Color of the line between frames as RGB from 0 to 1
+        """
+        for frame in self:
+            frame.visualize(viz, name_space, scale=scale)
+
+        # Add line between frames
+        line_segments = itertools.chain.from_iterable(
+            (frame.parent.from_world().translation, frame.from_world().translation)
+            for frame in self if frame is not Frame.world())
+        line_segments = np.fromiter(line_segments, dtype=np.dtype((np.float32, 3))).T
+
+        if line_color is None:
+            line_color = np.ones(line_segments.shape)
+        else:
+            line_color = np.tile(line_color, (line_segments.shape[1], 1)).T
+        line = meshcat.geometry.LineSegments(
+            geometry=meshcat.geometry.PointsGeometry(position=line_segments, color=line_color),
+            material=meshcat.geometry.LineBasicMaterial(vertexColors=True)
+        )
+        viz.viewer[f"{name_space}/connectivity"].set_object(line)

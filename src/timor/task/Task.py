@@ -303,6 +303,7 @@ class Task(JSONable_mixin):
                   show_obstacle: bool = True,
                   show_goals: bool = True,
                   show_constraints: bool = True,
+                  show_frames: bool = True,
                   center_view: bool = True
                   ) -> pin.visualize.MeshcatVisualizer:
         """
@@ -317,6 +318,7 @@ class Task(JSONable_mixin):
         :param show_obstacle: bool to turn on obstacle rendering (default true)
         :param show_goals: bool to turn on goal rendering (default true)
         :param show_constraints: bool to turn on constraint rendering for those that can be displayed (default true)
+        :param show_frames: bool to turn on frame rendering (default true)
         :param center_view: if set to true try to find  a reasonable camera position such that task visible, i.e.
           try to center camera on the first robot's base and if that is not set try to center the base constraint pose.
         """
@@ -352,6 +354,9 @@ class Task(JSONable_mixin):
                 except NotImplementedError:
                     # Not every constraint can be visualized, and that's okay
                     pass
+
+        if show_frames:
+            self.frames.visualize(viz)
 
         if center_view and robots is None:
             try:

@@ -209,3 +209,12 @@ class TestFrames(unittest.TestCase):
                                         Transformation.from_translation((1, 2, 3.6))))
         self.assertFalse(tolerance.valid(Transformation.from_translation((1, 2, 3)),
                                          Transformation.from_translation((1, 2, 3.61))))
+
+    def test_visualization(self):
+        task_files = get_test_tasks()["task_files"]
+        PTP_1_task_file = [file for file in task_files if "PTP_1" in file.name][0]
+        description = json.load(open(PTP_1_task_file))
+        description["frames"] = self.data
+        task = Task.from_json_data(description)
+        task.visualize()
+        print("Visualize task")
