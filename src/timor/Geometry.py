@@ -17,6 +17,7 @@ import numpy as np
 import pinocchio as pin
 
 from timor.utilities import logging
+from timor.utilities.frames import Frame
 from timor.utilities.jsonable import JSONable_mixin
 from timor.utilities.spatial import rotX
 from timor.utilities.transformation import Transformation, TransformationLike
@@ -96,11 +97,11 @@ class Geometry(abc.ABC, JSONable_mixin):
 
     type: GeometryType  # Must be overridden by child classes
     hppfcl_representation: hppfcl.CollisionGeometry  # used for visualization and collision checks
-    placement: Transformation = Transformation.neutral()  # defines where in the world coordinates this geometry is
+    placement: Frame = Frame.world()  # defines where in the world coordinates this geometry is
 
     def __init__(self,
                  parameters: Dict[str, Union[float, str]],
-                 pose: TransformationLike = Transformation.neutral(),
+                 pose: Frame = Frame.world(),
                  hppfcl_representation: Optional[hppfcl.CollisionGeometry] = None
                  ):
         """
@@ -114,7 +115,9 @@ class Geometry(abc.ABC, JSONable_mixin):
         """
         assert self.type is not None, "Class {} needs to define a GeometryType".format(self.__class__)
         self.parameters = parameters
-        self.placement = Transformation(pose)
+        if pose in Frame.special() - {Frame.world()}:
+            raise ValueError(f"Geometry does not support special frame of name {pose.name}.")
+        self.placement = pose
         if hppfcl_representation is None:
             self.collision_geometry = self._make_collision_geometry()
         else:
@@ -200,12 +203,12 @@ class Geometry(abc.ABC, JSONable_mixin):
     @property
     def as_hppfcl_collision_object(self) -> Tuple[hppfcl.CollisionObject, ...]:
         """Creates hppfcl CollisionObject(s) at the current pose of self."""
-        return hppfcl.CollisionObject(self.collision_geometry, self.placement.as_transform3f()),
+        return hppfcl.CollisionObject(self.collision_geometry, self.placement.from_world().as_transform3f()),
 
     @property
     def collision_data(self) -> Tuple[Tuple[np.ndarray, hppfcl.CollisionGeometry], ...]:
         """Returns a tuple of tuples: (placement_as_np, geometry) needed to perform collision checks with hppfcl"""
-        cd = ((self.placement.homogeneous, self.collision_geometry),)  # default is one geometry only
+        cd = ((self.placement.from_world().homogeneous, self.collision_geometry),)  # default is one geometry only
         return cd
 
     @property
@@ -300,7 +303,7 @@ class Box(Geometry):
     @property
     def viz_object(self) -> Tuple[meshcat.geometry.Geometry, Transformation]:
         """Returns a meshcat box"""
-        return meshcat.geometry.Box([self.x, self.y, self.z]), self.placement
+        return meshcat.geometry.Box([self.x, self.y, self.z]), self.placement.from_world()
 
     @property
     def volume(self) -> float:
@@ -367,7 +370,7 @@ class Cylinder(Geometry):
     @property
     def viz_object(self) -> Tuple[meshcat.geometry.Geometry, Transformation]:
         """The meshcat cylinder is y-aligned while we expect it to be z-aligned"""
-        return meshcat.geometry.Cylinder(height=self.z, radius=self.r), self.placement @ rotX(np.pi / 2)
+        return meshcat.geometry.Cylinder(height=self.z, radius=self.r), self.placement.from_world() @ rotX(np.pi / 2)
 
     @property
     def volume(self) -> float:
@@ -419,7 +422,7 @@ class Sphere(Geometry):
     @property
     def viz_object(self) -> Tuple[meshcat.geometry.Geometry, Transformation]:
         """Returns a meshcat sphere"""
-        return meshcat.geometry.Sphere(self.r), self.placement
+        return meshcat.geometry.Sphere(self.r), self.placement.from_world()
 
     @property
     def volume(self) -> float:
@@ -531,7 +534,7 @@ class Mesh(Geometry):
     @property
     def viz_object(self) -> Tuple[meshcat.geometry.Geometry, Transformation]:
         """Returns a meshcat mesh"""
-        geom = pin.visualize.meshcat_visualizer.loadMesh(self.collision_geometry), self.placement
+        geom = pin.visualize.meshcat_visualizer.loadMesh(self.collision_geometry), self.placement.from_world()
         if self._colors is not None:
             if geom[0].vertices.shape == self._colors.shape:
                 geom[0].color = self._colors
@@ -622,7 +625,7 @@ class ComposedGeometry(Geometry):
     @property
     def collision_data(self) -> Tuple[Tuple[np.ndarray, hppfcl.CollisionGeometry], ...]:
         """Composed Geometries are the only ones with more than one element in the collision data"""
-        return tuple((g.placement.homogeneous, g.collision_geometry) for g in self.composing_geometries)
+        return tuple((g.placement.from_world().homogeneous, g.collision_geometry) for g in self.composing_geometries)
 
     @property
     def composing_geometries(self) -> Tuple[Geometry]:

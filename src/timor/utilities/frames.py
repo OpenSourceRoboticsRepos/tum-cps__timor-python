@@ -5,7 +5,7 @@ from timor.utilities.transformation import Transformation
 from timor.utilities.jsonable import JSONable_mixin
 
 
-class Frame:
+class Frame(JSONable_mixin):
     """A frame is a coordinate system with a transformation from its parent frame."""
 
     _WORLD_FRAME = None  # The world frame is a singleton
@@ -42,6 +42,13 @@ class Frame:
     def __str__(self):
         """Return a string representation of the frame."""
         return self.__repr__()
+
+    def to_json_data(self):
+        """Return a json representation of the frame as used by a (tolerated) pose, i.e., without a name."""
+        ret = {"transformation": self.transformation.to_json_data()}
+        if self.parent is not Frame.world():
+            ret["parent"] = self.parent.name
+        return ret
 
     def from_world(self, nominal: Transformation = None) -> Transformation:
         """Return the transformation from the world frame to this frame."""
@@ -80,6 +87,10 @@ class Frame:
     def special(cls) -> Set['Frame']:
         """Return the special frames."""
         return {cls.world(), cls.nominal(), cls.nominal_parallel_to_world()}
+
+    def visualize(self, *args, **kwargs):
+        """Visualize the frame like a transformation"""
+        self.from_world().visualize(*args, **kwargs)
 
 
 class FrameTree(JSONable_mixin):
@@ -166,7 +177,7 @@ class FrameTree(JSONable_mixin):
     def to_json_data(self):
         """Return a dictionary of frames."""
         frame2name = {frame: name for name, frame in self._known_frames.items()}
-        frames = {name: {"parent": frame2name[frame.parent], "transformation": frame.transformation}
+        frames = {name: {"parent": frame2name[frame.parent], "transformation": frame.transformation.to_json_data()}
                   for name, frame in self._known_frames.items()
                   if name not in ["world", "nominal", "nominal_parallel_to_world"]}
         return frames

@@ -1,22 +1,24 @@
 from __future__ import annotations
 
+import itertools
 import json
 from typing import Dict, List, Optional, Union
 
 from pinocchio.visualize import MeshcatVisualizer
 
 from timor.task import Tolerance
+from timor.utilities.frames import Frame
 from timor.utilities.jsonable import JSONable_mixin
-from timor.utilities.transformation import Transformation, TransformationLike
+from timor.utilities.transformation import Transformation
 
 
 class ToleratedPose(JSONable_mixin):
     """Defines a desired nominal placement/pose in world coordinates with a tolerance around."""
 
-    nominal: Transformation  # The desired/nominal placement
+    nominal: Frame  # The desired/nominal placement
 
     def __init__(self,
-                 nominal: TransformationLike,
+                 nominal: Frame,
                  tolerance: Tolerance.ToleranceBase = None
                  ):
         """A tolerated placement defines a nominal placement and a volume around it which is considered valid.
@@ -25,7 +27,7 @@ class ToleratedPose(JSONable_mixin):
         :param tolerance: The tolerance around the nominal placement. Can be any cartesian or rotation tolerance.
             Defaults to a narrow spatial tolerance.
         """
-        self.nominal = Transformation(nominal)
+        self.nominal = nominal
         if tolerance is None:
             tolerance = Tolerance.DEFAULT_SPATIAL
         self.__set_tolerance(tolerance)
@@ -37,7 +39,7 @@ class ToleratedPose(JSONable_mixin):
         :param other: The placement to compare to.
         :return: True if the other is valid with regard to self, False otherwise.
         """
-        return self.tolerance.valid(self.nominal, other)
+        return self.tolerance.valid(self.nominal.from_world(), other)
 
     @classmethod
     def from_json_data(cls, d: Dict[str, any], *args, **kwargs) -> ToleratedPose:
@@ -47,13 +49,21 @@ class ToleratedPose(JSONable_mixin):
         :return: A ToleratedPose.
         """
         nominal = d['nominal']
+        if not isinstance(nominal, Frame):
+            if 'parent' in nominal and nominal['parent'] != "world":
+                raise ValueError("The nominal frame must have world as parent; set to specific frame otherwise.")
+            nominal = Frame(*nominal)
         projections = d.get('toleranceProjection', ())
         tolerance_values = d.get('tolerance', ())
-        if not len(projections) == len(tolerance_values):
+        frames = d.get('toleranceFrame', tuple(itertools.repeat(Frame.world(), len(projections))))
+        if len(projections) != len(tolerance_values):
             raise ValueError("The number of tolerance projections must match "
                              "the number of given tolerances (lower+upper).")
-        tolerance = Tolerance.Composed([Tolerance.ToleranceBase.from_projection(p, v)
-                                        for p, v in zip(projections, tolerance_values)])
+        if len(projections) != len(frames):
+            raise ValueError("The number of tolerance projections must match "
+                             "the number of given frames.")
+        tolerance = Tolerance.Composed([Tolerance.ToleranceBase.from_projection(p, v, f)
+                                        for p, v, f in zip(projections, tolerance_values, frames)])
         return cls(nominal, tolerance)
 
     def to_json_data(self) -> Dict[str, Union[List, str]]:
@@ -67,7 +77,7 @@ class ToleratedPose(JSONable_mixin):
 
     def to_json_string(self) -> str:
         """Returns the json string representation of this placement."""
-        return json.dumps(self.serialized, indent=2)
+        return json.dumps(self.to_json_data(), indent=2)
 
     def visualize(self, viz: MeshcatVisualizer, name: str, scale: float = 1., text: Optional[str] = None):
         """
@@ -76,7 +86,7 @@ class ToleratedPose(JSONable_mixin):
         For detailed parameters refer to Transformation::visualize
         """
         self.nominal.visualize(viz, name, scale, text)
-        self.tolerance.visualize(viz, self.nominal.homogeneous, name=name + '_tol')
+        self.tolerance.visualize(viz, self.nominal.from_world().homogeneous, name=name + '_tol')
 
     def __set_tolerance(self, value: Tolerance.ToleranceBase):
         """Type checking before setting the tolerance."""
@@ -94,7 +104,7 @@ class ToleratedPose(JSONable_mixin):
 
     def __getitem__(self, item):
         """Indexing a ToleratedPose defaults to indexing the nominal placement"""
-        return self.nominal[item]
+        return self.nominal.from_world()[item]
 
     def __str__(self):
         """Make human-readable."""

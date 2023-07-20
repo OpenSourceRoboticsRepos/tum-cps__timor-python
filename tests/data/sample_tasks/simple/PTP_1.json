@@ -40,12 +40,14 @@
     {
       "type": "basePlacement",
       "pose": {
-        "nominal": [
-          [ 1, 0, 0, 1 ],
-          [ 0, 1, 0, 2 ],
-          [ 0, 0, 1, 3 ],
-          [ 0, 0, 0, 1 ]
-        ]
+        "nominal": {
+          "transformation": [
+            [ 1, 0, 0, 1 ],
+            [ 0, 1, 0, 2 ],
+            [ 0, 0, 1, 3 ],
+            [ 0, 0, 0, 1 ]
+          ]
+        }
       }
     }
   ],
@@ -54,12 +56,14 @@
       "ID": "1",
       "type": "at",
       "goalPose": {
-        "nominal": [
-          [ 1, 0, 0, 1 ],
-          [ 0, 1, 0, 1 ],
-          [ 0, 0, 1, 3 ],
-          [ 0, 0, 0, 1 ]
-        ],
+        "nominal": {
+          "transformation": [
+            [ 1, 0, 0, 1 ],
+            [ 0, 1, 0, 1 ],
+            [ 0, 0, 1, 3 ],
+            [ 0, 0, 0, 1 ]
+          ]
+        },
         "toleranceProjection": [
           "r_sph",
           "Theta_R"
@@ -74,12 +78,14 @@
       "ID": "2",
       "type": "reach",
       "goalPose": {
-        "nominal": [
-          [ 1, 0, 0, 2 ],
-          [ 0, 1, 0, 2 ],
-          [ 0, 0, 1, 3 ],
-          [ 0, 0, 0, 1 ]
-        ],
+        "nominal": {
+          "transformation": [
+            [ 1, 0, 0, 2 ],
+            [ 0, 1, 0, 2 ],
+            [ 0, 0, 1, 3 ],
+            [ 0, 0, 0, 1 ]
+          ]
+        },
         "toleranceProjection": [
           "r_sph",
           "Theta_R"

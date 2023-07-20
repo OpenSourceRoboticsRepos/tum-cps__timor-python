@@ -22,12 +22,14 @@ from timor.Robot import PinRobot, RobotBase
 from timor.task import Constraints, Goals
 from timor.task.Obstacle import Obstacle
 from timor.utilities import configurations
+from timor.utilities.asset_handling import find_key
 from timor.utilities.dtypes import TypedHeader
 from timor.utilities.file_locations import map2path, schema_dir
-from timor.utilities.frames import FrameTree
+from timor.utilities.frames import Frame, FrameTree
 from timor.utilities.jsonable import JSONable_mixin
 import timor.utilities.logging as logging
 from timor.utilities.schema import DEFAULT_DATE_FORMAT, get_schema_validator
+from timor.utilities.transformation import Transformation
 from timor.utilities.visualization import center_camera
 
 GRAVITY = np.array([0, 0, -9.81], dtype=float)  # Default gravity for z upwards TODO : Move to global configuration?!
@@ -147,30 +149,16 @@ class Task(JSONable_mixin):
             raise ValueError("task.json invalid.")
         content = deepcopy(d)  # Make sure we don't modify the original data while popping items
         frames = FrameTree.from_json_data(content.pop('frames', {}))
-        # TODO : Alternative - Replace all poses with frame references by actual poses in world frame
-        #        Would also require changing back in to_json_data
-        """
-        def pose_to_world_frame(pose):  # Alternative: Pass frame tree to all obstacles, goals, constraints?
-            # Case pure pose
-            if isinstance(pose, dict) and 'parent' in pose:
-                if 'transformation' in pose:
-                    return frames[pose['parent']] @ pose['transformation']
-                else:
-                    return frames[pose['parent']]
-            # Case pose with tolerance
-            elif isinstance(pose, dict) and 'nominal' in pose:
-                return pose_to_world_frame(pose['nominal'])
-            # Case poses in list
-            elif isinstance(pose, list):
-                return [pose_to_world_frame(p) for p in pose]
-            else:
-                return pose  # Base case is a pose in world frame
+        # TODO : Replace all frame names with Frame objects
 
-        for k in ['pose', 'goalPose', 'graspPose']:
-            find_key(k, content, pose_to_world_frame)
-            find_key(k, content, pose_to_world_frame)
-            find_key(k, content, pose_to_world_frame)
-        """
+        def replace_frames(data: Dict):
+            if 'nominal' in data:  # Do not change if nominal is already a Frame
+                return data
+            return Frame("",  # Internal frame not to be referenced anyway?
+                         data.get('transformation', Transformation.neutral()),
+                         data.get('parent', Frame.world()))
+        find_key("nominal", content, replace_frames)  # In tolerated pose of constraints and goals
+        find_key("pose", content, replace_frames)  # In geometries
 
         # Parse rest of task
         header = TaskHeader(**{key: arg for key, arg in content.pop('header').items()})
@@ -389,7 +377,8 @@ class Task(JSONable_mixin):
         return (self.header == other.header
                 and self.obstacles == other.obstacles
                 and self.goals == other.goals
-                and self.constraints == other.constraints)
+                and self.constraints == other.constraints
+                and self.frames == other.frames)
 
     def __getstate__(self):
         """Return objects which will be pickled and saved."""

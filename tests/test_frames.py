@@ -8,18 +8,18 @@ from timor.task.Task import Task
 from timor.utilities import spatial
 from timor.utilities.file_locations import get_test_tasks
 from timor.utilities.transformation import Transformation
-from timor.utilities.frames import FrameTree
+from timor.utilities.frames import Frame, FrameTree
 
 
 class TestFrames(unittest.TestCase):
     def setUp(self) -> None:
         self.data = {
-            "1": {"transformation": Transformation.random(), "parent": "world"},
-            "2": {"transformation": Transformation.random(), "parent": "1"},
-            "3": {"transformation": Transformation.random(), "parent": "2"},
-            "2a": {"transformation": Transformation.random(), "parent": "1"},
-            "3a": {"transformation": Transformation.random(), "parent": "2a"}
-        }
+            "1": {"transformation": Transformation.random().homogeneous.tolist(), "parent": "world"},
+            "2": {"transformation": Transformation.random().homogeneous.tolist(), "parent": "1"},
+            "3": {"transformation": Transformation.random().homogeneous.tolist(), "parent": "2"},
+            "2a": {"transformation": Transformation.random().homogeneous.tolist(), "parent": "1"},
+            "3a": {"transformation": Transformation.random().homogeneous.tolist(), "parent": "2a"}
+        }  # keep to list such that compatible with bare json data
 
     def test_frame_tree_transformations(self):
         ft = FrameTree(self.data)
@@ -29,7 +29,7 @@ class TestFrames(unittest.TestCase):
         # Check other frames
         for name, frame in self.data.items():
             self.assertTrue(name in ft)
-            self.assertEqual(ft[name].transformation, frame["transformation"])
+            self.assertEqual(ft[name].transformation, Transformation(frame["transformation"]))
             self.assertEqual(ft[name].parent, ft[frame["parent"]])
             # Check world_to_frame consistent with parent
             self.assertEqual(ft.get_world_to_frame(name),
@@ -119,11 +119,21 @@ class TestFrames(unittest.TestCase):
 
     def test_frames_in_task(self):
         task_files = get_test_tasks()["task_files"]
-        description = json.load(open(task_files[0]))
+
+        # Check PTP_1 for handling of constraint and goal with frames
+        PTP_1_task_file = [file for file in task_files if "PTP_1" in file.name][0]
+        description = json.load(open(PTP_1_task_file))
         description["frames"] = self.data
         task = Task.from_json_data(description, validate=False)  # TODO: needs patched CoBRA schema
         self.assertEqual(task.frames, FrameTree(self.data))
-        task2 = Task.from_json_data(task.to_json_data(), validate=False)  # TODO: needs patched CoBRA schema
+        self.assertIsInstance(task.base_constraint.base_pose.nominal, Frame)
+        for g in task.goals:
+            self.assertIsInstance(g.goal_pose.nominal, Frame)
+        task_data = task.to_json_data()
+        for f in task_data["frames"].values():
+            self.assertIsInstance(f["transformation"], list)
+            self.assertIsInstance(f["parent"], str)
+        task2 = Task.from_json_data(task_data, validate=False)  # TODO: needs patched CoBRA schema
         self.assertEqual(task, task2)
 
         # TODO Test frame reference in graspPose for object
