@@ -1,6 +1,8 @@
 from copy import deepcopy
 from typing import Any, Dict, Set
 
+import networkx as nx
+
 from timor.utilities.transformation import Transformation
 from timor.utilities.jsonable import JSONable_mixin
 
@@ -82,65 +84,61 @@ class Frame:
         return {cls.world(), cls.nominal(), cls.nominal_parallel_to_world()}
 
 
-class FrameTree(JSONable_mixin):
+class FrameTree(nx.DiGraph, JSONable_mixin):
     """A tree of frames with a single root frame anchored at the world frame."""
 
     def __init__(self, frames: Dict[str, Dict[str, Any]]):
         """Create a frame tree from a dictionary of frames."""
+        super().__init__()
+        super(JSONable_mixin, self).__init__()
+
+        # Verify reserved frames
         frames = deepcopy(frames)
         if "world" in frames:
             if frames["world"].get("parent", None) is not None:
                 raise ValueError("The world frame must not have a parent.")
             if frames["world"].get("transformation", Transformation.neutral()) != Transformation.neutral():
                 raise ValueError("The world frame must be neutral.")
-        else:
-            frames["world"] = {"parent": None, "transformation": Transformation.neutral().homogeneous}
+        frames.pop("world", None)
 
         if "nominal" in frames:
             raise ValueError("The nominal frame is reserved and must not be used.")
         if "nominal_parallel_to_world" in frames:
             raise ValueError("The nominal_parallel_to_world frame is reserved and must not be used.")
 
-        frames.pop("world")
-        self._known_frames = {"world": Frame.world(),
-                              "nominal": Frame.nominal(),
-                              "nominal_parallel_to_world": Frame.nominal_parallel_to_world()}
-        while True:  # Will terminate for finite tree as at least one frame is removed in each iteration
-            new_frames = set()
-            for name, frame in frames.items():
-                if frame["parent"] in self._known_frames:
-                    self._known_frames[name] = \
-                        Frame(name, frame.get("transformation", Transformation.neutral()),
-                              self._known_frames[frame["parent"]])
-                    new_frames.add(name)
-            for name in new_frames:  # Remove all new frames from the input dictionary
-                frames.pop(name)
-            if len(new_frames) == 0 and len(frames) > 0:
-                raise ValueError(f"Invalid frame tree contains a closed cycle: {frames}.")
-            if len(frames) == 0:
-                break  # Base case
+        # Add to underlying graph
+        self._nodes_by_name = {"world": Frame.world()}
+        self._nodes_by_name.update({name: Frame(name,
+                                                frame.get("transformation", Transformation.neutral()),
+                                                frame.get("parent", None)) for name, frame in frames.items()})
+        self.add_nodes_from(frame for frame in self._nodes_by_name.values())
+        for node in self.nodes:
+            if node not in Frame.special():
+                self.add_edge(self[node.parent], node, transformation=node.transformation)
+                node.parent = self[node.parent]
+
+        if not nx.is_tree(self):
+            raise ValueError("The frames provided must form a tree.")
+
+        # Add special frames
+        self._nodes_by_name.update({frame.name: frame for frame in Frame.special()})
+        self.add_nodes_from(Frame.special())
 
     def __contains__(self, frame_name: str):
         """Returns whether the given frame is known."""
-        return frame_name in self._known_frames
-
-    def __eq__(self, other):
-        """Returns whether the two frame trees are equal."""
-        if type(self) is not type(other):
-            return NotImplemented  # pragma: no cover
-        return self._known_frames == other._known_frames
+        return frame_name in self._nodes_by_name
 
     def __getitem__(self, frame_name: str):
         """Returns the given frame."""
-        return self._known_frames[frame_name]
+        return self._nodes_by_name[frame_name]
 
     def __iter__(self):
         """Returns an iterator over the frames in the tree."""
-        return iter({k: v for k, v in self._known_frames.items() if k not in {"nominal", "nominal_parallel_to_world"}})
+        return iter({k: v for k, v in self._nodes_by_name.items() if k not in {"nominal", "nominal_parallel_to_world"}})
 
     def __len__(self):
         """Returns the number of frames in the tree."""
-        return len(self._known_frames)
+        return len(self._nodes_by_name)
 
     @classmethod
     def from_json_data(cls, d: Dict, *args, **kwargs):
@@ -161,12 +159,12 @@ class FrameTree(JSONable_mixin):
         if isinstance(nominal, str):
             nominal = self.get_world_to_frame(nominal)
 
-        return self._known_frames[frame_name].from_world(nominal)
+        return self._nodes_by_name[frame_name].from_world(nominal)
 
     def to_json_data(self):
         """Return a dictionary of frames."""
-        frame2name = {frame: name for name, frame in self._known_frames.items()}
+        frame2name = {frame: name for name, frame in self._nodes_by_name.items()}
         frames = {name: {"parent": frame2name[frame.parent], "transformation": frame.transformation}
-                  for name, frame in self._known_frames.items()
+                  for name, frame in self._nodes_by_name.items()
                   if name not in ["world", "nominal", "nominal_parallel_to_world"]}
         return frames
