@@ -124,7 +124,7 @@ class TestFrames(unittest.TestCase):
         PTP_1_task_file = [file for file in task_files if "PTP_1" in file.name][0]
         description = json.load(open(PTP_1_task_file))
         description["frames"] = self.data
-        task = Task.from_json_data(description, validate=False)  # TODO: needs patched CoBRA schema
+        task = Task.from_json_data(description)
         self.assertEqual(task.frames, FrameTree(self.data))
         self.assertIsInstance(task.base_constraint.base_pose.nominal, Frame)
         for g in task.goals:
@@ -133,11 +133,18 @@ class TestFrames(unittest.TestCase):
         for f in task_data["frames"].values():
             self.assertIsInstance(f["transformation"], list)
             self.assertIsInstance(f["parent"], str)
-        task2 = Task.from_json_data(task_data, validate=False)  # TODO: needs patched CoBRA schema
+        task2 = Task.from_json_data(task_data)
+        self.assertEqual(task, task2)
+
+        # Check PTP_2 for handling of geometry with frames
+        PTP_2_task_file = [file for file in task_files if "PTP_2.json" in file.name][0]
+        description = Task.from_json_file(PTP_2_task_file).to_json_data()  # Generate valid local asset paths
+        description["frames"] = self.data
+        task = Task.from_json_data(description)
+        task2 = Task.from_json_data(task.to_json_data())
         self.assertEqual(task, task2)
 
         # TODO Test frame reference in graspPose for object
-        # TODO Test frame reference in goalPose for reach, at, ... goals
         # TODO Test frame reference in pose for trajectory
         # TODO Test frame reference in pose for geometry
 
