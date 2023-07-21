@@ -15,7 +15,7 @@
             "propertyOrder": ["ID", "version", "taskName", "author", "affiliation", "email", "tags", "date", "timeStepSize", "gravity"],
             "properties": {
                 "ID": {
-                    "$ref": "https://cobra.cps.cit.tum.de/api/schemas/CoBRABaseSchema.json#/$defs/ID"
+                    "$ref": "#/$defs/taskID"
                 },
                 "version": {
                     "description": "A version desriptor (allows updated tasks under same ID)",
@@ -92,7 +92,7 @@
                 "required": ["ID", "collision"],
                 "properties": {
                     "ID": {
-                        "$ref": "https://cobra.cps.cit.tum.de/api/schemas/CoBRABaseSchema.json#/$defs/ID"
+                        "type": "string"
                     },
                     "name": {
                         "anyOf": [{"type": "string"}, {"type": "null"}],
@@ -124,7 +124,7 @@
                 "required": ["ID", "collision"],
                 "properties": {
                     "ID": {
-                        "$ref": "https://cobra.cps.cit.tum.de/api/schemas/CoBRABaseSchema.json#/$defs/ID"
+                        "type": "string"
                     },
                     "mass": {
                         "type": "number",
@@ -181,9 +181,7 @@
                 "additionalProperties": false,
                 "required": ["ID", "type"],
                 "properties": {
-                    "ID": {
-                        "$ref": "https://cobra.cps.cit.tum.de/api/schemas/CoBRABaseSchema.json#/$defs/ID"
-                    },
+                    "ID": {"type": "string"},
                     "type": {
                         "type": "string",
                         "enum": ["at", "reach", "returnTo", "pause", "pick", "place", "follow", "leave", "cover"]
@@ -197,17 +195,14 @@
                         "description": "Where to move the end-effector or place object",
                         "$ref": "https://cobra.cps.cit.tum.de/api/schemas/PoseSchema.json#/$defs/poseWithTolerance"
                     },
-                    "returnToGoal": {
-                        "$ref": "https://cobra.cps.cit.tum.de/api/schemas/CoBRABaseSchema.json#/$defs/ID",
-                        "description": "ID of another goal"
-                    },
+                    "returnToGoal": {"type": "string", "description": "ID of another goal"},
                     "duration": {
                         "description": "Time in seconds to stand still for",
                         "type": "number",
                         "exclusiveMinimum": 0
                     },
                     "objectID": {
-                        "$ref": "https://cobra.cps.cit.tum.de/api/schemas/CoBRABaseSchema.json#/$defs/ID",
+                        "type": "string",
                         "description": "Refers to object by ID to be picked up / placed"
                     },
                     "trajectory": {
@@ -354,6 +349,11 @@
         }
     },
     "$defs": {
+        "taskID": {
+            "description": "Unique identifier for the given benchmark version",
+            "type": "string",
+            "maxLength": 200
+        },
         "geometryTypes": {
             "type": "string",
             "enum": ["mesh", "sphere", "cylinder", "box"]

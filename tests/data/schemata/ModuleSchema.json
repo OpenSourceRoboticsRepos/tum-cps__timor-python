@@ -49,7 +49,7 @@
             "additionalProperties": false,
             "properties": {
                 "ID": {
-                    "$ref": "https://cobra.cps.cit.tum.de/api/schemas/CoBRABaseSchema.json#/$defs/ID"
+                    "$ref": "#/$defs/ID"
                 },
                 "mass": {
                     "type": "number",
@@ -112,7 +112,7 @@
             "additionalProperties": false,
             "properties": {
                 "ID": {
-                    "$ref": "https://cobra.cps.cit.tum.de/api/schemas/CoBRABaseSchema.json#/$defs/ID"
+                    "$ref": "#/$defs/ID"
                 },
                 "gender": {
                     "type": "string",
@@ -145,7 +145,7 @@
             "additionalProperties": false,
             "properties": {
                 "ID": {
-                    "$ref": "https://cobra.cps.cit.tum.de/api/schemas/CoBRABaseSchema.json#/$defs/ID"
+                    "$ref": "#/$defs/ID"
                 },
                 "name": {
                     "type": "string"
@@ -191,13 +191,13 @@
             "additionalProperties": false,
             "properties": {
                 "ID": {
-                    "$ref": "https://cobra.cps.cit.tum.de/api/schemas/CoBRABaseSchema.json#/$defs/ID"
+                    "$ref": "#/$defs/ID"
                 },
                 "parent": {
-                    "$ref": "https://cobra.cps.cit.tum.de/api/schemas/CoBRABaseSchema.json#/$defs/ID"
+                    "$ref": "#/$defs/ID"
                 },
                 "child": {
-                    "$ref": "https://cobra.cps.cit.tum.de/api/schemas/CoBRABaseSchema.json#/$defs/ID"
+                    "$ref": "#/$defs/ID"
                 },
                 "type": {
                     "type": "string",
@@ -271,6 +271,11 @@
                 "positionUpper"
             ],
             "title": "Limits"
+        },
+        "ID": {
+            "type": ["integer", "string"],
+            "additionalProperties": false,
+            "title": "ID"
         }
     }
 }

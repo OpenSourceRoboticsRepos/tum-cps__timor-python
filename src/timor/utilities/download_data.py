@@ -12,7 +12,7 @@ from timor.utilities import logging
 def download_schemata(schema_dir: Path) -> Dict[str, Path]:
     """Download schemata from CoBRA; return dict from schema short name to paths where stored."""
     schemata = {}
-    wanted_schemas = {'PoseSchema', 'TaskSchema', 'ModuleSchema', 'SolutionSchema', 'CoBRABaseSchema'}
+    wanted_schemas = {'PoseSchema', 'TaskSchema', 'ModuleSchema', 'SolutionSchema'}
     for s in schema_dir.iterdir():
         if s.suffix != ".json":
             continue

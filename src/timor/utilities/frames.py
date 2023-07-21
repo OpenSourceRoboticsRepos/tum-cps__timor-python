@@ -1,6 +1,9 @@
+#!/usr/bin/env python3
+# Author: Matthias Mayer
+# Date: 21.07.23
 from copy import deepcopy
 import itertools
-from typing import Any, Dict, Iterator, Optional, Set
+from typing import Dict, Iterator, Optional, Set
 
 import meshcat
 import numpy as np
@@ -102,8 +105,13 @@ class Frame(JSONable_mixin):
 class FrameTree(JSONable_mixin):
     """A tree of frames with a single root frame anchored at the world frame."""
 
-    def __init__(self, frames: Dict[str, Dict[str, Any]]):
-        """Create a frame tree from a dictionary of frames."""
+    def __init__(self, frames: Dict[str, Dict[str, TransformationConvertable]]):
+        """
+        Create a frame tree from a dictionary of frames.
+
+        :param frames: A dictionary with key = frame name and value = dictionary with keys "parent" and "transformation"
+          to create each frame from.
+        """
         frames = deepcopy(frames)
         if "world" in frames:
             if frames["world"].get("parent", None) is not None:
@@ -191,10 +199,10 @@ class FrameTree(JSONable_mixin):
     def visualize(self, viz: MeshcatVisualizer, name_space: str = "FrameTree", scale: float = 1.,
                   line_color: Optional[np.ndarray] = None):  # pragma: no cover
         """
-        Draws this placement inside the visualizer object
+        Draws this frame tree inside the visualizer object
 
-        :param viz: Visualizer to add frames to
-        :param name_space: label to add geometry to viewer under (overwrites existing!)
+        :param viz: Visualizer to add frame tree to.
+        :param name_space: Name to add geometry of frame tree to the viewer with (overwrites existing!)
         :param scale: Size in meter of each axis of placement
         :param line_color: Color of the line between frames as RGB from 0 to 1
         """

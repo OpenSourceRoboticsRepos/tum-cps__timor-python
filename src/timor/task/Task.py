@@ -149,8 +149,8 @@ class Task(JSONable_mixin):
             raise ValueError("task.json invalid.")
         content = deepcopy(d)  # Make sure we don't modify the original data while popping items
         frames = FrameTree.from_json_data(content.pop('frames', {}))
-        # TODO : Replace all frame names with Frame objects
 
+        # Replace all frame names with Frame objects
         def replace_frames(data: Dict):
             if 'nominal' in data:  # Do not change if nominal is already a Frame
                 return data

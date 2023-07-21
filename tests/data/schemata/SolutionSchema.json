@@ -11,7 +11,7 @@
   "properties": {
     "taskID": {
       "description": "Unique task ID (together with version) this solution was calculated for",
-      "$ref": "https://cobra.cps.cit.tum.de/api/schemas/CoBRABaseSchema.json#/$defs/ID"
+      "$ref": "https://cobra.cps.cit.tum.de/api/schemas/TaskSchema.json#/$defs/taskID"
     },
     "version": {
       "description": "Version specification for solution and accompanying task",
@@ -29,7 +29,7 @@
       "description": "List of used module IDs. If a single kinematic chain with orientable modules is used these are assumed to be in order from the base to the end-effector.",
       "type": "array",
       "items": {
-        "$ref": "https://cobra.cps.cit.tum.de/api/schemas/CoBRABaseSchema.json#/$defs/ID"
+        "anyOf": [{"type": "string"}, {"type": "integer"}]
       },
       "minItems": 1,
       "uniqueItems": false
