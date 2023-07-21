@@ -323,7 +323,7 @@ class Trajectory(JSONable_mixin):
             for idx in np.linspace(0, len(self) - 1, num_markers, dtype=int):
                 self.pose[idx].visualize(viz, name=f"traj_{name_prefix}_{idx}", scale=scale)
 
-            line_segments = np.asarray([p.nominal.translation for ps in zip(self.pose[:-1], self.pose[1:])
+            line_segments = np.asarray([p.nominal.from_world().translation for ps in zip(self.pose[:-1], self.pose[1:])
                                         for p in ps], dtype=np.float32).T
 
         elif self.has_q:
