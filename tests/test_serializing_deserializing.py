@@ -447,8 +447,6 @@ class SerializationTests(unittest.TestCase):
 
     def test_load_then_dump_task(self):
         for task_file in self.task_files:
-            if "task.json" not in task_file.name:
-                continue
             task = Task.Task.from_json_file(task_file)
             json_data = task.to_json_data()
             task_new = Task.Task.from_json_data(json_data)
