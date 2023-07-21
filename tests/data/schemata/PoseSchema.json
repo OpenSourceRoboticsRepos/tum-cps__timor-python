@@ -27,9 +27,9 @@
           [0, 0, 0, 1]
       ]
     },
-    "pose": {
-      "title": "Pose",
-      "description": "A pose of an object is a transformation relative to a known frame; if only a transformation is given the default reference is the world frame.",
+    "frame": {
+      "title": "Frame",
+      "description": "A frame is a pose in the world defined by a transformation relative to a known parent frame; if only a transformation is given the default reference is the world frame.",
       "type": "object",
       "properties": {
         "transformation": {"$ref": "#/$defs/transformation"},
@@ -48,7 +48,7 @@
       "description": "Extension of a pose by tolerances defined as allowable intervals along projections.",
       "required": ["nominal"],
       "properties": {
-        "nominal": {"$ref": "#/$defs/pose"},
+        "nominal": {"$ref": "#/$defs/frame"},
         "toleranceProjection": {
           "type": "array",
           "title": "Projections array",

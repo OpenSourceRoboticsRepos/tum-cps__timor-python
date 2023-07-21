@@ -80,7 +80,7 @@
             "description": "A map from frame ids to frames, i.e., named poses that can be used in locating obstacles, goals, etc.",
             "type": "object",
             "patternProperties": {
-              "^.*$": {"$ref": "https://cobra.cps.cit.tum.de/api/schemas/PoseSchema.json#/$defs/pose"}
+              "^.*$": {"$ref": "https://cobra.cps.cit.tum.de/api/schemas/PoseSchema.json#/$defs/frame"}
             },
             "additionalProperties": false
         },
