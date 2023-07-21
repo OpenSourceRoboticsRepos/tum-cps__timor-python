@@ -64,7 +64,7 @@
       "description": "(List) of pose(s) of robot base(s)",
       "type": "array",
       "items": {
-        "$ref": "https://cobra.cps.cit.tum.de/api/schemas/PoseSchema.json#/$defs/pose"
+        "$ref": "https://cobra.cps.cit.tum.de/api/schemas/PoseSchema.json#/$defs/transformation"
       },
       "minItems": 1
     },

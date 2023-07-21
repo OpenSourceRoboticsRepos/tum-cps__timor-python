@@ -393,12 +393,13 @@ class SerializationTests(unittest.TestCase):
         task = Task.Task(
             Task.TaskHeader(1),
             goals=(
-                Task.Goals.At("1", ToleratedPose(assembly.robot.fk(q1))),
-                Task.Goals.At("2", ToleratedPose(assembly.robot.fk(q2)))
+                Task.Goals.At("1", ToleratedPose(Frame("", assembly.robot.fk(q1), Frame.world()))),
+                Task.Goals.At("2", ToleratedPose(Frame("", assembly.robot.fk(q2), Frame.world())))
             ),
-            constraints=(Task.Constraints.BasePlacement(ToleratedPose(Transformation.neutral())),
+            constraints=(Task.Constraints.BasePlacement(ToleratedPose(Frame.world())),
                          Task.Constraints.JointLimits(("q")))
         )
+        task.to_json_data()
         cost_function = CostFunctions.CycleTime(0.2) + CostFunctions.MechanicalEnergy(0.5)
         solution = Solution.SolutionTrajectory(
             trajectory=Trajectory(t=np.asarray((0., 1.)), q=np.asarray((q1, q2)), goal2time={"1": 0., "2": 1.}),
