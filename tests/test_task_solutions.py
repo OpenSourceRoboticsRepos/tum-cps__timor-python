@@ -159,7 +159,7 @@ class TestSolution(unittest.TestCase):
 
     def test_eef_constraint(self):
         eef_constraint_allow_any_pose = Constraints.EndEffector(
-            pose=ToleratedPose(nominal=Transformation.neutral(), tolerance=Tolerance.AlwaysValidTolerance()))
+            pose=ToleratedPose(nominal=Frame.world(), tolerance=Tolerance.AlwaysValidTolerance()))
         qs = np.asarray([self.robot.random_configuration() for _ in range(10)])
         eef_constraint_allow_first_pose = Constraints.EndEffector(
             pose=ToleratedPose(self.robot.fk(qs[0, :]), tolerance=Tolerance.DEFAULT_SPATIAL)

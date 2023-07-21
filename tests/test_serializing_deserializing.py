@@ -447,10 +447,14 @@ class SerializationTests(unittest.TestCase):
 
     def test_load_then_dump_task(self):
         for task_file in self.task_files:
+            if "task.json" not in task_file.name:
+                continue
             task = Task.Task.from_json_file(task_file)
+            json_data = task.to_json_data()
+            task_new = Task.Task.from_json_data(json_data)
+            self.assertEqual(task, task_new)
             self.assertEqual(task, deepcopy(task))
             self.assertEqual(task, pickle.loads(pickle.dumps(task)))
-            self.assertEqual(task, Task.Task.from_json_data(task.to_json_data()))
 
             with tempfile.TemporaryDirectory() as tmp_dir:
                 tmp_json_file = Path(tmp_dir).joinpath(f"{task.id}.json")

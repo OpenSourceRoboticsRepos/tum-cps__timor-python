@@ -156,7 +156,7 @@ class Task(JSONable_mixin):
                 return data
             return Frame("",  # Internal frame not to be referenced anyway?
                          data.get('transformation', Transformation.neutral()),
-                         data.get('parent', Frame.world()))
+                         frames[data.get('parent', 'world')])
         find_key("nominal", content, replace_frames)  # In tolerated pose of constraints and goals
 
         # Parse rest of task

@@ -7,6 +7,7 @@ from timor.task import Tolerance
 from timor.task.Task import Task
 from timor.utilities import spatial
 from timor.utilities.file_locations import get_test_tasks
+from timor.utilities.tolerated_pose import ToleratedPose
 from timor.utilities.transformation import Transformation
 from timor.utilities.frames import Frame, FrameTree
 
@@ -145,11 +146,37 @@ class TestFrames(unittest.TestCase):
         task2 = Task.from_json_data(task.to_json_data())
         self.assertEqual(task, task2)
 
-        # TODO Test frame reference in graspPose for object
-        # TODO Test frame reference in pose for trajectory
-        # TODO Test frame reference in pose for geometry
-
     def test_frames_with_tolerated_poses(self):
+        ft = FrameTree(self.data)
+        T1 = ToleratedPose(Frame("", Transformation.random(), Frame.world()))
+        self.assertTrue(T1.valid(T1.nominal.from_world()))
+        T2 = ToleratedPose(Frame("", Transformation.random(), ft["1"]))
+        self.assertTrue(T2.valid(T2.nominal.from_world()))
+        self.assertFalse(T2.valid(T1.nominal.from_world()))
+        T3 = ToleratedPose.from_json_data({
+            "nominal": {
+                "transformation": [
+                    [1, 0, 0, -0.5],
+                    [0, 1, 0, -1.1],
+                    [0, 0, 1, 0.5],
+                    [0, 0, 0, 1]
+                ],
+                "parent": "world"
+            }})
+        self.assertTrue(T3.valid(T3.nominal.from_world()))
+        with self.assertRaises(ValueError):
+            _ = ToleratedPose.from_json_data({
+                "nominal": {
+                    "transformation": [
+                        [1, 0, 0, -0.5],
+                        [0, 1, 0, -1.1],
+                        [0, 0, 1, 0.5],
+                        [0, 0, 0, 1]
+                    ],
+                    "parent": "another-non-world-frame"
+                }})
+
+    def test_frames_with_tolerances(self):
         frames = {
             "1": {
                 "transformation": Transformation.from_translation((1, 2, 3)), "parent": "world"
