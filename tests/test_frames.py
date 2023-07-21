@@ -52,11 +52,12 @@ class TestFrames(unittest.TestCase):
         with self.assertRaises(ValueError):
             _ = ft.get_world_to_frame("nominal_parallel_to_world")
         self.assertEqual(ft.get_world_to_frame("nominal"), Transformation.neutral())
-        for name in ft:
-            self.assertEqual(ft.get_world_to_frame("nominal_parallel_to_world", name),
-                             Transformation.from_rotation(ft.get_world_to_frame(name).inv.rotation))
-            self.assertEqual(ft.get_world_to_frame("nominal_parallel_to_world", ft.get_world_to_frame(name)),
-                             Transformation.from_rotation(ft.get_world_to_frame(name).inv.rotation))
+        # Parallel to world should cancel absolute rotation of any frame
+        for frame in ft:
+            self.assertEqual(ft.get_world_to_frame("nominal_parallel_to_world", frame.from_world()),
+                             Transformation.from_rotation(ft.get_world_to_frame(frame.name).inv.rotation))
+            self.assertEqual(ft.get_world_to_frame("nominal_parallel_to_world", ft.get_world_to_frame(frame.name)),
+                             Transformation.from_rotation(ft.get_world_to_frame(frame.name).inv.rotation))
 
         # Ensure that nominal_parallel_to_world is rotating to unit rotation
         for _ in range(10):
