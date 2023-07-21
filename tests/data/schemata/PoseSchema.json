@@ -36,7 +36,7 @@
         "parent": {
           "title": "ID of parent frame",
           "description": "ID of a frame that this pose's transformation is relative to.",
-          "$ref": "https://cobra.cps.cit.tum.de/api/schemas/CoBRABaseSchema.json#/$defs/ID",
+          "type": "string",
           "default": "world"
         }
       },
@@ -79,7 +79,7 @@
           "title": "Frame to evaluate tolerance in.",
           "description": "Should be same length as tolerance and toleranceProjection",
           "items": {
-            "$ref": "https://cobra.cps.cit.tum.de/api/schemas/CoBRABaseSchema.json#/$defs/ID"
+            "type": "string"
           },
           "default": ["world"]
         }
