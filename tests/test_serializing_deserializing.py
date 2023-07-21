@@ -21,6 +21,7 @@ from timor.task import Constraints, CostFunctions, Obstacle, Solution, Task, Tol
 from timor.utilities import file_locations, json_serialization_formatting, prebuilt_robots, logging
 from timor.utilities.dtypes import randomly
 from timor.utilities.file_locations import schema_dir
+from timor.utilities.frames import Frame
 from timor.utilities.prebuilt_robots import random_assembly
 from timor.utilities.schema import get_schema_validator
 from timor.utilities.tolerated_pose import ToleratedPose
@@ -205,9 +206,11 @@ class SerializationTests(unittest.TestCase):
         # Set up some Constraints
         goal_order = Constraints.GoalOrderConstraint(list(map(str, range(100))))
         joint_constraints = Constraints.JointLimits(('q', 'dq', 'ddq', 'tau'))
-        base_placement = Constraints.BasePlacement(ToleratedPose(random_homogeneous, tolerance=cylindrical))
+        base_placement = Constraints.BasePlacement(ToleratedPose(Frame("", random_homogeneous, Frame.world()),
+                                                                 tolerance=cylindrical))
         collision = Constraints.CollisionFree()
-        eef_constraint_pose = Constraints.EndEffector(pose=ToleratedPose(Transformation.random()))
+        eef_constraint_pose = Constraints.EndEffector(
+            pose=ToleratedPose(Frame("", Transformation.random(), Frame.world())))
         eef_constraint_v = Constraints.EndEffector(velocity_lim=np.asarray((.1234, 0.2345)),
                                                    rotation_velocity_lim=np.asarray((-.1, .4)))
         eef_constraint_all = Constraints.EndEffector(pose=ToleratedPose(Transformation.random()),

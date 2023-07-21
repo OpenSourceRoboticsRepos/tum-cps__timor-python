@@ -7,6 +7,7 @@ from typing import Dict, List, Optional, Union
 from pinocchio.visualize import MeshcatVisualizer
 
 from timor.task import Tolerance
+from timor.utilities import logging
 from timor.utilities.frames import Frame
 from timor.utilities.jsonable import JSONable_mixin
 from timor.utilities.transformation import Transformation
@@ -27,6 +28,10 @@ class ToleratedPose(JSONable_mixin):
         :param tolerance: The tolerance around the nominal placement. Can be any cartesian or rotation tolerance.
             Defaults to a narrow spatial tolerance.
         """
+        if isinstance(nominal, Transformation):
+            logging.warning(
+                "ToleratedPose should be initialized with a Frame, not a Transformation (fix relative to world).")
+            nominal = Frame("", nominal, parent=Frame.world())
         self.nominal = nominal
         if tolerance is None:
             tolerance = Tolerance.DEFAULT_SPATIAL
@@ -52,7 +57,8 @@ class ToleratedPose(JSONable_mixin):
         if not isinstance(nominal, Frame):
             if 'parent' in nominal and nominal['parent'] != "world":
                 raise ValueError("The nominal frame must have world as parent; set to specific frame otherwise.")
-            nominal = Frame(*nominal)
+            nominal['parent'] = Frame.world()
+            nominal = Frame("", **nominal)
         projections = d.get('toleranceProjection', ())
         tolerance_values = d.get('tolerance', ())
         frames = d.get('toleranceFrame', tuple(itertools.repeat(Frame.world(), len(projections))))
