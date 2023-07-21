@@ -158,7 +158,6 @@ class Task(JSONable_mixin):
                          data.get('transformation', Transformation.neutral()),
                          data.get('parent', Frame.world()))
         find_key("nominal", content, replace_frames)  # In tolerated pose of constraints and goals
-        find_key("pose", content, replace_frames)  # In geometries
 
         # Parse rest of task
         header = TaskHeader(**{key: arg for key, arg in content.pop('header').items()})

@@ -28,24 +28,20 @@
       "acknowledgement": "Anders Andersson on GrabCAD - https://www.exinterconsulting.com/",
       "name": "CNC machine Quaser MV 205",
       "ID": "1001",
-      "pose": {
-        "transformation": [
-          [ 1, 0, 0, -1 ],
-          [ 0, 1, 0, 0.85 ],
-          [ 0, 0, 1, 2.3 ],
-          [ 0, 0, 0, 1 ]
-        ]
-      },
+      "pose": [
+        [ 1, 0, 0, -1 ],
+        [ 0, 1, 0, 0.85 ],
+        [ 0, 0, 1, 2.3 ],
+        [ 0, 0, 0, 1 ]
+      ],
       "visual": [
         {
-          "pose": {
-            "transformation": [
-              [ 1, 0, 0, -1 ],
-              [ 0, 1, 0, 0.85 ],
-              [ 0, 0, 1, 2.3 ],
-              [ 0, 0, 0, 1 ]
-            ]
-          },
+          "pose": [
+            [ 1, 0, 0, -1 ],
+            [ 0, 1, 0, 0.85 ],
+            [ 0, 0, 1, 2.3 ],
+            [ 0, 0, 0, 1 ]
+          ],
           "parameters": {
             "file": "assets/DMU_125P.stl",
             "scale": 0.001
@@ -55,14 +51,12 @@
       ],
       "collision": [
         {
-          "pose": {
-            "transformation": [
-              [ 1, 0, 0, -1 ],
-              [ 0, 1, 0, 0.85 ],
-              [ 0, 0, 1, 2.3 ],
-              [ 0, 0, 0, 1 ]
-            ]
-          },
+          "pose": [
+            [ 1, 0, 0, -1 ],
+            [ 0, 1, 0, 0.85 ],
+            [ 0, 0, 1, 2.3 ],
+            [ 0, 0, 0, 1 ]
+          ],
           "parameters": {
             "file": "assets/DMU_125P_compress.stl",
             "scale": 0.001

@@ -364,7 +364,7 @@
             "required": ["type"],
             "properties": {
                 "type": {"$ref": "#/$defs/geometryTypes"},
-                "pose": {"$ref": "https://cobra.cps.cit.tum.de/api/schemas/PoseSchema.json#/$defs/pose"},
+                "pose": {"$ref": "https://cobra.cps.cit.tum.de/api/schemas/PoseSchema.json#/$defs/transformation"},
                 "parameters":{
                     "type": "object",
                     "properties": {
