@@ -1,10 +1,14 @@
 import configparser
 from copy import deepcopy
+import csv
 import itertools
 import json
+import os
+from pathlib import Path
 import random
 from typing import Callable, Dict, List, Optional, Sequence, Tuple, Union
 
+from matplotlib import pyplot as plt
 from networkx import MultiDiGraph
 import networkx as nx
 import numpy as np
@@ -13,7 +17,8 @@ import pygad
 from mcs.optimize import TaskGenerator
 from mcs.TaskSolver import *
 from timor import ModuleAssembly, ModulesDB
-from timor.task import CostFunctions, Task, Solution
+from timor.configuration_search.AssemblyFilter import default_filters, InverseKinematicsSolvable, RobotCreationFilter
+from timor.task import CostFunctions, Solution, Task
 from timor.utilities import logging, module_classification, visualization
 import timor.utilities.errors as err
 from timor.utilities.file_locations import test_data
@@ -38,7 +43,7 @@ class GA:
 
     # Define toolbox-level default hyperparameters which can be overwritten by user preferences.
     hp_default: Dict[str, any] = {'population_size': 20,
-                                  'num_generations': 100,
+                                  'num_generations': 1,
                                   'num_genes': 12,
                                   'mutation_probability': 0.2,
                                   'initial_prob_joint': .5,
@@ -406,22 +411,68 @@ class GA:
                 if not os.path.exists(out_dir.joinpath("training_tasks")):
                     os.makedirs(out_dir.joinpath("training_tasks"))
                 training_tasks = out_dir.joinpath("training_tasks")
-                task_out = training_tasks.joinpath("Whitman" + str(i) + ".json")
+                task_out = training_tasks.joinpath("Whitman-" + str(i) + ".json")
                 task.to_json_file(task_out)
 
                 tasks.append(task)
         return tasks
 
 
+def save_solution_times(solution_times: List[float], idx: int, time_limit_per_goal: int) -> None:
+    """
+    Plot solution times per goal when running OMPL IKPlanner in a histogram.
+    
+    Allows to approximate time overhead when using trajectory-based fitness function over naive fitness function.
+    Clears passed list of solution times afterwards.
+
+    :param solution_times: list of solution times to plot
+    :param idx: index of the task the solution times were obtained on
+    :param time_limit_per_goal: time limit per goal for the IKPlanner
+    """
+    plt.hist(solution_times, bins=time_limit_per_goal + 1)
+    plt.xlabel('Solution time')
+    plt.ylabel('Frequency')
+    plt.title(f'Solution times for {len(solution_times)} goal solutions')
+    savedir = Path(__file__).parent.joinpath("solution_times")
+    if not os.path.exists(savedir):
+        os.makedirs(savedir)
+    plt.savefig(savedir.joinpath(f'solution_times_{idx}.png'))
+    solution_times = []
+
+def visualize_trajectory(ga: GA, ga_ins: pygad.GA, task: Task.Task,
+        filters: Tuple[RobotCreationFilter, InverseKinematicsSolvable, InverseKinematicsSolvable]) -> None:
+    """
+    Visualize a task solving trajectory of the best solution obtained from GA optimization.
+    """
+    assembly = ga._pre_computation_fitness(ga_ins.best_solutions[0])
+    robot = assembly.to_pin_robot()
+    planner = SimpleHierarchicalPlanner(task=task, assembly=assembly, filters=filters)
+    trajectory = planner.solve(assembly=assembly, stop_early=True)
+    if trajectory is not None:
+        viz = task.visualize()
+        trajectory.visualize(viz=viz, assembly=assembly)
+        visualization.animation(robot=robot, q=trajectory.q, dt=0.1, visualizer=viz)
+        input("Press Enter to continue...")
+    else:
+        viz = task.visualize()
+        input("Press Enter to continue...")
+
+
 if __name__ == '__main__':
     logging.setLevel("WARNING")
-    ga = GA('modrob-gen2')
-    tasks = ga.prepare_whitman_tasks(testing=False, difficulty="easy", n_training_tasks=1)
-    with open('cost_scores_energy.csv', 'w') as csv_file:
-        writer = csv.writer(csv_file)
-        writer.writerow(["idx", "dof", "cycleTime", "MASS", "energy"])
-
+    write_cost_to_csv = True
+    visualize_best_trajectory = False
+    # mode needs to be one of "MASS", "ENERGY", "CYCLE_TIME"
+    optimization_mode = "ENERGY"
     time_limit_per_goal = 20
+
+    ga = GA('modrob-gen2')
+    tasks = [ga.prepare_whitman_tasks(testing=True, difficulty="easy", n_training_tasks=1)[0]]
+
+    if write_cost_to_csv:
+        with open('cost_scores.csv', 'w') as csv_file:
+            writer = csv.writer(csv_file)
+            writer.writerow(["idx", "dof", "cycleTime", "MASS", "energy"])
 
     for idx, task in enumerate(tasks):
         filters = default_filters(task)
@@ -438,44 +489,36 @@ if __name__ == '__main__':
 
         def _trajectory_based_fitness_func(assembly: ModuleAssembly, ga_instance: pygad.GA, solution_idx: int) -> float:
             """Fitness function for the genetic algorithm."""
-            planner = SimpleHierarchicalPlanner(task=task, assembly=assembly, filters=filters, time_limit_per_goal=time_limit_per_goal, solution_times=solution_times)
-            trajectory = planner.solve(assembly=assembly, stop_early=True)
-            if trajectory is not None:
-                cost = CostFunctions.MechanicalEnergy()
-                header = Solution.SolutionHeader(taskID=task.id)
-                solution_trajectory = Solution.SolutionTrajectory(header=header, trajectory=trajectory, task=task, assembly=assembly, cost_function=cost)
-                cycle_cost = CostFunctions.CycleTime().evaluate(solution_trajectory)
-                mass_cost = CostFunctions.RobotMass().evaluate(solution_trajectory)
-                energy_cost = CostFunctions.MechanicalEnergy().evaluate(solution_trajectory)
-
-                # debugging
-                with open('cost_scores_energy.csv', 'a+') as csv_file:  
-                    writer = csv.writer(csv_file)
-                    writer.writerow([solution_idx, assembly.nJoints, cycle_cost, mass_cost, energy_cost])
-
-                return 1 / cost.evaluate(solution_trajectory)
+            if optimization_mode not in ["MASS", "ENERGY", "CYCLE_TIME"]:
+                raise RuntimeError("Invalid optimization mode. Choose one of 'MASS', 'ENERGY', 'CYCLE_TIME'.")
+            if optimization_mode == "MASS":
+                return 1 / assembly.mass
             else:
-                return 1 / float('inf')
+                planner = SimpleHierarchicalPlanner(task=task, assembly=assembly, filters=filters, time_limit_per_goal=time_limit_per_goal, solution_times=solution_times)
+                trajectory = planner.solve(assembly=assembly, stop_early=True)
+                if trajectory is not None:
+                    if optimization_mode == "CYCLE_TIME":
+                        cost = CostFunctions.CycleTime()
+                    elif optimization_mode == "ENERGY":
+                        cost = CostFunctions.MechanicalEnergy()
+                    header = Solution.SolutionHeader(taskID=task.id)
+                    solution_trajectory = Solution.SolutionTrajectory(header=header, trajectory=trajectory, task=task, assembly=assembly, cost_function=cost)
+
+                    if write_cost_to_csv:
+                        cycle_cost = CostFunctions.CycleTime().evaluate(solution_trajectory)
+                        mass_cost = CostFunctions.RobotMass().evaluate(solution_trajectory)
+                        energy_cost = CostFunctions.MechanicalEnergy().evaluate(solution_trajectory)
+
+                        with open('cost_scores.csv', 'a+') as csv_file:  
+                            writer = csv.writer(csv_file)
+                            writer.writerow([solution_idx, assembly.nJoints, cycle_cost, mass_cost, energy_cost])
+
+                    return 1 / cost.evaluate(solution_trajectory)
+                else:
+                    return 1 / float('inf')
 
         ga_ins = ga.optimize(_trajectory_based_fitness_func)
 
-        plt.hist(solution_times, bins=time_limit_per_goal + 1)
-        plt.xlabel('Solution time')
-        plt.ylabel('Frequency')
-        plt.title(f'Solution times for {len(solution_times)} goal solutions')
-        plt.savefig(f'solution_times_{idx}.png')
-        solution_times = []
-
-    # visualize trajectory of best solution
-    assembly = ga._pre_computation_fitness(ga_ins.best_solutions[0])
-    robot = assembly.to_pin_robot()
-    planner = SimpleHierarchicalPlanner(task=task, assembly=assembly, filters=filters)
-    trajectory = planner.solve(assembly=assembly, stop_early=True)
-    if trajectory is not None:
-        viz = task.visualize()
-        trajectory.visualize(viz=viz, assembly=assembly)
-        visualization.animation(robot=robot, q=trajectory.q, dt=0.1, visualizer=viz)
-        input("Press Enter to continue...")
-    else:
-        viz = task.visualize()
-        input("Press Enter to continue...")
+        save_solution_times(solution_times, idx, time_limit_per_goal)
+        if visualize_best_trajectory:
+            visualize_trajectory(ga=ga, ga_ins=ga_ins, task=task, filters=filters)
