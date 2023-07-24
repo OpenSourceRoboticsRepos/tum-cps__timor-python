@@ -82,7 +82,7 @@ class GoalBase(ABC, JSONable_mixin):
         pass
 
     @abstractmethod
-    def visualize(self, viz: MeshcatVisualizer, scale: float = .33, show_name: bool = True) -> None:
+    def visualize(self, viz: MeshcatVisualizer, scale: float = .33, show_name: bool = False) -> None:
         """
         Every goal should have a visualization. The default color is green.
 
@@ -220,7 +220,7 @@ class At(GoalBase):
             raise ValueError(f"Goal {ID} needs a ToleratedPose, got a variably of type {type(goalPose)}.")
         self.goal_pose: ToleratedPose = goalPose
 
-    def visualize(self, viz: MeshcatVisualizer, scale: float = .33, show_name: bool = True) -> None:
+    def visualize(self, viz: MeshcatVisualizer, scale: float = .33, show_name: bool = False) -> None:
         """Shows an error pointing towards the desired position"""
         self.goal_pose.visualize(viz, scale=scale, name=f"goal_{self.id}", text=f"Goal {self.id}" * show_name)
 
