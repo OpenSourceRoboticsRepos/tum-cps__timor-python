@@ -16,6 +16,8 @@ from timor.utilities.frames import Frame, FrameTree
 
 class TestFrames(unittest.TestCase):
     def setUp(self) -> None:
+        random.seed(0)
+        np.random.seed(0)
         self.data = {
             "1": {"transformation": Transformation.random().homogeneous.tolist(), "parent": "world"},
             "2": {"transformation": Transformation.random().homogeneous.tolist(), "parent": "1"},
