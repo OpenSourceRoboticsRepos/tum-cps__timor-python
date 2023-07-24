@@ -61,7 +61,7 @@ class ToleratedPose(JSONable_mixin):
             nominal = Frame("", **nominal)
         projections = d.get('toleranceProjection', ())
         tolerance_values = d.get('tolerance', ())
-        frames = d.get('toleranceFrame', tuple(itertools.repeat(Frame.world(), len(projections))))
+        frames = d.get('toleranceFrame', tuple(itertools.repeat(Frame.nominal(), len(projections))))
         if len(projections) != len(tolerance_values):
             raise ValueError("The number of tolerance projections must match "
                              "the number of given tolerances (lower+upper).")
