@@ -35,7 +35,7 @@ class ToleranceBase(abc.ABC):
     @staticmethod
     def from_projection(projection: str,
                         values: Union[List[float], Tuple[float, float], np.ndarray],
-                        frame: Frame = Frame.world()) -> ToleranceBase:
+                        frame: Frame = Frame.nominal()) -> ToleranceBase:
         """
         Creates a tolerance from a projection descriptor and an absolute tolerance value.
 
@@ -310,7 +310,7 @@ class Spatial(ToleranceBase, abc.ABC):
     _max_possible: np.ndarray  # Tolerance lower and upper boundaries
     _rounding_error: float = 1e-12  # Valid rounding error for numerical stability
 
-    def __init__(self, frame: Frame = Frame.world(), *args):
+    def __init__(self, frame: Frame = Frame.nominal(), *args):
         """Sanity checks"""
         if not all(tol.shape == (2,) for tol in args):
             raise ValueError("Tolerances need to define an interval.")
@@ -420,7 +420,7 @@ class Cartesian(Spatial, abc.ABC):
                  a: Union[List[float], Tuple[float, float], np.ndarray],
                  b: Union[List[float], Tuple[float, float], np.ndarray],
                  c: Union[List[float], Tuple[float, float], np.ndarray],
-                 frame: Frame = Frame.world()):
+                 frame: Frame = Frame.nominal()):
         """Tolerance is valid if all proj(desired-real) is in the interval [tolerances[:, 0], tolerances[:, 1]]"""
         a, b, c = map(np.squeeze, map(np.asarray, (a, b, c)))
         super().__init__(frame, a, b, c)
@@ -439,7 +439,7 @@ class CartesianXYZ(Cartesian):
                  x: Union[List[float], Tuple[float, float], np.ndarray],
                  y: Union[List[float], Tuple[float, float], np.ndarray],
                  z: Union[List[float], Tuple[float, float], np.ndarray],
-                 frame: Frame = Frame.world()):
+                 frame: Frame = Frame.nominal()):
         """Defines a box-shaped tolerance
 
         :param x: Tolerances for x. Usually expected to be of format [negative, positive]
@@ -504,7 +504,7 @@ class CartesianCylindrical(Cartesian):
                  r: Union[List[float], Tuple[float, float], np.ndarray],
                  phi_cyl: Union[List[float], Tuple[float, float], np.ndarray] = (-np.pi, np.pi),
                  z: Union[List[float], Tuple[float, float], np.ndarray] = (-np.inf, np.inf),
-                 frame: Frame = Frame.world()
+                 frame: Frame = Frame.nominal()
                  ):
         """Defines a (partial) cylinder as tolerance.
 
@@ -581,7 +581,7 @@ class CartesianSpheric(Cartesian):
                  r: Union[List[float], Tuple[float, float], np.ndarray],
                  theta: Union[List[float], Tuple[float, float], np.ndarray] = (0, np.pi),
                  phi_sph: Union[List[float], Tuple[float, float], np.ndarray] = (-np.pi, np.pi),
-                 frame: Frame = Frame.world()
+                 frame: Frame = Frame.nominal()
                  ):
         """Defines a potentially cut out spherical-shaped tolerance
 
@@ -644,7 +644,7 @@ class Rotation(Spatial, abc.ABC):
                  b: Union[List[float], Tuple[float, float], np.ndarray],
                  c: Union[List[float], Tuple[float, float], np.ndarray],
                  d: Union[List[float], Tuple[float, float], np.ndarray],
-                 frame: Frame = Frame.world()):
+                 frame: Frame = Frame.nominal()):
         """In general, four values suffice to define a rotation tolerance
 
         :param a: Lower and upper tolerance for the value for the first projection dimension of the rotation.
@@ -685,7 +685,7 @@ class RotationAxisAngle(Rotation):
                  n_y: Union[List[float], Tuple[float, float], np.ndarray],
                  n_z: Union[List[float], Tuple[float, float], np.ndarray],
                  theta_r: Union[List[float], Tuple[float, float], np.ndarray],
-                 frame: Frame = Frame.world()):
+                 frame: Frame = Frame.nominal()):
         """The axis angle tolerance is defined by four parameters:
 
         :param n_x: Lower and upper tolerance for the x-part of the unit rotation axis.
@@ -717,7 +717,7 @@ class RotationAxisAngle(Rotation):
         return cls.max_abs_rotation(np.array([-half_degree, half_degree]))
 
     @classmethod
-    def max_abs_rotation(cls, theta_r: np.ndarray, frame: Frame = Frame.world()) -> 'RotationAxisAngle':
+    def max_abs_rotation(cls, theta_r: np.ndarray, frame: Frame = Frame.nominal()) -> 'RotationAxisAngle':
         """A utility method to easily create a tolerance on theta_r and an arbitrary axis."""
         return cls((-1, 1), (-1, 1), (-1, 1), theta_r, frame)
 
