@@ -261,6 +261,24 @@ class TestFrames(unittest.TestCase):
         for i in range(10):  # z world is not constrained as the z constraint is in nominal frame
             self.assertTrue(pose.valid(Transformation.from_translation((-1, 2.4, 1 + .1 * i))))
 
+        # With same tolerance frame
+        pose = ToleratedPose.from_json_data({
+            "nominal": {
+                "transformation": Transformation.from_translation((1, 2, 3)) @ Transformation(rotX(np.pi / 2))
+            },
+            "toleranceProjection": [
+                "x",
+                "y"
+            ],
+            "tolerance": [
+                [-.1, .2],
+                [-.3, .4]
+            ],
+            "toleranceFrame": [Frame.nominal_parallel_to_world(), Frame.nominal_parallel_to_world()]
+        })
+        self.assertEqual(len(pose.tolerance.tolerances), 1)
+        self.assertTrue(tuple(pose.tolerance.tolerances)[0]._frame is Frame.nominal_parallel_to_world())
+
     def test_axis_angle(self):
         tolerance = Tolerance.RotationAxisAngle([0, 0], [0, 0], [1, 1], [-np.pi, np.pi])  # Any rotation around z
         for _ in range(10):

@@ -356,7 +356,7 @@ class Spatial(ToleranceBase, abc.ABC):
         mask = np.vstack((mask_lower, mask_upper)).T
         tolerance = other.stacked
         tolerance[mask] = self.stacked[mask]
-        return self.__class__(*tolerance)
+        return self.__class__(*tolerance, frame=self._frame)
 
     @property
     def valid_random_deviation(self) -> 'Transformation':
@@ -456,9 +456,10 @@ class CartesianXYZ(Cartesian):
         Overwrite behavior if the other class is a cartesian with a z-tolerance only: Then it can be seen
         as cylindrical as well.
         """
-        if isinstance(other, CartesianCylindrical):
+        if isinstance(other, CartesianCylindrical) and self._frame == other._frame:
             if np.all(other._max_possible[:2, :] == other.stacked[:2, :]):
-                return self._add_same(self.__class__(x=(-np.inf, np.inf), y=(-np.inf, np.inf), z=other.stacked[2, :]))
+                return self._add_same(self.__class__(x=(-np.inf, np.inf), y=(-np.inf, np.inf), z=other.stacked[2, :],
+                                                     frame=self._frame))
 
         return super().__add__(other)
 
@@ -526,9 +527,9 @@ class CartesianCylindrical(Cartesian):
         Overwrite behavior if the other class is a cartesian with a z-tolerance only: Then it can be seen
         as cylindrical as well.
         """
-        if isinstance(other, CartesianXYZ):
+        if isinstance(other, CartesianXYZ) and self._frame == other._frame:
             if np.all(other._max_possible[:2, :] == other.stacked[:2, :]):
-                return self._add_same(self.__class__(r=(0, np.inf), z=other.stacked[2, :]))
+                return self._add_same(self.__class__(r=(0, np.inf), z=other.stacked[2, :], frame=self._frame))
 
         return super().__add__(other)
 
