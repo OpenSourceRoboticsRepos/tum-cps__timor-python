@@ -17,6 +17,7 @@ import uuid
 import warnings
 import xml.etree.ElementTree as ET
 
+import jsonschema
 import matplotlib.pyplot as plt
 import networkx as nx
 import numpy as np
@@ -458,7 +459,12 @@ class ModulesDB(SingleSet, JSONable_mixin):
         """
         if validate:
             _, validator = get_schema_validator(schema_dir.joinpath("ModuleSchema.json"))
-            if not validator.is_valid(data):
+            try:
+                valid = validator.is_valid(data)
+            except jsonschema.RefResolutionError:
+                valid = True
+                logging.warning("Schema validation failed -- unable to resolve a remote reference!")
+            if not valid:
                 logging.debug(f"Errors: {tuple(validator.iter_errors(data))}")
                 raise ValueError("modules.json invalid.")
         db = cls(name=name, **{k: data[k] for k in data if k != "modules"})
@@ -614,6 +620,25 @@ class ModulesDB(SingleSet, JSONable_mixin):
                 viz=viz, base_placement=spatial.homogeneous((stride * math.floor(i / cols), stride * i % cols, 0)))
 
         return viz
+
+    def find_modules_with_same_connectors(self, module: ModuleBase) -> List[ModuleBase]:
+        """
+        Serves as a helper function for the mutation operation.
+
+        Find all modules that can potentially replace the module given. In order to do so, we look for modules with the
+        same connectors regarding its type, size and gender, including itself.
+
+        :param module: The module for which we are looking for replacement candidates.
+        """
+        initial_properties = [(c.type, np.asarray(c.size).tobytes(), c.gender)
+                              for c in module.available_connectors.values()]
+        modules_with_same_connectors = []
+        for m in self:
+            other_properties = [(c.type, np.asarray(c.size).tobytes(), c.gender)
+                                for c in m.available_connectors.values()]
+            if len(initial_properties) == len(other_properties) and set(initial_properties) == set(other_properties):
+                modules_with_same_connectors.append(module)
+        return modules_with_same_connectors
 
     def __contains__(self, item: ModuleBase) -> bool:
         """
