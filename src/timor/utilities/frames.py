@@ -87,7 +87,7 @@ class Frame(JSONable_mixin):
                 raise ValueError("nominal must be provided to get transformation from nominal_parallel_to_world")
             # Just need to cancel orientation of nominal
             R = Transformation.from_rotation(nominal.rotation)
-            return R @ delta
+            return R @ delta @ R.inv
         R = Transformation.from_rotation(self.from_world(nominal).rotation)
         return R.inv @ Frame.world().rotate_to_frame(delta, nominal) @ R
 

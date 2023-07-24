@@ -1,4 +1,5 @@
 import json
+import random
 import unittest
 
 import numpy as np
@@ -259,6 +260,30 @@ class TestFrames(unittest.TestCase):
         self.assertFalse(pose.valid(Transformation.from_translation((-1, 2.41, 1))))
         for i in range(10):  # z world is not constrained as the z constraint is in nominal frame
             self.assertTrue(pose.valid(Transformation.from_translation((-1, 2.4, 1 + .1 * i))))
+
+    def test_axis_angle(self):
+        tolerance = Tolerance.RotationAxisAngle([0, 0], [0, 0], [1, 1], [-np.pi, np.pi])  # Any rotation around z
+        for _ in range(10):
+            self.assertTrue(tolerance.valid(Transformation.neutral(),
+                                            Transformation(spatial.rotZ(random.random() * 10))))
+            self.assertFalse(tolerance.valid(Transformation.neutral(),
+                                             Transformation(spatial.rotX(random.random() * 10))))
+            T = Transformation.random()
+            self.assertTrue(tolerance.valid(T, T))
+            self.assertTrue(tolerance.valid(T, T @ spatial.rotZ(random.random() * 10)))
+            self.assertFalse(tolerance.valid(T, T @ spatial.rotX(random.random() * 10)))
+
+        # Any rotation around _world_ z
+        tolerance = Tolerance.RotationAxisAngle([0, 0], [0, 0], [1, 1], [-np.pi, np.pi], frame=Frame.world())
+        for _ in range(10):
+            self.assertTrue(tolerance.valid(Transformation(spatial.rotZ(random.random() * 10)),
+                                            Transformation.neutral()))
+            self.assertFalse(tolerance.valid(Transformation.neutral(),
+                                             Transformation(spatial.rotX(random.random() * 10))))
+            T = Transformation.random()
+            self.assertTrue(tolerance.valid(T, T))
+            self.assertTrue(tolerance.valid(T, Transformation(spatial.rotZ(random.random() * 10)) @ T))
+            self.assertFalse(tolerance.valid(T, Transformation(spatial.rotX(random.random() * 10)) @ T))
 
     def test_visualization(self):
         task_files = get_test_tasks()["task_files"]
