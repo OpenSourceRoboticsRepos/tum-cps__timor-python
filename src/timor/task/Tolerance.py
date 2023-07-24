@@ -342,7 +342,7 @@ class Spatial(ToleranceBase, abc.ABC):
         """Public interface, makes sure child classes only work on (3,) shaped points"""
         desired, real = map(Transformation, (desired, real))
         delta = desired.inv @ real
-        delta_in_frame = self._frame.from_world(desired).inv @ delta
+        delta_in_frame = self._frame.rotate_to_frame(delta, desired)
         diff = self._projection(delta_in_frame).round(16)  # Rounding tries to prevent precision errors close to 0
         return (all(self.stacked[:, 0] - self._rounding_error <= diff)
                 and all(self.stacked[:, 1] + self._rounding_error >= diff))
@@ -350,7 +350,7 @@ class Spatial(ToleranceBase, abc.ABC):
     def _add_same(self, other: Spatial) -> Union[Spatial, Composed]:
         """Combine two pose tolerances"""
         if self._frame != other._frame:
-            return Composed([self, other])
+            return Composed([self, other], simplify_combinations=False)
         mask_lower = self.stacked[:, 0] > other.stacked[:, 0]
         mask_upper = self.stacked[:, 1] < other.stacked[:, 1]
         mask = np.vstack((mask_lower, mask_upper)).T
@@ -732,7 +732,7 @@ class RotationAxisAngle(Rotation):
         """
         desired, real = map(Transformation, (desired, real))
         delta = desired.inv @ real
-        delta_in_frame = self._frame.from_world(desired).inv @ delta
+        delta_in_frame = self._frame.from_world(desired).inv @ delta  # TODO: Adapt
         diff = self._projection(delta_in_frame).round(16)  # Tries to prevent precision errors close to 0
         if np.isclose(diff[-1], 0, rtol=0, atol=self._rounding_error):
             # theta_r is almost 0, so the axis is not reliable, and we only check if theta=0 is valid after all

@@ -63,12 +63,26 @@ class Frame(JSONable_mixin):
         if self is self.world():
             return Transformation.neutral()
         if self is self.nominal():
-            return Transformation.neutral()
+            if nominal is None:
+                raise ValueError("nominal must be provided to get transformation from nominal to world")
+            return nominal
         if self is self.nominal_parallel_to_world():
             if nominal is None:
                 raise ValueError("nominal must be provided to get transformation from nominal_parallel_to_world")
-            return Transformation.from_rotation(nominal.rotation).inv
+            return Transformation.from_translation(nominal.translation)
         return self.parent.from_world() @ self.transformation
+
+    def rotate_to_frame(self, delta: Transformation, nominal: Transformation = None) -> Transformation:
+        """Change the basis of delta relative to nominal to this frame."""
+        if self is self.nominal():
+            return delta
+        if self is self.nominal_parallel_to_world() or self is self.world():
+            if nominal is None:
+                raise ValueError("nominal must be provided to get transformation from nominal_parallel_to_world")
+            R = Transformation.from_rotation(nominal.rotation)
+            return R @ delta
+        R = Transformation.from_rotation(self.from_world(nominal).rotation)
+        return R.inv @ Frame.world().rotate_to_frame(delta, nominal) @ R
 
     @classmethod
     def world(cls) -> 'Frame':
