@@ -5,12 +5,12 @@ import numpy as np
 import pygad
 import pytest
 
-from mcs.TaskSolver import *
-
+from mcs.TaskSolver import SimpleHierarchicalPlanner
 from timor import ModuleAssembly, ModulesDB
 from timor.configuration_search.AssemblyFilter import default_filters
-from timor.task import CostFunctions, Task, Solution
+from timor.task import CostFunctions, Solution, Task
 from timor.configuration_search.GA import GA
+from timor.utilities import file_locations
 
 
 class TestGAProperties(unittest.TestCase):
@@ -77,9 +77,9 @@ class TestGAProperties(unittest.TestCase):
             return ping
 
         ga = GA(self.db)
-        hp = {**self.hp, 'on_mutation': make_ping_callback(ping_counts, 'mutation'),
-              'on_crossover': make_ping_callback(ping_counts, 'crossover')}
-        ga.optimize(self._fitness_func, hp=hp)
+        callbacks = {'on_mutation': make_ping_callback(ping_counts, 'mutation'),
+                     'on_crossover': make_ping_callback(ping_counts, 'crossover')}
+        ga.optimize(self._fitness_func, hp=self.hp, **callbacks)
         self.assertEqual(ping_counts['crossover'], self.hp['num_generations'])
         self.assertEqual(ping_counts['mutation'], self.hp['num_generations'])
 

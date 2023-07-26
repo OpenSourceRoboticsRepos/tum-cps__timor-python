@@ -1,28 +1,22 @@
-import configparser
 from copy import deepcopy
-import csv
+from datetime import datetime
 import itertools
 import json
-import os
 from pathlib import Path
+import pickle
 import random
 from typing import Callable, Dict, List, Optional, Sequence, Tuple, Union
 
-from matplotlib import pyplot as plt
 from networkx import MultiDiGraph
 import networkx as nx
 import numpy as np
 import pygad
 
-from mcs.optimize import TaskGenerator
-from mcs.TaskSolver import *
 from timor import ModuleAssembly, ModulesDB
-from timor.configuration_search.AssemblyFilter import default_filters, InverseKinematicsSolvable, RobotCreationFilter
-from timor.task import CostFunctions, Solution, Task
-from timor.utilities import logging, module_classification, visualization
+from timor.utilities import logging, module_classification
+from timor.utilities.configurations import TIMOR_CONFIG
+from timor.utilities.dtypes import LimitedSizeMap, randomly
 import timor.utilities.errors as err
-from timor.utilities.file_locations import test_data
-from timor.utilities.logging import getLogger
 from timor.utilities.visualization import plot_time_series
 
 
@@ -41,17 +35,17 @@ class GA:
     assembly of serial kinematic chains.
     """
 
+    __assembly_cache_size: int = 10e5  # Number of assemblies to keep in the cache.
+    __empty_slot = 'EMPTY'  # Placeholder ID for a gene representing an empty slot ("no module here").
     # Define toolbox-level default hyperparameters which can be overwritten by user preferences.
     hp_default: Dict[str, any] = {'population_size': 20,
-                                  'num_generations': 1,
+                                  'num_generations': 100,
                                   'num_genes': 12,
                                   'mutation_probability': 0.2,
                                   'initial_prob_joint': .5,
                                   'num_parents_mating': 5,
                                   'keep_parents': 4,
                                   'keep_elitism': 5,
-                                  'save_best_solutions': True,
-                                  'save_solutions': True
                                   }
 
     def __init__(self, db: Union[str, ModulesDB]):
@@ -78,60 +72,58 @@ class GA:
             lambda sub_db: tuple(sorted(sub_db, key=lambda m: m.id)),
             module_classification.divide_db_in_types(self.db)
         )
-        self.base_ids: Tuple[str, ...] = tuple(m.id for m in bases)
-        self.link_ids: Tuple[str, ...] = tuple(m.id for m in links)
-        self.joint_ids: Tuple[str, ...] = tuple(m.id for m in joints)
-        self.eef_ids: Tuple[str, ...] = tuple(m.id for m in eefs)
+        self.base_ids: Tuple[str, ...] = tuple(sorted(m.id for m in bases))
+        self.link_ids: Tuple[str, ...] = tuple(sorted(m.id for m in links))
+        self.joint_ids: Tuple[str, ...] = tuple(sorted(m.id for m in joints))
+        self.eef_ids: Tuple[str, ...] = tuple(sorted(m.id for m in eefs))
 
         # Transform num and id to each other. Notice that 'id' is the module property in the database while 'num' is the
         # index of the module in the database starting from 1.
-        self._chained_modules = tuple(itertools.chain(self.base_ids, self.joint_ids, self.link_ids, self.eef_ids))
-        self.num2id: dict = {i + 1: _id for i, _id in enumerate(self._chained_modules)}
-        self.id2num: dict = {ID: i for i, ID in self.num2id.items()}
-        self.id2num['000'] = 0
-        self.num2id[0] = '000'
+        self.all_modules: Tuple[str, ...] = tuple(itertools.chain(
+            (self.__empty_slot,), self.base_ids, self.joint_ids, self.link_ids, self.eef_ids))
+        self.id2num: Dict[str, int] = {ID: i for i, ID in enumerate(self.all_modules)}
 
         # Store the graph in memory for faster access.
         self.G: MultiDiGraph = self.db.connectivity_graph
+        # Cache the assembly results for faster access.
+        self.assembly_cache: LimitedSizeMap[Tuple[int], ModuleAssembly] = \
+            LimitedSizeMap(maxsize=self.__assembly_cache_size)
 
         # Cache the modules with the same connectors for faster access.
         self.same_connector_cache: Dict[str, List[str]] = {}
-        for module in self._chained_modules:
-            temp_list = ModulesDB.find_modules_with_same_connectors(self.db, self.db.by_id[module])
-            self.same_connector_cache[module] = [m.id for m in temp_list]
-            self.same_connector_cache['000'] = ['000']
+        for module in self.all_modules:
+            if module == self.__empty_slot:
+                self.same_connector_cache[self.__empty_slot] = list(self.all_modules[1:])
+                continue
+            self.same_connector_cache[module] = [m.id for m in ModulesDB.find_modules_with_same_connectors(
+                self.db, self.db.by_id[module])]
 
         # Hyperparameter priority: user preferences > config file > toolbox default values.
         self.hp: Dict[str, any] = deepcopy(self.hp_default)
-        config = configparser.ConfigParser()
-        config.read('timor.config')
-        if 'Optimizers' in config.sections():
-            for option in config.options('Optimizers'):
-                self.hp[option] = config.get('Optimizers', option)
-        if 'Optimizers.GA' in config.sections():
-            for option in config.options('Optimizers.GA'):
-                self.hp[option] = config.get('Optimizers.GA', option)
-        logging.debug(f"Hyperparameters: {json.dumps(self.hp)}")
+        if 'OPTIMIZERS' in TIMOR_CONFIG.sections():
+            for option in TIMOR_CONFIG.options('OPTIMIZERS'):
+                self.hp[option] = TIMOR_CONFIG.get('OPTIMIZERS', option)
+        if 'OPTIMIZERS.GA' in TIMOR_CONFIG.sections():
+            for option in TIMOR_CONFIG.options('OPTIMIZERS.GA'):
+                self.hp[option] = TIMOR_CONFIG.get('OPTIMIZERS.GA', option)
+        logging.debug(f"Class default Hyperparameters: {json.dumps(self.hp)}")
 
         self._last_ga_instance: Optional[pygad.GA] = None
-
-        # Cache the assembly results for faster access.
-        self.assembly_cache: Dict[Tuple[int], ModuleAssembly] = {}
 
     def check_individual(self, individual: np.ndarray) -> bool:
         """
         Checks whether an integer-encoded individual (i.e. a module sequence) can be assembled.
 
-        :param individual: The individual/offspring to be checked. Notice it consists of "num", not "id".
+        :param individual: The individual/offspring to be checked. Notice it consists of integers, not IDs.
         :return: True of the offspring is valid, False otherwise.
         """
         individual_tuple = tuple(individual)
         if individual_tuple in self.assembly_cache:
             return True
 
-        id_list = tuple(gene_id for gene_id in map(self.num2id.get, individual) if gene_id != '000')
+        module_ids = self._map_genes_to_id(individual_tuple)
         try:
-            assembly = ModuleAssembly.from_serial_modules(self.db, id_list)
+            assembly = ModuleAssembly.from_serial_modules(self.db, module_ids)
             self.assembly_cache[individual_tuple] = assembly
             return True
         except (err.InvalidAssemblyError, ValueError):
@@ -142,19 +134,19 @@ class GA:
         Performs mutation on each chromosome of the offspring by randomly selecting a gene and replacing it.
 
         The replacement is based on finding modules with the same connectors as the initial module, and the
-        replacement candidate is chosen randomly. Notice offspring contains "num" not "id".
+        replacement candidate is chosen randomly. Notice offspring contains integers not IDs.
 
         :param population: The offspring to be mutated.
         :param ga_instance: The instance of pygad.GA class.
         """
         mutate = np.where(np.random.random(population.shape) < ga_instance.mutation_probability)
         offspring = population.copy()
-        for (i, j) in zip(*mutate):
-            gene_initial_id = self.num2id[offspring[i, j]]
+        for (i, j) in zip(*mutate):  # i is the individual, j is the gene
+            gene_initial_id = self.all_modules[offspring[i, j]]
             replacement_candidates = self.same_connector_cache[gene_initial_id]
             # Check if gene is at the start or end of chromosome. We will never replace base and eef with empty module.
-            if j != 0 and j != offspring.shape[1] - 1 and '000' not in replacement_candidates:
-                replacement_candidates.append('000')
+            if j != 0 and j != offspring.shape[1] - 1:
+                replacement_candidates.append(self.__empty_slot)
             valid_gene_found = False
             while not valid_gene_found:
                 gene_new_id = np.random.choice(replacement_candidates)
@@ -166,7 +158,8 @@ class GA:
     def optimize(self,
                  fitness_function: Callable[[ModuleAssembly, pygad.GA, int], float],
                  hp: dict = None,
-                 sane_keyboard_interrupt: bool = True
+                 sane_keyboard_interrupt: bool = True,
+                 **ga_kwargs
                  ) -> pygad.GA:
         """
         Perform optimization utilizing a GA by trying to optimize the fitness function over module assemblies.
@@ -178,11 +171,19 @@ class GA:
         :param hp: Optional hyperparameters overriding the user and default hyperparameters.
         :param sane_keyboard_interrupt: If True, the GA will be stopped when a keyboard interrupt is received, but the
             exception will not be raised.
+        :param ga_kwargs: Additional keyword arguments to be passed to the pygad.GA class that do not qualify as
+            hyperparameters (so anything that should not be logged as a hyperparameter, e.g., callbacks).
         """
         if hp is None:
             hp = {}
         run_hp = deepcopy(self.hp)
         run_hp.update(hp)
+
+        ga_kwargs.setdefault('save_best_solutions', True)
+        ga_kwargs.setdefault('save_solutions', False)
+
+        if set(run_hp.keys()).intersection(ga_kwargs.keys()):
+            raise ValueError('Hyperparameters and additional keyword arguments must not overlap!')
 
         if run_hp['num_genes'] < 3:
             raise ValueError('The number of genes must be at least 3!')
@@ -200,8 +201,18 @@ class GA:
         initial_population = self._get_initial_population((run_hp.pop('population_size'), run_hp['num_genes']),
                                                           run_hp.pop('initial_prob_joint'))
 
-        getLogger().propagate = False
+        if 'logger' not in ga_kwargs:
+            ga_kwargs['logger'] = logging.getLogger()
 
+        save_fp = run_hp.pop('save_solutions_dir', None)
+        if not ga_kwargs['save_best_solutions']:
+            raise ValueError("If you provide a filepath to store solutions at, save_best_solutions must be true.")
+        if save_fp is not None:
+            save_fp = Path(save_fp).resolve()
+            save_fp.mkdir(exist_ok=True)
+            save_fp = save_fp.joinpath('GA_started_at_' + datetime.now().strftime('%Y-%m-%d_%H-%M-%S') + 'best.pkl')
+
+        logging.info(f"Hyperparameters used: {json.dumps(run_hp)}")
         ga_instance = pygad.GA(
             fitness_func=fitness,
             gene_space=gene_space,
@@ -209,21 +220,24 @@ class GA:
             initial_population=initial_population,
             crossover_type=self.single_valid_crossover,
             mutation_type=self.mutation,
-            logger=getLogger(),
-            **run_hp
+            **run_hp,
+            **ga_kwargs
         )
         try:
-            logging.info(f"Hyperparameters used: {json.dumps(run_hp)}")
             ga_instance.run()
-            best_solution_modules = ga_instance.best_solutions[-1]
-            best_solution = ga_instance.best_solutions_fitness[-1]
-            logging.info(f"Best solution modules: {best_solution_modules}")
-            logging.info(f"Best solution fitness: {best_solution}")
         except KeyboardInterrupt:
             if sane_keyboard_interrupt:
                 logging.warning("Keyboard interrupt received, stopping optimization.")
             else:
                 raise
+        if save_fp is not None:
+            with save_fp.open('wb') as f:
+                pickle.dump(ga_instance.best_solutions, f)
+        if ga_kwargs['save_best_solutions']:
+            best_solution_modules = ga_instance.best_solutions[-1]
+            best_solution = ga_instance.best_solutions_fitness[-1]
+            logging.info(f"Best solution modules: {best_solution_modules}")
+            logging.info(f"Best solution fitness: {best_solution}")
         self._last_ga_instance = ga_instance
         return ga_instance
 
@@ -232,7 +246,7 @@ class GA:
         Performs single-point crossover between parents to create new offspring.
 
         Generally speaking, the genetic section after the split point in 'parent1' is replaced with the genetic section
-        after the same split point in 'parent2'. Notice parents consists of "num" not "id".
+        after the same split point in 'parent2'. Notice parents consists of integers not IDs.
 
         :params parents: Indicates the whole parental generation of genetic sections.
         :params offspring_size: Indicates the size of the offspring, which is a tuple of (num_offsprings, num_genes).
@@ -241,9 +255,7 @@ class GA:
         offsprings = []
         split_positions = np.array(range(offspring_size[1]))
 
-        combinations = list(itertools.product(parents, parents, split_positions))
-        random.shuffle(combinations)
-        for p1, p2, s in combinations:
+        for p1, p2, s in randomly(itertools.product(parents, parents, split_positions)):
             child = np.concatenate((p1[:s], p2[s:]))
             if self.check_individual(child):
                 offsprings.append(child)
@@ -272,6 +284,14 @@ class GA:
         data = [(self._last_ga_instance.best_solutions_fitness, "Fitness")]
         f = plot_time_series(times, data, show_figure=show_figure)
         return f
+
+    def _map_genes_to_id(self, genome: Sequence[int]) -> Tuple[str]:
+        """
+        Maps a list of gene encodings to the corresponding tuple of module IDs.
+
+        :param genome: A genome, encoding genes as integers.
+        """
+        return tuple(gene_id for gene_id in map(self.all_modules.__getitem__, genome) if gene_id != self.__empty_slot)
 
     def _get_initial_population(self,
                                 population_size: Tuple[int, int],
@@ -336,16 +356,16 @@ class GA:
         """
         Perform pre-computation for the fitness function.
 
-        It converts the solution from "num" to "id" and assembles the modules in a chain.
+        It converts the solution from integer encodings to IDs and assembles the modules in a chain.
 
-        :param solution: The solution to be evaluated, which consists of "num" not "id".
+        :param solution: The solution to be evaluated, encoded in integer values.
         """
         solution_tuple = tuple(solution)
         if solution_tuple in self.assembly_cache:
             assembly = self.assembly_cache[solution_tuple]
         else:
-            id_list = tuple(gene_id for gene_id in map(self.num2id.get, solution) if gene_id != '000')
-            assembly = ModuleAssembly.from_serial_modules(self.db, id_list)
+            module_ids = self._map_genes_to_id(solution_tuple)
+            assembly = ModuleAssembly.from_serial_modules(self.db, module_ids)
             self.assembly_cache[solution_tuple] = assembly
         return assembly
 

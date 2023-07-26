@@ -25,15 +25,10 @@ robots = ["/home/<username>/timor-python/src/timor_sample_robots", "/home/<usern
 task_assets_copy_behavior = "error"
 db_assets_copy_behavior = "error"
 
-
-# Timor can use a variety of different optimizers to optimize your robot. Here you can specify which one to use.
-# You can also specify hyperparameters for the optimizer. For a list of available built-in hyperparameters, see
-# https://pygad.readthedocs.io/en/latest/pygad.html#pygad-ga-class. You can also specify your own hyperparameters,
-# but please not forget to remove them before creating a ga_instance.
+# Here, you can specify hyperparameters preferences for optimizers used in Timor.
 [Optimizers]
-save_best_solutions = True
-save_solutions = True
+save_solutions_dir = <path_to_folder>
 [Optimizers.GA]
-population_size = 50
-num_generations = 2
+population_size = 15
+num_generations = 200
 mutation_probability = 0.2
