@@ -238,15 +238,17 @@ class MechanicalEnergy(CostFunctionBase):
 class J1J2CollisionPenalty(CostFunctionBase):
     """
     Checks solution for collisions. Adds a fixed penalty if J1, J2 are objects with collisions.
+
+    # todo Penalty is not working reliably due to bug in the if statement
     """
 
-    default_weight = 2.5
+    default_weight = 1 # todo debug not working default_weight
 
     def _evaluate(self, solution: Solution.SolutionBase) -> float:
         """Add fixed penalty for J1, J2 collision in the solution."""
         collisions = solution.module_assembly.robot.has_collisions(solution.task)
         collision_objects = solution.module_assembly.robot.collision_objects
-        j1_j2_collisions = [obj for obj in collision_objects if obj.parentJoint in (0, 1)]
+        j1_j2_collisions = [obj for obj in collision_objects if obj.parentJoint in [0, 1]]
 
         if collisions and j1_j2_collisions: # todo strangely collisions can be None and j1_j2 not None - should NOT be related to self collisions as I get: INFO:Timor:IK solution had self-collisions, re-try
             return 100
