@@ -14,7 +14,15 @@ from timor.utilities.jsonable import JSONable_mixin
 
 
 class Frame(JSONable_mixin):
-    """A frame is a coordinate system with a transformation from its parent frame."""
+    """
+    A frame is a position and orientation in a 3D world. It is defined by a transformation from a parent frame.
+
+    All frame's eventual (grand...)parent is the world frame.
+    We include two other special frames:
+      - The nominal frame can be used to denote the nominal placement of a tolerated pose.
+      - The nominal_parallel_to_world frame can be used to denote the nominal placement of a tolerated pose but oriented
+        such that its axes are parallel to the world frame.
+    """
 
     _WORLD_FRAME = None  # The world frame is a singleton
     _NOMINAL_FRAME = None  # The nominal frame is a singleton
@@ -44,12 +52,14 @@ class Frame(JSONable_mixin):
         return hash(self.name)
 
     def __repr__(self):
-        """Return a string representation of the frame."""
+        """Return a debug representation of the frame."""
         return f"Frame {self.name}: ({self.transformation}, {self.parent})"
 
     def __str__(self):
-        """Return a string representation of the frame."""
-        return self.__repr__()
+        """Return a string representation of the frame by giving its absolute pose."""
+        if self in Frame.special():
+            return f"Special frame {self.name}"
+        return self.absolute.__str__()
 
     @property
     def absolute(self) -> Transformation:
