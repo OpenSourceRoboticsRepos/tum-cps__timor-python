@@ -97,12 +97,6 @@ class ConstraintBase(ABC, JSONable_mixin):
         """
         pass
 
-    def __eq__(self, other):
-        """Checks if two constraints are equal"""
-        if type(self) is not type(other):
-            return NotImplemented  # pragma: no cover
-        return self._equality_parameters == other._equality_parameters
-
 
 class AlwaysTrueConstraint(ConstraintBase):
     """

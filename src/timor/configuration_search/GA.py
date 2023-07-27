@@ -1,23 +1,31 @@
 from copy import deepcopy
+import csv
 from datetime import datetime
 import itertools
 import json
 from pathlib import Path
 import pickle
+import os
 import random
 from typing import Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 from networkx import MultiDiGraph
 import networkx as nx
 import numpy as np
+import matplotlib.pyplot as plt
 import pygad
 
+from mcs.optimize import TaskGenerator
+from mcs.TaskSolver import SimpleHierarchicalPlanner
 from timor import ModuleAssembly, ModulesDB
+from timor.configuration_search.AssemblyFilter import default_filters, RobotCreationFilter, InverseKinematicsSolvable
+from timor.task import CostFunctions, Solution, Task
 from timor.utilities import logging, module_classification
 from timor.utilities.configurations import TIMOR_CONFIG
 from timor.utilities.dtypes import LimitedSizeMap, randomly
 import timor.utilities.errors as err
-from timor.utilities.visualization import plot_time_series
+from timor.utilities.file_locations import test_data
+from timor.utilities.visualization import plot_time_series, animation
 
 
 class GA:
@@ -39,7 +47,7 @@ class GA:
     __empty_slot = 'EMPTY'  # Placeholder ID for a gene representing an empty slot ("no module here").
     # Define toolbox-level default hyperparameters which can be overwritten by user preferences.
     hp_default: Dict[str, any] = {'population_size': 20,
-                                  'num_generations': 100,
+                                  'num_generations': 5,
                                   'num_genes': 12,
                                   'mutation_probability': 0.2,
                                   'initial_prob_joint': .5,
@@ -426,7 +434,6 @@ class GA:
                 header["version"] = "2022"
                 task.header = Task.TaskHeader(**header)
 
-                # TODO writing to file optional?
                 out_dir = Path(__file__).parent
                 if not os.path.exists(out_dir.joinpath("training_tasks")):
                     os.makedirs(out_dir.joinpath("training_tasks"))
@@ -471,28 +478,43 @@ def visualize_trajectory(ga: GA, ga_ins: pygad.GA, task: Task.Task,
     if trajectory is not None:
         viz = task.visualize()
         trajectory.visualize(viz=viz, assembly=assembly)
-        visualization.animation(robot=robot, q=trajectory.q, dt=0.1, visualizer=viz)
+        animation(robot=robot, q=trajectory.q, dt=0.1, visualizer=viz)
         input("Press Enter to continue...")
     else:
         viz = task.visualize()
         input("Press Enter to continue...")
 
+def write_cost_to_csv(sol_idx:int=None, dof:int=None, cycle_cost:float=None, mass_cost:float=None,
+                        energy_cost:float=None):
+    """
+    Write cost scores of robots with succesfully computed trajectories to csv file.
+
+    If no parameters are passed, write header.
+    """
+    if sol_idx is None:
+        # TODO put file in folder cost scores
+        with open('cost_scores.csv', 'w') as csv_file:
+            writer = csv.writer(csv_file)
+            writer.writerow(["idx", "dof", "cycleTime", "mass", "energy"])
+    else:
+        with open('cost_scores.csv', 'a+') as csv_file:  
+            writer = csv.writer(csv_file)
+            writer.writerow([sol_idx, dof, cycle_cost, mass_cost, energy_cost])
+
 
 if __name__ == '__main__':
-    logging.setLevel("WARNING")
-    write_cost_to_csv = True
-    visualize_best_trajectory = False
+    # logging.setLevel("WARNING")
+    save_cost = True
+    visualize_best_trajectory = True
     # mode needs to be one of "MASS", "ENERGY", "CYCLE_TIME"
     optimization_mode = "ENERGY"
     time_limit_per_goal = 20
+    best_fitness = []
 
     ga = GA('modrob-gen2')
-    tasks = [ga.prepare_whitman_tasks(testing=True, difficulty="easy", n_training_tasks=1)[0]]
+    tasks = ga.prepare_whitman_tasks(testing=False, difficulty="easy", n_training_tasks=1)
 
-    if write_cost_to_csv:
-        with open('cost_scores.csv', 'w') as csv_file:
-            writer = csv.writer(csv_file)
-            writer.writerow(["idx", "dof", "cycleTime", "MASS", "energy"])
+    write_cost_to_csv() if save_cost else None
 
     for idx, task in enumerate(tasks):
         filters = default_filters(task)
@@ -524,14 +546,11 @@ if __name__ == '__main__':
                     header = Solution.SolutionHeader(taskID=task.id)
                     solution_trajectory = Solution.SolutionTrajectory(header=header, trajectory=trajectory, task=task, assembly=assembly, cost_function=cost)
 
-                    if write_cost_to_csv:
+                    if save_cost:
                         cycle_cost = CostFunctions.CycleTime().evaluate(solution_trajectory)
                         mass_cost = CostFunctions.RobotMass().evaluate(solution_trajectory)
                         energy_cost = CostFunctions.MechanicalEnergy().evaluate(solution_trajectory)
-
-                        with open('cost_scores.csv', 'a+') as csv_file:  
-                            writer = csv.writer(csv_file)
-                            writer.writerow([solution_idx, assembly.nJoints, cycle_cost, mass_cost, energy_cost])
+                        write_cost_to_csv(sol_idx=solution_idx, dof=assembly.nJoints, cycle_cost=cycle_cost, mass_cost=mass_cost, energy_cost=energy_cost)
 
                     return 1 / cost.evaluate(solution_trajectory)
                 else:
@@ -542,3 +561,7 @@ if __name__ == '__main__':
         save_solution_times(solution_times, idx, time_limit_per_goal)
         if visualize_best_trajectory:
             visualize_trajectory(ga=ga, ga_ins=ga_ins, task=task, filters=filters)
+        _, best, _ = ga_ins.best_solution()
+        best_fitness.append(best)
+    # best average fitness over all tasks
+    logging.info(f"Best average fitness: {sum(best_fitness) / len(best_fitness)}")
