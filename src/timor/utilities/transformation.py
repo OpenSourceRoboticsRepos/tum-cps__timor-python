@@ -9,7 +9,6 @@ import numpy as np
 import pinocchio as pin
 from scipy.spatial.transform import Rotation
 
-import meshcat.geometry
 from timor.utilities import logging, spatial
 from timor.utilities import errors as err
 from timor.utilities.jsonable import JSONable_mixin
@@ -356,7 +355,7 @@ class Transformation(JSONable_mixin):
 
     def visualize(self, viz: 'pin.visualize.MeshcatVisualizer', name: str,
                   scale: float = 1., text: Optional[str] = None,
-                  text_color: str = 'white', background_color: str = 'blue'):  # pragma: no cover
+                  text_color: str = 'black', background_color: str = 'transparent'):  # pragma: no cover
         """
         Draws this placement inside the visualizer object
 
@@ -375,15 +374,8 @@ class Transformation(JSONable_mixin):
         viz.viewer[name].set_object(geom)
 
         if text:
-            if not hasattr(meshcat.geometry, 'BillboardObject'):
-                logging.warning("Missing dependencies, text visualization not possible."
-                                "Please install with 'pip install timor-python.[viz]'")
-                return
-            else:
-                text_geom = meshcat.geometry.BillboardObject(text, base_width=100, size=32, global_scale=scale * 0.01,
-                                                             text_color=text_color, background_color=background_color)
-            viz.viewer[f"{name}_text"].set_object(text_geom)
-            viz.viewer[f"{name}_text"].set_transform(self.homogeneous)
+            timor.utilities.visualization.place_billboard(
+                viz.viewer, text, f"{name}_text", self, text_color, background_color, scale)
 
 
 TransformationLike = Union[Transformation, TransformationConvertable]

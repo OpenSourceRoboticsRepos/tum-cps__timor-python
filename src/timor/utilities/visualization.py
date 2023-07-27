@@ -2,8 +2,10 @@
 # Author: Jonathan Külz
 # Date: 03.03.22
 import logging
+import re
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
+import matplotlib
 from matplotlib import pyplot as plt
 import meshcat.animation
 import meshcat.geometry
@@ -307,6 +309,49 @@ def place_sphere(viewer: meshcat.visualizer.Visualizer, name: str, radius: float
     viewer[name].set_transform(placement.homogeneous)
 
 
+def place_billboard(viewer: meshcat.visualizer.Visualizer, text: str, name: str, placement: Transformation,
+                    text_color: str = 'black', background_color: str = 'transparent', scale: float = 1.,
+                    base_width: int = 100, font_size: int = 32, super_sample: float = 4.):
+    """
+    Add a billboard (2D text) to the visualization.
+
+    :param viewer: meshcat.visualizer.Visualizer instance to draw into (viz.viewer if you have a MeshcatVisualizer).
+    :param text: Text to be displayed (!does not support newline but many of the unicode characters, s.a. ⟿).
+    :param name: Unique object name within the visualizer (overwrites existing object with same name).
+    :param placement: Defines placement of the billboard.
+    :param text_color: Color of the text (CSS4 color name or hex code, e.g. #abcdef).
+    :param background_color: Color of the background (CSS4 color name or hex code, e.g. #abcdef).
+    :param scale: Scaling factor for the text and billboard size.
+    :param base_width: (Max) width of the billboard in pixels; will be smaller if text is shorter.
+    :param font_size: Font size in pixels.
+    :param super_sample: How much to increase font_size and base_width and reduce scale to get crisper text.
+    """
+    if not hasattr(meshcat.geometry, 'BillboardObject'):
+        logging.warning("Missing dependencies, text visualization not possible."
+                        "Please install with 'pip install timor-python.[viz]'")
+        return
+
+    if len(text) > 30:
+        logging.warning("Text very long and might be squished.")
+    if text_color not in matplotlib.colors.CSS4_COLORS and not re.match(r'^#[a-f0-9]{6}$', text_color) and \
+            text_color not in {'transparent'}:
+        logging.warning("Text color not valid CSS4 color name or hex code (format #abcdef); may be ignored.")
+    if background_color not in matplotlib.colors.CSS4_COLORS and not re.match(r'^#[a-f0-9]{6}$', background_color) and \
+            background_color not in {'transparent'}:
+        logging.warning("Text background not valid CSS4 color name or hex code (format #abcdef); may be ignored.")
+    if "\n" in text:
+        logging.warning("Text contains newline character that will be ignored.")
+
+    text_geom = meshcat.geometry.BillboardObject(text,
+                                                 base_width=base_width * super_sample,
+                                                 size=font_size * super_sample,
+                                                 global_scale=scale * 0.01 / super_sample,
+                                                 text_color=text_color,
+                                                 background_color=background_color)
+    viewer[name].set_object(text_geom)
+    viewer[name].set_transform(placement.homogeneous)
+
+
 def scene_text(text: str, size: float = 1., **kwargs):
     """
     Create a cube geometry with text displayed on sides and size edge length.
@@ -316,6 +361,7 @@ def scene_text(text: str, size: float = 1., **kwargs):
 
     :todo: Only have one rightly oriented TextTexture...
     """
+    logging.warning("Deprecated, please use place_billboard instead.")
     return meshcat.geometry.Mesh(meshcat.geometry.Box((size, 0, size)),
                                  meshcat.geometry.MeshPhongMaterial(map=TextTexture(text, **kwargs),
                                                                     transparent=True,
