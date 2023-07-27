@@ -364,8 +364,10 @@ class Transformation(JSONable_mixin):
         :param name: label to add geometry to viewer under (overwrites existing!)
         :param scale: Size in meter of each axis of placement
         :param text: Optional descriptive text put next to placement
-        :param text_color: Color of text
-        :param background_color: Color of background of text
+        :param text_color: Color of text (e.g. "red", "#ff0000", or any CSS color definition, see
+          https://developer.mozilla.org/en-US/docs/Web/CSS/color_value)
+        :param background_color: Color of background of text (e.g. "red", "#ff0000", or any CSS color definition, see
+          https://developer.mozilla.org/en-US/docs/Web/CSS/color_value)
         """
         import timor.utilities.visualization
 
