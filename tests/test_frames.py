@@ -37,8 +37,8 @@ class TestFrames(unittest.TestCase):
             self.assertEqual(ft[name].transformation, Transformation(frame["transformation"]))
             self.assertEqual(ft[name].parent, ft[frame["parent"]])
             # Check world_to_frame consistent with parent
-            self.assertEqual(ft.get_world_to_frame(name),
-                             ft.get_world_to_frame(frame["parent"]) @ ft[name].transformation)
+            self.assertEqual(ft[name].from_world(),
+                             ft[frame["parent"]].from_world() @ ft[name].transformation)
         self.assertEqual(ft["world"].transformation, Transformation.neutral())
         self.assertEqual(ft["world"].parent, None)
 
@@ -55,22 +55,22 @@ class TestFrames(unittest.TestCase):
         """Make sure nominal and nominal_parallel_to_world work as expected."""
         ft = FrameTree(self.data)
         with self.assertRaises(ValueError):
-            _ = ft.get_world_to_frame("nominal_parallel_to_world")
+            _ = ft["nominal_parallel_to_world"].from_world()
         with self.assertRaises(ValueError):
-            _ = ft.get_world_to_frame("nominal")
+            _ = ft["nominal"].from_world()
 
         # Check random rotations
         for _ in range(10):
             R = Transformation.from_rotation(spatial.random_rotation())
-            self.assertEqual(ft.get_world_to_frame("nominal", R), R)
-            self.assertEqual(ft.get_world_to_frame("nominal_parallel_to_world", R), Transformation.neutral())
+            self.assertEqual(ft["nominal"].from_world(R), R)
+            self.assertEqual(ft["nominal_parallel_to_world"].from_world(R), Transformation.neutral())
 
         # Parallel to world should translate same as any transformation without rotation
         for frame in ft:
-            self.assertEqual(ft.get_world_to_frame("nominal_parallel_to_world", frame.from_world()),
-                             Transformation.from_translation(ft.get_world_to_frame(frame.name).translation))
-            self.assertEqual(ft.get_world_to_frame("nominal_parallel_to_world", ft.get_world_to_frame(frame.name)),
-                             Transformation.from_translation(ft.get_world_to_frame(frame.name).translation))
+            self.assertEqual(ft["nominal_parallel_to_world"].from_world(frame.from_world()),
+                             Transformation.from_translation(ft[frame.name].from_world().translation))
+            self.assertEqual(ft["nominal_parallel_to_world"].from_world(ft[frame.name].from_world()),
+                             Transformation.from_translation(ft[frame.name].from_world().translation))
 
         # Ensure that special frames are singletons
         ft2 = FrameTree(self.data)
