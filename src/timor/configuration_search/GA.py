@@ -381,7 +381,7 @@ class GA:
     def prepare_whitman_tasks(testing: bool, difficulty: str, n_training_tasks: int, **kwargs) -> List[Task.Task]:
         """
         Depending on operation mode samples Whitman tasks or returns 100 COBRA tasks as test data.
-        
+
         Whitman tasks are sampled with varying difficulty and are used for tuning
         hyperparameters with optuna. COBRA tasks are used for testing the performance of the genetic optimizer.
 
@@ -392,10 +392,10 @@ class GA:
 
         :return: list of tasks
         """
-        difficulties = {"easy": {"n_obstacles": 3, "n_goals": 3}, 
-                    "medium": {"n_obstacles": 5, "n_goals": 5},
-                    "hard": {"n_obstacles": 10, "n_goals": 10}
-                    }
+        difficulties = {"easy": {"n_obstacles": 3, "n_goals": 3},
+                        "medium": {"n_obstacles": 5, "n_goals": 5},
+                        "hard": {"n_obstacles": 10, "n_goals": 10}
+                        }
 
         tasks = []
 
@@ -407,8 +407,8 @@ class GA:
             elif difficulty == "hard":
                 whitman_dir = test_data.joinpath("tasks/Whitman2020/with_torque/10g_10o")
             task_jsons = [f for f in os.listdir(whitman_dir) if os.path.isfile(whitman_dir.joinpath(f))]
-            for json in task_jsons:
-                task = Task.Task.from_json_file(whitman_dir.joinpath(json), None)
+            for json_file in task_jsons:
+                task = Task.Task.from_json_file(whitman_dir.joinpath(json_file), None)
                 tasks.append(task)
 
         else:
@@ -428,9 +428,10 @@ class GA:
                 header["email"] += ["matthias.mayer@tum.de"]
                 header["affiliation"] += ["TU Munich"]
                 header["ID"] = f"Whitman-{i}{suffix}"
-                header["tags"] += tags + [f"{n_goals} goals", f"{n_obstacles} obstacles",
-                                        "static torque" if with_static_torque_constraint else ""] \
-                                    + ["Whitman 2020"]
+                header["tags"] += tags \
+                    + [f"{n_goals} goals", f"{n_obstacles} obstacles",
+                        "static torque" if with_static_torque_constraint else ""] \
+                    + ["Whitman 2020"]
                 header["version"] = "2022"
                 task.header = Task.TaskHeader(**header)
 
@@ -448,7 +449,7 @@ class GA:
 def save_solution_times(solution_times: List[float], idx: int, time_limit_per_goal: int) -> None:
     """
     Plot solution times per goal when running OMPL IKPlanner in a histogram.
-    
+
     Allows to approximate time overhead when using trajectory-based fitness function over naive fitness function.
     Clears passed list of solution times afterwards.
 
@@ -466,8 +467,11 @@ def save_solution_times(solution_times: List[float], idx: int, time_limit_per_go
     plt.savefig(savedir.joinpath(f'solution_times_{idx}.png'))
     solution_times = []
 
+
 def visualize_trajectory(ga: GA, ga_ins: pygad.GA, task: Task.Task,
-        filters: Tuple[RobotCreationFilter, InverseKinematicsSolvable, InverseKinematicsSolvable]) -> None:
+                         filters: Tuple[RobotCreationFilter,
+                                        InverseKinematicsSolvable,
+                                        InverseKinematicsSolvable]) -> None:
     """
     Visualize a task solving trajectory of the best solution obtained from GA optimization.
     """
@@ -484,8 +488,9 @@ def visualize_trajectory(ga: GA, ga_ins: pygad.GA, task: Task.Task,
         viz = task.visualize()
         input("Press Enter to continue...")
 
-def write_cost_to_csv(sol_idx:int=None, dof:int=None, cycle_cost:float=None, mass_cost:float=None,
-                        energy_cost:float=None):
+
+def write_cost_to_csv(sol_idx: int = None, dof: int = None, cycle_cost: float = None, mass_cost: float = None,
+                      energy_cost: float = None):
     """
     Write cost scores of robots with succesfully computed trajectories to csv file.
 
@@ -497,7 +502,7 @@ def write_cost_to_csv(sol_idx:int=None, dof:int=None, cycle_cost:float=None, mas
             writer = csv.writer(csv_file)
             writer.writerow(["idx", "dof", "cycleTime", "mass", "energy"])
     else:
-        with open('cost_scores.csv', 'a+') as csv_file:  
+        with open('cost_scores.csv', 'a+') as csv_file:
             writer = csv.writer(csv_file)
             writer.writerow([sol_idx, dof, cycle_cost, mass_cost, energy_cost])
 
@@ -520,23 +525,16 @@ if __name__ == '__main__':
         filters = default_filters(task)
         solution_times = []
 
-        def _fitness_func(assembly: ModuleAssembly, ga_instance: pygad.GA, solution_idx: int) -> float:
-            """Fitness function for the genetic algorithm."""
-            results, suc = run_filters(filters, assembly, task)
-            if suc:
-                f = 1 / assembly.mass
-            else:
-                f = 1 / float('inf')
-            return f
-
         def _trajectory_based_fitness_func(assembly: ModuleAssembly, ga_instance: pygad.GA, solution_idx: int) -> float:
-            """Fitness function for the genetic algorithm."""
+            """Fitness function for the genetic algorithm based on a task-solving trajectory."""
             if optimization_mode not in ["MASS", "ENERGY", "CYCLE_TIME"]:
                 raise RuntimeError("Invalid optimization mode. Choose one of 'MASS', 'ENERGY', 'CYCLE_TIME'.")
             if optimization_mode == "MASS":
                 return 1 / assembly.mass
             else:
-                planner = SimpleHierarchicalPlanner(task=task, assembly=assembly, filters=filters, time_limit_per_goal=time_limit_per_goal, solution_times=solution_times)
+                planner = SimpleHierarchicalPlanner(task=task, assembly=assembly, filters=filters,
+                                                    time_limit_per_goal=time_limit_per_goal,
+                                                    solution_times=solution_times)
                 trajectory = planner.solve(assembly=assembly, stop_early=True)
                 if trajectory is not None:
                     if optimization_mode == "CYCLE_TIME":
@@ -544,13 +542,15 @@ if __name__ == '__main__':
                     elif optimization_mode == "ENERGY":
                         cost = CostFunctions.MechanicalEnergy()
                     header = Solution.SolutionHeader(taskID=task.id)
-                    solution_trajectory = Solution.SolutionTrajectory(header=header, trajectory=trajectory, task=task, assembly=assembly, cost_function=cost)
+                    solution_trajectory = Solution.SolutionTrajectory(header=header, trajectory=trajectory,
+                                                                      task=task, assembly=assembly, cost_function=cost)
 
                     if save_cost:
                         cycle_cost = CostFunctions.CycleTime().evaluate(solution_trajectory)
                         mass_cost = CostFunctions.RobotMass().evaluate(solution_trajectory)
                         energy_cost = CostFunctions.MechanicalEnergy().evaluate(solution_trajectory)
-                        write_cost_to_csv(sol_idx=solution_idx, dof=assembly.nJoints, cycle_cost=cycle_cost, mass_cost=mass_cost, energy_cost=energy_cost)
+                        write_cost_to_csv(sol_idx=solution_idx, dof=assembly.nJoints, cycle_cost=cycle_cost,
+                                          mass_cost=mass_cost, energy_cost=energy_cost)
 
                     return 1 / cost.evaluate(solution_trajectory)
                 else:

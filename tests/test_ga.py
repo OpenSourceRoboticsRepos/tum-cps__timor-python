@@ -9,9 +9,8 @@ import pytest
 from mcs.TaskSolver import SimpleHierarchicalPlanner
 from timor import ModuleAssembly, ModulesDB
 from timor.configuration_search.AssemblyFilter import default_filters
-from timor.task import CostFunctions, Solution, Task
+from timor.task import CostFunctions, Solution
 from timor.configuration_search.GA import GA
-from timor.utilities import file_locations
 
 
 class TestGAProperties(unittest.TestCase):
@@ -39,21 +38,6 @@ class TestGAProperties(unittest.TestCase):
         """Fitness function for the genetic algorithm which is fast du evaluate."""
         self.fitness_func_calls += 1
         return assembly.mass
-
-    def _trajectory_based_fitness_func(self, assembly: ModuleAssembly, ga_instance: pygad.GA, solution_idx: int) -> float:
-        """Fitness function for the genetic algorithm based on a computed task-dependent trajectory."""
-        self.fitness_func_calls += 1
-
-        planner = SimpleHierarchicalPlanner(task=self.task, assembly=assembly, filters=self.filters, time_limit_per_goal=self.time_limit_per_goal)
-        trajectory = planner.solve(assembly=assembly, stop_early=True)
-        if trajectory is not None:
-            cost = CostFunctions.CycleTime()
-            header = Solution.SolutionHeader(taskID=self.task.id)
-            solution_trajectory = Solution.SolutionTrajectory(header=header, trajectory=trajectory, task=self.task, assembly=assembly, cost_function=cost)
-
-            return 1 / cost.evaluate(solution_trajectory)
-        else:
-            return 1 / float('inf')
 
     def test_ga_setup(self):
         """Test that setting up a GA instance works as expected."""
@@ -180,7 +164,7 @@ class TestGAProperties(unittest.TestCase):
     def test_ik_deterministic(self):
         ga = GA(self.db)
         t0 = time.time()
-        while(True):
+        while (True):
             if time.time() - t0 < 120:
                 init_assemblies = np.array(ga._get_initial_population((1, 12)))
                 assembly = ga._pre_computation_fitness(init_assemblies[0])
@@ -209,12 +193,13 @@ class TestGAProperties(unittest.TestCase):
         ompl.util.RNG.setSeed(2022)
         ga = GA(self.db)
         t0 = time.time()
-        while(True):
+        while (True):
             if time.time() - t0 < 120:
                 init_assemblies = np.array(ga._get_initial_population((1, 20)))
                 assembly = ga._pre_computation_fitness(init_assemblies[0])
                 robot = assembly.to_pin_robot()
-                planner = SimpleHierarchicalPlanner(task=self.task, assembly=assembly, filters=self.filters, time_limit_per_goal=self.time_limit_per_goal)
+                planner = SimpleHierarchicalPlanner(task=self.task, assembly=assembly, filters=self.filters,
+                                                    time_limit_per_goal=self.time_limit_per_goal)
                 randseed = random.randint(0, 1000000)
                 np.random.seed(randseed)
                 random.seed(randseed)
@@ -226,16 +211,21 @@ class TestGAProperties(unittest.TestCase):
                     total_cost = cost_time + cost_energy
                     header = Solution.SolutionHeader(taskID=self.task.id)
 
-                    solution_trajectory_1 = Solution.SolutionTrajectory(header=header, trajectory=trajectory_1, task=self.task, assembly=assembly, cost_function=total_cost)
+                    solution_trajectory_1 = Solution.SolutionTrajectory(header=header, trajectory=trajectory_1,
+                                                                        task=self.task, assembly=assembly,
+                                                                        cost_function=total_cost)
                     cost_1 = total_cost.evaluate(solution_trajectory_1)
 
                     np.random.seed(randseed)
                     random.seed(randseed)
-                    planner = SimpleHierarchicalPlanner(task=self.task, assembly=assembly, filters=self.filters, time_limit_per_goal=self.time_limit_per_goal)
+                    planner = SimpleHierarchicalPlanner(task=self.task, assembly=assembly, filters=self.filters,
+                                                        time_limit_per_goal=self.time_limit_per_goal)
                     trajectory_2 = planner.solve(assembly=assembly, stop_early=True)
 
                     if trajectory_2 is not None:
-                        solution_trajectory_2 = Solution.SolutionTrajectory(header=header, trajectory=trajectory_2, task=self.task, assembly=assembly, cost_function=total_cost)
+                        solution_trajectory_2 = Solution.SolutionTrajectory(header=header, trajectory=trajectory_2,
+                                                                            task=self.task, assembly=assembly,
+                                                                            cost_function=total_cost)
                         cost_2 = total_cost.evaluate(solution_trajectory_2)
                         self.assertFalse(cost_1 == cost_2)
                         break
