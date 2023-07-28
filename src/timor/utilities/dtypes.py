@@ -8,7 +8,7 @@ import datetime
 import random
 import re
 import signal
-from typing import Any, Callable, Collection, Dict, Generator, Generic, Iterable, List, Tuple, Type, \
+from typing import Any, Callable, Collection, Dict, Generator, Generic, Iterable, List, Optional, Tuple, Type, \
     TypeVar, Union, get_type_hints
 
 from hppfcl import hppfcl
@@ -496,12 +496,14 @@ def randomly(seq: Collection) -> Iterable:
 
 
 @contextmanager
-def timeout(timout: int):
+def timeout(timout: int, logging_callback: Optional[Callable[[Exception], None]] = logging.warning):
     """
     A decorator to time out a function call after a given time.
 
     Note that this will only work on UNIX systems.
     :param timout: The time after which the function call shall be aborted (in seconds)
+    :param logging_callback: A logging function that takes a string as input - defaults to a warning, but can be changed
+        to another level of None.
     """
     def handler(signum, frame):
         raise TimeoutError("Timed out after {} seconds".format(timout))
@@ -515,7 +517,8 @@ def timeout(timout: int):
     try:
         yield
     except TimeoutError as exe:
-        logging.warning(exe)
+        if logging_callback is not None:
+            logging_callback(exe)
     finally:
         signal.alarm(0)
 
