@@ -69,11 +69,11 @@ class ToleratedPose(JSONable_mixin):
         """Returns the json string representation of this placement."""
         return json.dumps(self.serialized, indent=2)
 
-    def visualize(self, viz: MeshcatVisualizer, name: str, scale: float = 1., **kwargs):
+    def visualize(self, viz: MeshcatVisualizer, name: str, scale: float = 1., **kwargs):  # pragma: no cover
         """
         Draws this placement inside the visualizer object
 
-        For detailed parameters refer to Transformation::visualize
+        For detailed kwargs refer to Transformation::visualize
         """
         self.nominal.visualize(viz, name, scale, **kwargs)
         self.tolerance.visualize(viz, self.nominal.homogeneous, name=name + '_tol')

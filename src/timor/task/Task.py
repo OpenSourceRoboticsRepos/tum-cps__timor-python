@@ -309,10 +309,10 @@ class Task(JSONable_mixin):
             if isinstance(robots, RobotBase):
                 robots.visualize(viz)
                 if center_view:
-                    center_camera(viz.viewer, robots.placement.translation)
+                    center_camera(viz, robots.placement.translation)
             else:
                 if center_view:
-                    center_camera(viz.viewer, robots[0].placement.translation)
+                    center_camera(viz, robots[0].placement.translation)
                 for robot in robots:
                     robot.visualize(viz)
 
@@ -333,7 +333,7 @@ class Task(JSONable_mixin):
         if center_view and robots is None:
             try:
                 base_constraint = self.base_constraint
-                center_camera(viz.viewer, base_constraint.base_pose.nominal.translation)
+                center_camera(viz, base_constraint.base_pose.nominal.translation)
             except AttributeError:
                 logging.info("Cannot recenter visualizer view to base.")
 
