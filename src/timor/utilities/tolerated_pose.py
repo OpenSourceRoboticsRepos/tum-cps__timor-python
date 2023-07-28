@@ -8,7 +8,7 @@ from pinocchio.visualize import MeshcatVisualizer
 
 from timor.task import Tolerance
 from timor.utilities import logging
-from timor.utilities.frames import Frame
+from timor.utilities.frames import Frame, FrameTree, NOMINAL_FRAME, WORLD_FRAME
 from timor.utilities.jsonable import JSONable_mixin
 from timor.utilities.transformation import Transformation
 
@@ -31,7 +31,7 @@ class ToleratedPose(JSONable_mixin):
         if isinstance(nominal, Transformation):
             logging.warning(
                 "ToleratedPose should be initialized with a Frame, not a Transformation (fix relative to world).")
-            nominal = Frame("", nominal, parent=Frame.world())
+            nominal = Frame("", nominal, parent=WORLD_FRAME)
         self.nominal = nominal
         if tolerance is None:
             tolerance = Tolerance.DEFAULT_SPATIAL
@@ -54,14 +54,13 @@ class ToleratedPose(JSONable_mixin):
         :return: A ToleratedPose.
         """
         nominal = d['nominal']
-        if not isinstance(nominal, Frame):
-            if 'parent' in nominal and nominal['parent'] != "world":
-                raise ValueError("The nominal frame must have world as parent; set to specific frame otherwise.")
-            nominal['parent'] = Frame.world()
-            nominal = Frame("", **nominal)
+        nominal_parent = d.get('nominalParent', 'world')
+        frame_name = kwargs.get('frameName', None)
+        frames: FrameTree = kwargs['frames']
+        nominal = frames.add(frame_name, nominal, nominal_parent)
         projections = d.get('toleranceProjection', ())
         tolerance_values = d.get('tolerance', ())
-        frames = d.get('toleranceFrame', tuple(itertools.repeat(Frame.nominal(), len(projections))))
+        frames = d.get('toleranceFrame', tuple(itertools.repeat(NOMINAL_FRAME, len(projections))))
         if len(projections) != len(tolerance_values):
             raise ValueError("The number of tolerance projections must match "
                              "the number of given tolerances (lower+upper).")
@@ -74,7 +73,12 @@ class ToleratedPose(JSONable_mixin):
 
     def to_json_data(self) -> Dict[str, Union[List, str]]:
         """The json-compatible serialization of a placement with tolerance"""
-        return {'nominal': self.nominal.to_json_data(), **self.tolerance.to_projection()}
+        frame_data = self.nominal.to_json_data()
+        # Repackage for nominal pose
+        if 'parent' in frame_data:
+            frame_data['nominalParent'] = self.nominal.pop('parent')
+        frame_data['nominal'] = frame_data.pop('transformation')
+        return {**frame_data, **self.tolerance.to_projection()}
 
     @property
     def tolerance(self) -> Tolerance.ToleranceBase:

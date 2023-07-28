@@ -11,7 +11,7 @@ from timor.utilities.file_locations import get_test_tasks
 from timor.utilities.spatial import rotX
 from timor.utilities.tolerated_pose import ToleratedPose
 from timor.utilities.transformation import Transformation
-from timor.utilities.frames import Frame, FrameTree
+from timor.utilities.frames import EMPTY_FRAME_TREE, Frame, FrameTree, NOMINAL_FRAME, WORLD_FRAME
 
 
 class TestFrames(unittest.TestCase):
@@ -52,10 +52,8 @@ class TestFrames(unittest.TestCase):
             _ = FrameTree(data)
 
     def test_special_frames(self):
-        """Make sure nominal and nominal_parallel_to_world work as expected."""
+        """Make sure nominal work as expected."""
         ft = FrameTree(self.data)
-        with self.assertRaises(ValueError):
-            _ = ft["nominal_parallel_to_world"].from_world()
         with self.assertRaises(ValueError):
             _ = ft["nominal"].from_world()
 
@@ -63,20 +61,11 @@ class TestFrames(unittest.TestCase):
         for _ in range(10):
             R = Transformation.from_rotation(spatial.random_rotation())
             self.assertEqual(ft["nominal"].from_world(R), R)
-            self.assertEqual(ft["nominal_parallel_to_world"].from_world(R), Transformation.neutral())
-
-        # Parallel to world should translate same as any transformation without rotation
-        for frame in ft:
-            self.assertEqual(ft["nominal_parallel_to_world"].from_world(frame.from_world()),
-                             Transformation.from_translation(ft[frame.name].from_world().translation))
-            self.assertEqual(ft["nominal_parallel_to_world"].from_world(ft[frame.name].from_world()),
-                             Transformation.from_translation(ft[frame.name].from_world().translation))
 
         # Ensure that special frames are singletons
         ft2 = FrameTree(self.data)
         self.assertTrue(ft["world"] is ft2["world"])
         self.assertTrue(ft["nominal"] is ft2["nominal"])
-        self.assertTrue(ft["nominal_parallel_to_world"] is ft2["nominal_parallel_to_world"])
 
     def test_frame_tree_reserved_keywords(self):
         with self.assertRaises(ValueError):
@@ -109,7 +98,7 @@ class TestFrames(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             FrameTree({
-                "nominal_parallel_to_world": {},  # Reserved keyword for the nominal frame; cannot be a parent
+                "special.dot": {},  # Reserved keyword for the nominal frame; cannot be a parent
                 "another": {
                     "transformation": Transformation.from_translation((0, 0, 1)), "parent": "world"
                 }
@@ -154,33 +143,36 @@ class TestFrames(unittest.TestCase):
 
     def test_frames_with_tolerated_poses(self):
         ft = FrameTree(self.data)
-        T1 = ToleratedPose(Frame("", Transformation.random(), Frame.world()))
+        T1 = ToleratedPose(Frame("", Transformation.random(), WORLD_FRAME))
         self.assertTrue(T1.valid(T1.nominal.from_world()))
         T2 = ToleratedPose(Frame("", Transformation.random(), ft["1"]))
         self.assertTrue(T2.valid(T2.nominal.from_world()))
         self.assertFalse(T2.valid(T1.nominal.from_world()))
         T3 = ToleratedPose.from_json_data({
-            "nominal": {
-                "transformation": [
+            "nominal": [
+                [1, 0, 0, -0.5],
+                [0, 1, 0, -1.1],
+                [0, 0, 1, 0.5],
+                [0, 0, 0, 1]
+            ],
+            "nominalParent": "world"
+        }, frames=ft)
+        self.assertTrue(T3.valid(T3.nominal.from_world()))
+        T4 = ToleratedPose.from_json_data(T3.to_json_data(), frames=ft, frameName="some_name.2")
+        self.assertTrue(T4.valid(T3.nominal.from_world()))
+        self.assertEqual(T4.nominal.ID, "some_name.2")
+        self.assertIn("some_name.2", ft)
+        self.assertNotIn("some_name.2", ft.to_json_data())
+        with self.assertRaises(ValueError):
+            _ = ToleratedPose.from_json_data({
+                "nominal": [
                     [1, 0, 0, -0.5],
                     [0, 1, 0, -1.1],
                     [0, 0, 1, 0.5],
                     [0, 0, 0, 1]
                 ],
-                "parent": "world"
-            }})
-        self.assertTrue(T3.valid(T3.nominal.from_world()))
-        with self.assertRaises(ValueError):
-            _ = ToleratedPose.from_json_data({
-                "nominal": {
-                    "transformation": [
-                        [1, 0, 0, -0.5],
-                        [0, 1, 0, -1.1],
-                        [0, 0, 1, 0.5],
-                        [0, 0, 0, 1]
-                    ],
-                    "parent": "another-non-world-frame"
-                }})
+                "nominalParent": "a-non-registered-frame"
+            }, frames=ft)
 
     def test_frames_with_tolerances(self):
         frames = {
@@ -206,7 +198,6 @@ class TestFrames(unittest.TestCase):
 
         # Check frames parallel to world
         for tolerance in (
-                Tolerance.CartesianXYZ((-.1, .2), (-.3, .4), (-.5, .6), frame=ft["nominal_parallel_to_world"]),
                 Tolerance.CartesianXYZ((-.1, .2), (-.3, .4), (-.5, .6), frame=ft["world"]),
                 Tolerance.CartesianXYZ((-.1, .2), (-.3, .4), (-.5, .6), frame=ft["1"])):
             # This should ignore any rotation
@@ -237,22 +228,22 @@ class TestFrames(unittest.TestCase):
 
     def test_mixed_tolerance(self):
         def tolerated_pose_rotated_with_frame(x, y, z, x_min, x_max, y_min, y_max, z_min, z_max) -> ToleratedPose:
-            return ToleratedPose.from_json_data({
-                "nominal": {
-                    "transformation": Transformation.from_translation((x, y, z)) @ Transformation(rotX(np.pi / 2))
+            return ToleratedPose.from_json_data(
+                {
+                    "nominal": Transformation.from_translation((x, y, z)) @ Transformation(rotX(np.pi / 2)),
+                    "toleranceProjection": [
+                        "x",
+                        "y",
+                        "z"
+                    ],
+                    "tolerance": [
+                        [x_min, x_max],
+                        [y_min, y_max],
+                        [z_min, z_max]
+                    ],
+                    "toleranceFrame": [WORLD_FRAME, WORLD_FRAME, NOMINAL_FRAME]
                 },
-                "toleranceProjection": [
-                    "x",
-                    "y",
-                    "z"
-                ],
-                "tolerance": [
-                    [x_min, x_max],
-                    [y_min, y_max],
-                    [z_min, z_max]
-                ],
-                "toleranceFrame": [Frame.world(), Frame.nominal_parallel_to_world(), Frame.nominal()]
-            })
+                frames=EMPTY_FRAME_TREE)
 
         pose = tolerated_pose_rotated_with_frame(-1, 2, 1, -.1, .2, -.3, .4, -.5, .6)
         self.assertTrue(pose.valid(Transformation.from_translation((-1, 2, 1))))
@@ -264,22 +255,22 @@ class TestFrames(unittest.TestCase):
             self.assertTrue(pose.valid(Transformation.from_translation((-1, 2.4, 1 + .1 * i))))
 
         # With same tolerance frame
-        pose = ToleratedPose.from_json_data({
-            "nominal": {
-                "transformation": Transformation.from_translation((1, 2, 3)) @ Transformation(rotX(np.pi / 2))
+        pose = ToleratedPose.from_json_data(
+            {
+                "nominal": Transformation.from_translation((1, 2, 3)) @ Transformation(rotX(np.pi / 2)),
+                "toleranceProjection": [
+                    "x",
+                    "y"
+                ],
+                "tolerance": [
+                    [-.1, .2],
+                    [-.3, .4]
+                ],
+                "toleranceFrame": [WORLD_FRAME, WORLD_FRAME]
             },
-            "toleranceProjection": [
-                "x",
-                "y"
-            ],
-            "tolerance": [
-                [-.1, .2],
-                [-.3, .4]
-            ],
-            "toleranceFrame": [Frame.nominal_parallel_to_world(), Frame.nominal_parallel_to_world()]
-        })
+            frames=EMPTY_FRAME_TREE)
         self.assertEqual(len(pose.tolerance.tolerances), 1)
-        self.assertTrue(tuple(pose.tolerance.tolerances)[0]._frame is Frame.nominal_parallel_to_world())
+        self.assertTrue(tuple(pose.tolerance.tolerances)[0]._frame is WORLD_FRAME)
 
     def test_axis_angle(self):
         tolerance = Tolerance.RotationAxisAngle([0, 0], [0, 0], [1, 1], [-np.pi, np.pi])  # Any rotation around z
@@ -294,7 +285,7 @@ class TestFrames(unittest.TestCase):
             self.assertFalse(tolerance.valid(T, T @ spatial.rotX(random.random() * 10)))
 
         # Any rotation around _world_ z
-        tolerance = Tolerance.RotationAxisAngle([0, 0], [0, 0], [1, 1], [-np.pi, np.pi], frame=Frame.world())
+        tolerance = Tolerance.RotationAxisAngle([0, 0], [0, 0], [1, 1], [-np.pi, np.pi], frame=WORLD_FRAME)
         for _ in range(10):
             self.assertTrue(tolerance.valid(Transformation(spatial.rotZ(random.random() * 10)),
                                             Transformation.neutral()))
