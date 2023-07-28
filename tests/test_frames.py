@@ -11,7 +11,7 @@ from timor.utilities.file_locations import get_test_tasks
 from timor.utilities.spatial import rotX
 from timor.utilities.tolerated_pose import ToleratedPose
 from timor.utilities.transformation import Transformation
-from timor.utilities.frames import EMPTY_FRAME_TREE, Frame, FrameTree, NOMINAL_FRAME, WORLD_FRAME
+from timor.utilities.frames import Frame, FrameTree, NOMINAL_FRAME, WORLD_FRAME
 
 
 class TestFrames(unittest.TestCase):
@@ -297,7 +297,7 @@ class TestFrames(unittest.TestCase):
                     ],
                     "toleranceFrame": [WORLD_FRAME, WORLD_FRAME, NOMINAL_FRAME]
                 },
-                frames=EMPTY_FRAME_TREE)
+                frames=FrameTree.empty())
 
         pose = tolerated_pose_rotated_with_frame(-1, 2, 1, -.1, .2, -.3, .4, -.5, .6)
         self.assertTrue(pose.valid(Transformation.from_translation((-1, 2, 1))))
@@ -322,7 +322,7 @@ class TestFrames(unittest.TestCase):
                 ],
                 "toleranceFrame": [WORLD_FRAME, WORLD_FRAME]
             },
-            frames=EMPTY_FRAME_TREE)
+            frames=FrameTree.empty())
         self.assertEqual(len(pose.tolerance.tolerances), 1)
         self.assertTrue(tuple(pose.tolerance.tolerances)[0]._frame is WORLD_FRAME)
 

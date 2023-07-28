@@ -136,7 +136,8 @@ class Trajectory(JSONable_mixin):
     def from_json_data(cls, d: Dict, **kwargs) -> Trajectory:
         """Load from dict"""
         if "pose" in d:
-            d["pose"] = np.asarray(tuple(ToleratedPose.from_json_data(P) for P in d.pop("pose")))
+            d["pose"] = np.asarray(tuple(
+                ToleratedPose.from_json_data(P, annonymousFrame=True, **kwargs) for P in d.pop("pose")))
         return cls(**d)
 
     @classmethod

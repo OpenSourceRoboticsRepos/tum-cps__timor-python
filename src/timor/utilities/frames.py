@@ -165,6 +165,11 @@ class FrameTree(JSONable_mixin):
             if len(frames) == 0:
                 break  # Base case
 
+    @classmethod
+    def empty(cls) -> 'FrameTree':
+        """Create an empty frame tree."""
+        return cls({})
+
     def __contains__(self, frame: Union[Frame, FRAME_ID_TYPE]) -> bool:
         """Returns whether the given frame is known."""
         if isinstance(frame, Frame):
@@ -250,4 +255,3 @@ class FrameTree(JSONable_mixin):
 WORLD_FRAME = Frame("world", Transformation.neutral(), None)
 NOMINAL_FRAME = Frame("nominal", Transformation.neutral(), None)
 SPECIAL_FRAMES = {WORLD_FRAME, NOMINAL_FRAME}
-EMPTY_FRAME_TREE = FrameTree({})

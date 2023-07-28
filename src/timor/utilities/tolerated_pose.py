@@ -51,13 +51,23 @@ class ToleratedPose(JSONable_mixin):
         """Create a ToleratedPose from a json description.
 
         :param d: A json description as defined in the task documentation.
+        :param kwargs:
+          * 'frameName': The name of the nominal frame.
+          * 'frames': A FrameTree to resolve add / find the nominal frame.
+          * 'annonymousFrame': If True, the nominal frame will not be added to the FrameTree.
         :return: A ToleratedPose.
         """
         nominal = d['nominal']
         nominal_parent = d.get('nominalParent', 'world')
         frame_name = kwargs.get('frameName', None)
         frames: FrameTree = kwargs['frames']
-        nominal = frames.add(frame_name, nominal, nominal_parent)
+        if kwargs.get('annonymousFrame', False):
+            nominal = Frame("", nominal, parent=frames[nominal_parent])
+        else:
+            if frame_name in frames:
+                nominal = frames[frame_name]
+            else:
+                nominal = frames.add(frame_name, nominal, nominal_parent)
         projections = d.get('toleranceProjection', ())
         tolerance_values = d.get('tolerance', ())
         tolerance_frames = d.get('toleranceFrame', tuple(itertools.repeat(NOMINAL_FRAME, len(projections))))
