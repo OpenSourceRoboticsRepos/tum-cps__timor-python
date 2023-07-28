@@ -42,6 +42,23 @@ class TestFrames(unittest.TestCase):
         self.assertEqual(ft["world"].transformation, Transformation.neutral())
         self.assertEqual(ft["world"].parent, None)
 
+    def test_frame_tree_add(self):
+        ft = FrameTree(self.data)
+        # Check world
+        with self.assertRaises(ValueError):
+            ft.add("world", Transformation.random(), None)
+        # Check other frames
+        for name, frame in self.data.items():
+            with self.assertRaises(ValueError):
+                ft.add(name, Transformation.random(), None)
+        # Check new frame
+        ft.add("new", Transformation.random(), "world")
+        self.assertIn("new", ft)
+        self.assertIn("new", ft.to_json_data())
+        ft.add("special.new", Transformation.random(), "world")
+        self.assertIn("special.new", ft)
+        self.assertNotIn("special.new", ft.to_json_data())
+
     def test_frame_circle(self):
         data = {
             "1": {"transformation": Transformation.random(), "parent": "2"},
@@ -122,7 +139,12 @@ class TestFrames(unittest.TestCase):
         description = json.load(open(PTP_1_task_file))
         description["frames"] = self.data
         task = Task.from_json_data(description)
-        self.assertEqual(task.frames, FrameTree(self.data))
+        for f in self.data.keys():
+            self.assertIn(f, task.frames)
+        self.assertEqual(task.base_constraint.base_pose.nominal.ID, 'constraint.base')
+        for frame_id in ('constraint.base', *(f'goal.{id}' for id in task.goals_by_id.keys())):
+            self.assertIn(frame_id, task.frames)
+        self.assertEqual(task.frames.to_json_data(), self.data)
         self.assertIsInstance(task.base_constraint.base_pose.nominal, Frame)
         for g in task.goals:
             self.assertIsInstance(g.goal_pose.nominal, Frame)

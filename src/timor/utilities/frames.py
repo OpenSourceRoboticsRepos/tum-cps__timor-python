@@ -233,6 +233,8 @@ class FrameTree(JSONable_mixin):
     def add(self, ID: Optional[FRAME_ID_TYPE], transformation: TransformationLike,
             nominal_parent: Union[FRAME_ID_TYPE, Frame]) -> Frame:
         """Create and add a new frame to the tree."""
+        if ID in self:
+            raise ValueError(f"Frame {ID} already exists.")
         if ID is None:
             ID = f"unnamed.{uuid.uuid4()}"
         if nominal_parent is not Frame:

@@ -22,14 +22,12 @@ from timor.Robot import PinRobot, RobotBase
 from timor.task import Constraints, Goals
 from timor.task.Obstacle import Obstacle
 from timor.utilities import configurations
-from timor.utilities.asset_handling import find_key
 from timor.utilities.dtypes import TypedHeader
 from timor.utilities.file_locations import map2path, schema_dir
-from timor.utilities.frames import Frame, FrameTree
+from timor.utilities.frames import FrameTree
 from timor.utilities.jsonable import JSONable_mixin
 import timor.utilities.logging as logging
 from timor.utilities.schema import DEFAULT_DATE_FORMAT, get_schema_validator
-from timor.utilities.transformation import Transformation
 from timor.utilities.visualization import center_camera
 
 GRAVITY = np.array([0, 0, -9.81], dtype=float)  # Default gravity for z upwards TODO : Move to global configuration?!
@@ -150,23 +148,15 @@ class Task(JSONable_mixin):
         content = deepcopy(d)  # Make sure we don't modify the original data while popping items
         frames = FrameTree.from_json_data(content.pop('frames', {}))
 
-        # Replace all frame names with Frame objects
-        def replace_frames(data: Dict):
-            if 'nominal' in data:  # Do not change if nominal is already a Frame
-                return data
-            return Frame("",  # Internal frame not to be referenced anyway?
-                         data.get('transformation', Transformation.neutral()),
-                         frames[data.get('parent', 'world')])
-        find_key("nominal", content, replace_frames)  # In tolerated pose of constraints and goals
-
-        # Parse rest of task
+        # Parse rest of task - TODO give ft to obstacles, goals, constraints such that they can add their nominal frames
         header = TaskHeader(**{key: arg for key, arg in content.pop('header').items()})
         obstacles = [Obstacle.from_json_data(specs) for specs in content.pop('obstacles')]
-        goals = [Goals.GoalBase.goal_from_json_data(goal) for goal in content.pop('goals', [])]
+        goals = [Goals.GoalBase.goal_from_json_data(goal, frames=frames) for goal in content.pop('goals', [])]
         if 'Constraints' in content:
             logging.error("Constraints is written in upper case but should be lower case!")
             content['constraints'] = content.pop('Constraints')
-        constraints = [Constraints.ConstraintBase.from_json_data(c) for c in content.pop('constraints', [])]
+        constraints = \
+            [Constraints.ConstraintBase.from_json_data(c, frames=frames) for c in content.pop('constraints', [])]
         if len(content) > 0:
             raise ValueError("Unresolved keys: {}".format(', '.join(content)))
         task = cls(header, obstacles, goals=goals, constraints=constraints, frames=frames)
