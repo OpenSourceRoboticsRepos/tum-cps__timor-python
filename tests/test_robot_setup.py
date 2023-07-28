@@ -10,7 +10,7 @@ from timor.Robot import PinRobot, RobotBase
 from timor.task import Tolerance
 from timor.utilities import logging, prebuilt_robots, spatial
 from timor.utilities.file_locations import robots
-from timor.utilities.frames import Frame
+from timor.utilities.frames import Frame, WORLD_FRAME
 from timor.utilities.tolerated_pose import ToleratedPose
 from timor.utilities.transformation import Transformation
 
@@ -208,7 +208,7 @@ class PinocchioRobotSetup(unittest.TestCase):
             # Using a random example for which we know, there's at least one goal configuration
             conf = self.get_random_config(self.rng, robot)
             q_init = self.get_random_config(self.rng, robot)
-            goal = Frame("", robot.fk(conf), Frame.world())
+            goal = Frame("", robot.fk(conf), WORLD_FRAME)
             if robot.has_self_collision():
                 # Don't test ik in these cases - it might fail due to avoiding self collisions
                 continue

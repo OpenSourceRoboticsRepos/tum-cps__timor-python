@@ -10,7 +10,7 @@ from timor.Module import ModuleAssembly, ModulesDB
 from timor.Robot import PinRobot
 from timor.configuration_search import AssemblyFilter
 from timor.task import Goals, Task, Tolerance, Obstacle
-from timor.utilities.frames import Frame
+from timor.utilities.frames import Frame, WORLD_FRAME
 from timor.utilities.trajectory import Trajectory
 from timor.utilities.file_locations import get_test_tasks, robots
 from timor.utilities.prebuilt_robots import get_six_axis_assembly
@@ -136,7 +136,7 @@ class TestFilterRobotsForTasks(unittest.TestCase):
         for _ in range(n_iter):
             q_sample = self.panda_assembly.robot.random_configuration()
             task = Task.Task(Task.TaskHeader("tmp"), obstacles=(obstacle, ), goals=(
-                Goals.At("1", ToleratedPose(Frame("", self.panda_assembly.robot.fk(q_sample), Frame.world()))), ))
+                Goals.At("1", ToleratedPose(Frame("", self.panda_assembly.robot.fk(q_sample), WORLD_FRAME))), ))
             filter = AssemblyFilter.InverseKinematicsSolvable(task=task, q_init=q_sample)  # Just check collision free
             self.assertTrue(any(p is AssemblyFilter.ResultType.collision_free_goal for p in filter.provides))
             self.panda_assembly.robot.update_configuration(q_sample)
