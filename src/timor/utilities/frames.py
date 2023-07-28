@@ -19,11 +19,11 @@ FRAME_ID_TYPE = str
 
 class Frame(JSONable_mixin):
     """
-    A frame is a position and orientation in a 3D world. It is defined by a transformation from a parent frame.
+    A frame is a position and orientation in a 3D world. It is defined by a transformation relative to a parent frame.
 
     All frame's eventual (grand...)parent is the world frame.
-    We include two other special frames:
-      - The nominal frame can be used to denote the nominal placement of a tolerated pose.
+    We include one other special frames:
+      - The `nominal` frame can be used to denote the nominal placement of a tolerated pose.
     """
 
     def __init__(self, ID: FRAME_ID_TYPE, transformation: Transformation = None, parent: 'Frame' = None):
@@ -50,6 +50,12 @@ class Frame(JSONable_mixin):
     def __hash__(self):
         """Return a hash of the frame."""
         return hash(self.ID)
+
+    def __matmul__(self, other: Transformation) -> Transformation:
+        """Return the transformation in this frame from the world frame."""
+        if isinstance(other, Transformation):
+            return self.absolute @ other
+        return NotImplemented
 
     def __repr__(self):
         """Return a debug representation of the frame."""

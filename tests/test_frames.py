@@ -59,6 +59,12 @@ class TestFrames(unittest.TestCase):
         self.assertIn("special.new", ft)
         self.assertNotIn("special.new", ft.to_json_data())
 
+    def test_matmul(self):
+        ft = FrameTree(self.data)
+        for frame in ft:
+            T = Transformation.random()
+            self.assertEqual(frame @ T, frame.absolute @ T)
+
     def test_frame_circle(self):
         data = {
             "1": {"transformation": Transformation.random(), "parent": "2"},
