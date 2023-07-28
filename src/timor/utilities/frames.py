@@ -45,7 +45,10 @@ class Frame(JSONable_mixin):
         """Check if two frames are equal by ensuring transformation and parent are equal."""
         if type(self) is not type(other):
             return NotImplemented
-        return self.transformation == other.transformation and self.parent == other.parent and self.ID == other.ID
+        try:
+            return self.transformation == other.transformation and self.parent == other.parent and self.ID == other.ID
+        except RecursionError:
+            raise ValueError("Frame seems to be in a loop of other frames and cannot be compared.")
 
     def __hash__(self):
         """Return a hash of the frame."""

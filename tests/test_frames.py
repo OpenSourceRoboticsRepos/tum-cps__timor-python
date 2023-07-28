@@ -65,6 +65,24 @@ class TestFrames(unittest.TestCase):
             T = Transformation.random()
             self.assertEqual(frame @ T, frame.absolute @ T)
 
+    def test_eq_frame(self):
+        ft1 = FrameTree(self.data)
+        ft2 = FrameTree(self.data)
+        for frame in ft1:
+            self.assertEqual(frame, ft2[frame.ID])
+            self.assertEqual(frame, frame)
+        self.assertEqual(ft1["1"], ft2["1"])  # Frames in different trees can be equal if both trees have same structure
+        f = f2 = Frame("test")
+        f._parent = f2
+        f2._parent = f
+        with self.assertRaises(ValueError):
+            _ = f == f2
+
+    def test_eq_ft(self):
+        ft1 = FrameTree(self.data)
+        ft2 = FrameTree(self.data)
+        self.assertEqual(ft1, ft2)
+
     def test_frame_circle(self):
         data = {
             "1": {"transformation": Transformation.random(), "parent": "2"},
@@ -126,11 +144,6 @@ class TestFrames(unittest.TestCase):
                     "transformation": Transformation.from_translation((0, 0, 1)), "parent": "world"
                 }
             })
-
-    def test_eq(self):
-        ft1 = FrameTree(self.data)
-        ft2 = FrameTree(self.data)
-        self.assertEqual(ft1, ft2)
 
     def test_serialization(self):
         ft = FrameTree(self.data)
