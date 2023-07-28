@@ -27,28 +27,19 @@
           [0, 0, 0, 1]
       ]
     },
-    "frame": {
-      "title": "Frame",
-      "description": "A frame is a pose in the world defined by a transformation relative to a known parent frame; if only a transformation is given the default reference is the world frame.",
-      "type": "object",
-      "properties": {
-        "transformation": {"$ref": "#/$defs/transformation"},
-        "parent": {
-          "title": "ID of parent frame",
-          "description": "ID of a frame that this pose's transformation is relative to.",
-          "type": "string",
-          "default": "world"
-        }
-      },
-      "additionalProperties": false
-    },
     "poseWithTolerance": {
       "type": "object",
       "title": "Homogeneous Transform with Tolerances",
       "description": "Extension of a pose by tolerances defined as allowable intervals along projections.",
       "required": ["nominal"],
       "properties": {
-        "nominal": {"$ref": "#/$defs/frame"},
+        "nominal": {"$ref": "#/$defs/transformation"},
+        "nominalParent": {
+          "title": "ID of parent frame",
+          "description": "ID of a frame that this pose's transformation is relative to.",
+          "type": "string",
+          "default": "world"
+        },
         "toleranceProjection": {
           "type": "array",
           "title": "Projections array",

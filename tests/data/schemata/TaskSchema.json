@@ -80,7 +80,21 @@
             "description": "A map from frame ids to frames, i.e., named poses that can be used in locating obstacles, goals, etc.",
             "type": "object",
             "patternProperties": {
-              "^.*$": {"$ref": "https://cobra.cps.cit.tum.de/api/schemas/PoseSchema.json#/$defs/frame"}
+                "^.*$": {
+                    "title": "Frame",
+                    "description": "A frame is a pose in the world defined by a transformation relative to a known parent frame; if only a transformation is given the default reference is the world frame. It cannot contain a dot '.'.",
+                    "type": "object",
+                    "properties": {
+                        "transformation": {"$ref": "#/$defs/transformation"},
+                        "parent": {
+                            "title": "ID of parent frame",
+                            "description": "ID of a frame that this pose's transformation is relative to.",
+                            "type": "string",
+                            "default": "world"
+                        }
+                    },
+                    "additionalProperties": false
+                }
             },
             "additionalProperties": false
         },
