@@ -310,6 +310,34 @@ def place_sphere(viewer: meshcat.visualizer.Visualizer, name: str, radius: float
     viewer[name].set_transform(placement.homogeneous)
 
 
+def save_visualizer_scene(viz: MeshcatVisualizer,
+                          filename: Union[Path, str],
+                          overwrite: bool = False,
+                          camera_transform: Optional[Transformation] = None
+                          ):
+    """
+    Saves the current visualizer scene as static html file.
+
+    Other than save_visualizer_screenshot(), this method does not require the viewer to be open.
+
+    :param viz: MeshcatVisualizer instance
+    :param filename: Filename to save the screenshot to. If it does not end with .html, it will be appended.
+    :param overwrite: If True, the file will be overwritten if it already exists.
+    :param camera_transform: If provided, the camera will be placed at this transformation before saving the scene.
+    """
+    filename = Path(filename)
+    if not filename.suffix == '.html':
+        filename = filename.with_suffix('.html')
+    if filename.exists() and not overwrite:
+        raise FileExistsError("File {} already exists.".format(filename))
+    if camera_transform is not None:
+        viz.viewer['/Cameras/default'].set_transform(camera_transform.homogeneous)
+
+    scene = viz.viewer.static_html()
+    with open(filename, 'w') as f:
+        f.write(scene)
+
+
 def save_visualizer_screenshot(viz: MeshcatVisualizer,
                                filename: Union[Path, str],
                                overwrite: bool = False,
@@ -345,6 +373,10 @@ def save_visualizer_screenshot(viz: MeshcatVisualizer,
     with timeout(timeout_seconds):
         img = viz.viewer.get_image()
         success = True
+
+    if not success:
+        # After we timeout, the zmq socket is broken - we need to create a new one
+        viz.viewer.window.connect_zmq()
 
     if not success and open_at_timeout:
         viz.viewer.open()
