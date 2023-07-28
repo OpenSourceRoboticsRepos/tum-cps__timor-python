@@ -243,7 +243,7 @@ class Composed(ToleranceBase):
         return {
             'toleranceProjection': tuple(itertools.chain.from_iterable(t['toleranceProjection'] for t in internals)),
             'tolerance': tuple(itertools.chain.from_iterable(t['tolerance'] for t in internals)),
-            'frame': tuple(itertools.chain.from_iterable(t['frame'] for t in internals)),
+            'toleranceFrame': tuple(itertools.chain.from_iterable(t['frame'] for t in internals)),
         }
 
     def add(self, other: ToleranceBase, simplify_combinations: bool = True) -> None:
@@ -575,7 +575,7 @@ class CartesianSpheric(Cartesian):
     """https://en.wikipedia.org/wiki/Spherical_coordinate_system"""
 
     _max_possible = np.array(
-        [[0, np.inf], [-np.pi, np.pi], [-np.pi, np.pi]]
+        [[0, np.inf], [0, np.pi], [-np.pi, np.pi]]
     )
 
     def __init__(self,

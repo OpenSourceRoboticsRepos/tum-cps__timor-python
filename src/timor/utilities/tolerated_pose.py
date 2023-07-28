@@ -60,15 +60,16 @@ class ToleratedPose(JSONable_mixin):
         nominal = frames.add(frame_name, nominal, nominal_parent)
         projections = d.get('toleranceProjection', ())
         tolerance_values = d.get('tolerance', ())
-        frames = d.get('toleranceFrame', tuple(itertools.repeat(NOMINAL_FRAME, len(projections))))
+        tolerance_frames = d.get('toleranceFrame', tuple(itertools.repeat(NOMINAL_FRAME, len(projections))))
+        tolerance_frames = tuple(map(lambda f: frames[f] if isinstance(f, str) else f, tolerance_frames))
         if len(projections) != len(tolerance_values):
             raise ValueError("The number of tolerance projections must match "
                              "the number of given tolerances (lower+upper).")
-        if len(projections) != len(frames):
+        if len(projections) != len(tolerance_frames):
             raise ValueError("The number of tolerance projections must match "
                              "the number of given frames.")
         tolerance = Tolerance.Composed([Tolerance.ToleranceBase.from_projection(p, v, f)
-                                        for p, v, f in zip(projections, tolerance_values, frames)])
+                                        for p, v, f in zip(projections, tolerance_values, tolerance_frames)])
         return cls(nominal, tolerance)
 
     def to_json_data(self) -> Dict[str, Union[List, str]]:

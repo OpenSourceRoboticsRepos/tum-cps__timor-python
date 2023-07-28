@@ -131,14 +131,17 @@ class TestFrames(unittest.TestCase):
         ft2 = FrameTree.from_json_data(ft.to_json_data())
         self.assertEqual(ft, ft2)
 
-    def test_frames_in_task(self):
+    def _get_test_task_data(self):
         task_files = get_test_tasks()["task_files"]
 
         # Check PTP_1 for handling of constraint and goal with frames
         PTP_1_task_file = [file for file in task_files if "PTP_1" in file.name][0]
         description = json.load(open(PTP_1_task_file))
         description["frames"] = self.data
-        task = Task.from_json_data(description)
+        return description
+
+    def test_frames_in_task(self):
+        task = Task.from_json_data(self._get_test_task_data())
         for f in self.data.keys():
             self.assertIn(f, task.frames)
         self.assertEqual(task.base_constraint.base_pose.nominal.ID, 'constraint.base')
@@ -155,13 +158,42 @@ class TestFrames(unittest.TestCase):
         task2 = Task.from_json_data(task_data)
         self.assertEqual(task, task2)
 
+    def test_frames_in_task_with_obstacles(self):
         # Check PTP_2 for handling of geometry with frames
+        task_files = get_test_tasks()["task_files"]
         PTP_2_task_file = [file for file in task_files if "PTP_2.json" in file.name][0]
         description = Task.from_json_file(PTP_2_task_file).to_json_data()  # Generate valid local asset paths
         description["frames"] = self.data
         task = Task.from_json_data(description)
         task2 = Task.from_json_data(task.to_json_data())
         self.assertEqual(task, task2)
+
+    def test_tolerance_frames_in_task(self):
+        task_data = self._get_test_task_data()
+        task_data["goals"][0]["goalPose"]["toleranceFrame"] = ("nominal", "world")
+        task_data["goals"][1]["goalPose"]["toleranceFrame"] = ("nominal", "1")
+        task = Task.from_json_data(task_data)
+        self.assertIsInstance(
+            tuple(task.goals_by_id["1"].goal_pose.tolerance.tolerances)[0], Tolerance.RotationAxisAngle)
+        self.assertIsInstance(
+            tuple(task.goals_by_id["1"].goal_pose.tolerance.tolerances)[1], Tolerance.CartesianSpheric)
+        self.assertEqual(tuple(task.goals_by_id["1"].goal_pose.tolerance.tolerances)[0]._frame, WORLD_FRAME)
+        self.assertEqual(tuple(task.goals_by_id["1"].goal_pose.tolerance.tolerances)[1]._frame, NOMINAL_FRAME)
+        self.assertIsInstance(
+            tuple(task.goals_by_id["2"].goal_pose.tolerance.tolerances)[0], Tolerance.RotationAxisAngle)
+        self.assertIsInstance(
+            tuple(task.goals_by_id["2"].goal_pose.tolerance.tolerances)[1], Tolerance.CartesianSpheric)
+        self.assertEqual(tuple(task.goals_by_id["2"].goal_pose.tolerance.tolerances)[0]._frame, task.frames["1"])
+        self.assertEqual(tuple(task.goals_by_id["2"].goal_pose.tolerance.tolerances)[1]._frame, NOMINAL_FRAME)
+        task_data_new = task.to_json_data()
+        for goal_idx in range(len(task.goals)):  # Make sure tolerance frames in same order as projections
+            self.assertEqual(task_data_new["goals"][goal_idx]["ID"], task_data["goals"][goal_idx]["ID"])
+            for projection, frame in zip(
+                    task_data_new["goals"][goal_idx]["goalPose"]["toleranceProjection"],
+                    task_data_new["goals"][goal_idx]["goalPose"]["toleranceFrame"]):
+                self.assertTrue(np.allclose(
+                    projection == np.asarray(task_data["goals"][goal_idx]["goalPose"]["toleranceProjection"]),
+                    frame == np.asarray(task_data["goals"][goal_idx]["goalPose"]["toleranceFrame"])))
 
     def test_frames_with_tolerated_poses(self):
         ft = FrameTree(self.data)
