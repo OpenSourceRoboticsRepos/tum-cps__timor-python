@@ -84,7 +84,7 @@ class Frame(JSONable_mixin):
     def to_json_data(self):
         """Return a json representation of the frame as used by a (tolerated) pose, i.e., without a name."""
         if self is WORLD_FRAME:
-            return
+            return {"transformation": Transformation.neutral().to_json_data()}
         ret = {"transformation": self.transformation.to_json_data()}
         if self.parent is not WORLD_FRAME and self is not WORLD_FRAME:
             ret["parent"] = self.parent.ID

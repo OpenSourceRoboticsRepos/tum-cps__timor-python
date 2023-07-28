@@ -16,7 +16,7 @@ from timor.task.Solution import SolutionHeader, SolutionTrajectory
 from timor.task.Task import TaskHeader
 from timor.utilities import prebuilt_robots, spatial, visualization
 from timor.utilities.file_locations import get_test_tasks, robots
-from timor.utilities.frames import Frame
+from timor.utilities.frames import Frame, WORLD_FRAME
 from timor.utilities.prebuilt_robots import get_six_axis_assembly
 from timor.utilities.tolerated_pose import ToleratedPose
 from timor.utilities.trajectory import Trajectory
@@ -159,7 +159,7 @@ class TestSolution(unittest.TestCase):
 
     def test_eef_constraint(self):
         eef_constraint_allow_any_pose = Constraints.EndEffector(
-            pose=ToleratedPose(nominal=Frame.world(), tolerance=Tolerance.AlwaysValidTolerance()))
+            pose=ToleratedPose(nominal=WORLD_FRAME, tolerance=Tolerance.AlwaysValidTolerance()))
         qs = np.asarray([self.robot.random_configuration() for _ in range(10)])
         eef_constraint_allow_first_pose = Constraints.EndEffector(
             pose=ToleratedPose(self.robot.fk(qs[0, :]), tolerance=Tolerance.DEFAULT_SPATIAL)
@@ -320,15 +320,15 @@ class TestSolution(unittest.TestCase):
         pos_tolerance = Tolerance.CartesianXYZ(*[[-.1, .1]] * 3)
         rot_tolerance = Tolerance.RotationAxisAngle.default()
         base_tolerance = pos_tolerance + rot_tolerance
-        constraint_base = Constraints.BasePlacement(ToleratedPose(Frame.world(), base_tolerance))
+        constraint_base = Constraints.BasePlacement(ToleratedPose(WORLD_FRAME, base_tolerance))
         all_goals = Constraints.AllGoalsFulfilled()
 
         # Set up two goals
         at_goal = Goals.At('At pos z',
-                           ToleratedPose(Frame("", Transformation.from_translation([.1, .1, .5]), Frame.world())),
+                           ToleratedPose(Frame("", Transformation.from_translation([.1, .1, .5]), WORLD_FRAME)),
                            constraints=[constraint_joints])
         reach_goal = Goals.Reach('Reach z',
-                                 ToleratedPose(Frame("", Transformation.from_translation([.1, .1, .5]), Frame.world())),
+                                 ToleratedPose(Frame("", Transformation.from_translation([.1, .1, .5]), WORLD_FRAME)),
                                  constraints=[constraint_joints])
 
         # Combine the goals in a new task (without obstacles for now)

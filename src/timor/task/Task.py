@@ -357,11 +357,13 @@ class Task(JSONable_mixin):
         return viz
 
     def __deepcopy__(self, memodict={}):
-        """Custom deepcopy for a scneario class. Experimental!"""
+        """Custom deepcopy for the task class. Experimental!"""
         cpy = self.__class__(header=deepcopy(self.header))
+        cpy.frames = deepcopy(self.frames)
         cpy.obstacles = [deepcopy(o) for o in self.obstacles]
-        cpy.goals = tuple(deepcopy(t) for t in self.goals)
-        cpy.constraints = tuple(deepcopy(c) for c in self.constraints)
+        cpy.goals = tuple(Goals.GoalBase.goal_from_json_data(g.to_json_data(), frames=cpy.frames) for g in self.goals)
+        cpy.constraints = tuple(
+            Constraints.ConstraintBase.from_json_data(c.to_json_data(), frames=cpy.frames) for c in self.constraints)
         return cpy
 
     def __eq__(self, other):
