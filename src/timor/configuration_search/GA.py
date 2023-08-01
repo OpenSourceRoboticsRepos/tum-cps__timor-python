@@ -34,10 +34,10 @@ class ProgressUnit(Enum):
     SECONDS = 2
 
 
-def _get_ga_progress(unit: ProgressUnit,
-                     ga_inst: Optional[pygad.GA] = None,
-                     t0: Optional[float] = 0,
-                     generation_bias: int = 0) -> int:
+def get_ga_progress(unit: ProgressUnit,
+                    ga_inst: Optional[pygad.GA] = None,
+                    t0: Optional[float] = 0,
+                    generation_bias: int = 0) -> int:
     """
     Returns the progress of a genetic algorithm in [ProgressUnit] units.
 
@@ -200,7 +200,7 @@ class GA:
 
         def viz_callback(ga_instance: pygad.GA):
             generation = ga_instance.generations_completed
-            if generation % every_n_generations != 0 or generation == ga_instance.num_generations:
+            if generation % every_n_generations != 0 and generation != ga_instance.num_generations:
                 return True
             candidate = ga_instance.best_solution(ga_instance.last_generation_fitness)[0]
             assembly = self._get_candidate_assembly(candidate)
@@ -362,7 +362,7 @@ class GA:
                     'num assemblies cached': len(self.assembly_cache)
                 }
                 t_last_generation = time.time()
-                wandb_run.log(wandb_data, step=_get_ga_progress(progress_unit, _ga, t0, steps_at_start))
+                wandb_run.log(wandb_data, step=get_ga_progress(progress_unit, _ga, t0, steps_at_start))
                 return True
 
             on_generation_cbs.append(log_wandb_callback)
