@@ -28,6 +28,7 @@ from timor.utilities.visualization import MeshcatVisualizer, clear_visualizer, c
 
 class ProgressUnit(Enum):
     """Classifies the different methods to count the progress in a GA optimization."""
+
     GENERATIONS = 0
     INDIVIDUALS = 1
     SECONDS = 2
@@ -53,7 +54,7 @@ def _get_ga_progress(unit: ProgressUnit,
     if unit is ProgressUnit.GENERATIONS:
         return ga_inst.generations_completed + generation_bias
     elif unit is ProgressUnit.INDIVIDUALS:
-        return ga_inst.initial_population.shape[0] * ( ga_inst.generations_completed + generation_bias )
+        return ga_inst.initial_population.shape[0] * (ga_inst.generations_completed + generation_bias)
     elif unit is ProgressUnit.SECONDS:
         return int(time.time() - t0)
 
