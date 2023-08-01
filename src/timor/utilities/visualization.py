@@ -2,8 +2,11 @@
 # Author: Jonathan Külz
 # Date: 03.03.22
 import logging
+from pathlib import Path
+import re
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
+import matplotlib
 from matplotlib import pyplot as plt
 import meshcat.animation
 import meshcat.geometry
@@ -14,6 +17,8 @@ from pinocchio.visualize.meshcat_visualizer import MeshcatVisualizer, isMesh
 
 from timor import ModuleAssembly
 from timor.utilities import module_classification, spatial, transformation
+from timor.utilities.dtypes import timeout
+from timor.utilities.file_locations import map2path
 from timor.utilities.transformation import Transformation
 
 DEFAULT_COLOR_MAP = {  # Type enumeration from module_classification - import not possibility (circular import)
@@ -71,45 +76,26 @@ class MeshcatVisualizerWithAnimation(MeshcatVisualizer):
             frame[visual_name].set_transform(T)
 
 
-class TextTexture(meshcat.geometry.Texture):
-    """
-    Forwarded from meshcat-py master branch
-
-    https://github.com/rdeits/meshcat-python/blob/master/src/meshcat/geometry.py
-    """
-
-    def __init__(self, text, font_size=100, font_face='sans-serif'):
-        """Create texture with text rendered."""
-        super(TextTexture, self).__init__()
-        self.text = text
-        # font_size will be passed to the JS side as is; however if the
-        # text width exceeds canvas width, font_size will be reduced.
-        self.font_size = font_size
-        self.font_face = font_face
-
-    def lower(self, object_data):
-        """Internal function used to create dict for underlying visualizer"""
-        return {
-            u"uuid": self.uuid,
-            u"type": u"_text",
-            u"text": self.text,
-            u"font_size": self.font_size,
-            u"font_face": self.font_face,
-        }
-
-
 def color_visualization(viz: MeshcatVisualizer,
                         assembly: ModuleAssembly,
                         color_map: Dict[Union[str, int, module_classification.ModuleType], np.ndarray] = None):
     """
     Adds colors to a visualized robot in viz, depending on module types.
 
+    This method only works for visualizers that already contain a (colorless) visualization of the robot based on the
+    provided assembly. It will then color the robot according to the provided color_map.
     :param viz: The visualizer to color
     :param assembly: The assembly (that can already be visualized in viz) to color
     :param color_map: A dictionary mapping module integer enumerated module types OR module IDs to colors. If color_map
       maps module IDs to colors, this method first tries to interpret them as custom module IDs matching the internal
       representation in the assembly. If this fails, it will interpret them as original module IDs.
     """
+    # We can't perform a proper equality check but at least we can perform some necessary conditions
+    if not (tuple(viz.model.names) == tuple(assembly.robot.model.names)
+            and set(g.name for g in viz.visual_model.geometryObjects)
+            == set(g.name for g in assembly.robot.visual.geometryObjects)):
+        raise ValueError("The provided visualizer and assembly do not match."
+                         "Make sure to call viz = assembly.robot.visualize() first.")
     if color_map is None:
         color_map = DEFAULT_COLOR_MAP
     if all(isinstance(k, str) for k in color_map.keys()):
@@ -140,16 +126,14 @@ def color_visualization(viz: MeshcatVisualizer,
     for go in assembly.robot.visual.geometryObjects:
         stem = '.'.join(go.name.split('.')[:-1])
         if stem in viz_cmap:
-            go.meshColor = viz_cmap[stem]
+            viz.viewer[viz.viewerVisualGroupName + '/' + go.name].set_property(u'color', viz_cmap[stem].tolist())
         else:
             logging.warning(f"Could not find color for robot geometry {go.name}.")
-    assembly.robot.visualize(viz)
 
 
-def animation(robot: 'Robot.PinRobot', q: np.ndarray, dt: float,  # noqa: F821
-              visualizer: Union[pin.visualize.MeshcatVisualizer,
-                                MeshcatVisualizerWithAnimation] = None
-              ) -> MeshcatVisualizerWithAnimation:  # pragma: no cover
+def animation(robot: 'Robot.PinRobot', q: np.ndarray, dt: float,  # pragma: no cover # noqa: F821
+              visualizer: Union[pin.visualize.MeshcatVisualizer, MeshcatVisualizerWithAnimation] = None
+              ) -> MeshcatVisualizerWithAnimation:
     """
     Creates an animation of a robot movement.
 
@@ -173,7 +157,7 @@ def animation(robot: 'Robot.PinRobot', q: np.ndarray, dt: float,  # noqa: F821
     return viz
 
 
-def center_camera(viewer: meshcat.visualizer.Visualizer,
+def center_camera(viz: MeshcatVisualizer,
                   around: Union[np.ndarray, List[float], Tuple[float, float, float]]):
     """
     Centers the camera of the viewer window s.t. it targets the origin (if it is not already centered otherwise).
@@ -181,7 +165,7 @@ def center_camera(viewer: meshcat.visualizer.Visualizer,
     It is placed behind the "around" placement, s.t. any object placed there is shown prominently. The camera will, as
     common in robotics, be placed above the object.
 
-    :param viewer: The viewer to center (e.g. from `MeshcatVisualizer.viewer`)
+    :param viz: The viewer to center (e.g. from `MeshcatVisualizer`)
     :param around: The point to look at
     """
     p = np.asarray(around).squeeze()
@@ -191,7 +175,7 @@ def center_camera(viewer: meshcat.visualizer.Visualizer,
     place_camera = np.eye(4)
     place_camera[:2, 3] = around[:2] + np.sign(around[:2]) * 1.5
     place_camera[2, 3] = around[2] + 1.5
-    viewer["/Cameras/default/rotated/<object>"].set_transform(rotated_transform @ place_camera)
+    viz.viewer["/Cameras/default/rotated/<object>"].set_transform(rotated_transform @ place_camera)
 
 
 def clear_visualizer(visualizer: MeshcatVisualizer):
@@ -207,7 +191,7 @@ def clear_visualizer(visualizer: MeshcatVisualizer):
     visualizer.viewer.window.send(meshcat.commands.Delete('visuals'))
     visualizer.viewer.window.send(meshcat.commands.Delete('collisions'))
     visualizer.viewer.window.send(meshcat.commands.Delete('meshcat'))
-    center_camera(visualizer.viewer, [1.5, 0, 0])
+    center_camera(visualizer, [1.5, 0, 0])
 
 
 def drawable_coordinate_system(placement: transformation.TransformationLike,
@@ -286,34 +270,142 @@ def place_arrow(
     viz.viewer[name + '_arr_head'].set_transform(head_transform.homogeneous)
 
 
-def place_sphere(viewer: meshcat.visualizer.Visualizer, name: str, radius: float, placement: Transformation,
+def place_sphere(viz: MeshcatVisualizer, name: str, radius: float, placement: Transformation,
                  material: meshcat.geometry.Material = meshcat.geometry.MeshBasicMaterial()):
     """
     Place a sphere with name, radius and color at a specific placement.
 
-    :param viewer: meshcat.visualizer.Visualizer instance to draw into (viz.viewer if you have a MeshcatVisualizer)
+    :param viz: MeshcatVisualizer instance to draw into (viz.viewer if you have a MeshcatVisualizer)
     :param name: Unique object name within the visualizer
     :param radius: Sphere radius in meters
     :param placement: Defines placement of the sphere.
     :param material: material used to render this sphere
     """
-    viewer[name].set_object(meshcat.geometry.Sphere(radius), material)
-    viewer[name].set_transform(placement.homogeneous)
+    viz.viewer[name].set_object(meshcat.geometry.Sphere(radius), material)
+    viz.viewer[name].set_transform(placement.homogeneous)
 
 
-def scene_text(text: str, size: float = 1., **kwargs):
+def save_visualizer_scene(viz: MeshcatVisualizer,
+                          filename: Union[Path, str],
+                          overwrite: bool = False,
+                          camera_transform: Optional[Transformation] = None
+                          ):
     """
-    Create a cube geometry with text displayed on sides and size edge length.
+    Saves the current visualizer scene as static html file.
 
-    Altered from meshcat-py master branch
-    https://github.com/rdeits/meshcat-python/blob/master/src/meshcat/geometry.py
+    Other than save_visualizer_screenshot(), this method does not require the viewer to be open.
 
-    :todo: Only have one rightly oriented TextTexture...
+    :param viz: MeshcatVisualizer instance
+    :param filename: Filename to save the screenshot to. If it does not end with .html, it will be appended.
+    :param overwrite: If True, the file will be overwritten if it already exists.
+    :param camera_transform: If provided, the camera will be placed at this transformation before saving the scene.
     """
-    return meshcat.geometry.Mesh(meshcat.geometry.Box((size, 0, size)),
-                                 meshcat.geometry.MeshPhongMaterial(map=TextTexture(text, **kwargs),
-                                                                    transparent=True,
-                                                                    needsUpdate=True))
+    filename = Path(filename)
+    if not filename.suffix == '.html':
+        filename = filename.with_suffix('.html')
+    if filename.exists() and not overwrite:
+        raise FileExistsError("File {} already exists.".format(filename))
+    if camera_transform is not None:
+        viz.viewer['/Cameras/default'].set_transform(camera_transform.homogeneous)
+
+    scene = viz.viewer.static_html()
+    with open(filename, 'w') as f:
+        f.write(scene)
+
+
+def save_visualizer_screenshot(viz: MeshcatVisualizer,
+                               filename: Union[Path, str],
+                               overwrite: bool = False,
+                               timeout_seconds: int = 1,
+                               camera_transform: Optional[Transformation] = None,
+                               open_at_timeout: bool = False
+                               ):
+    """
+    Takes a screenshot of the current visualizer viewer and saves it to a png file.
+
+    The get_image() method for a MeshcatVisualizer only works when the viewer is open. If not, it stalls forever, which
+    is why a timeout is used here.
+
+    :param viz: MeshcatVisualizer instance
+    :param filename: Filename to save the screenshot to. If it does not end with .png, it will be appended.
+    :param overwrite: If True, the file will be overwritten if it already exists.
+    :param timeout_seconds: Timeout (integers only). If getting the screenshot is not successfull during this time,
+        nothing will be saved. This is commonly the case when the viewer is not open.
+    :param camera_transform: If provided, this will be the '/Cameras/default' setting used to take the screenshot.
+    :param open_at_timeout: If True, the viewer will be opened if the timeout is reached. If so, this method will be
+        called again, trying to take the screenshot a second time
+    """
+    filename = map2path(filename)
+    if not filename.suffix == '.png':
+        filename = filename.with_suffix('.png')
+    if filename.exists() and not overwrite:
+        raise FileExistsError("File {} already exists".format(filename))
+    if camera_transform is not None:
+        viz.viewer['/Cameras/default'].set_transform(camera_transform.homogeneous)
+
+    success = False  # noqa: F841  (linting does not recognize the timeout decorator)
+    img = None  # noqa: F841  (linting does not recognize the timeout decorator)
+    with timeout(timeout_seconds):
+        img = viz.viewer.get_image()
+        success = True
+
+    if not success:
+        # After we timeout, the zmq socket is broken - we need to create a new one
+        viz.viewer.window.connect_zmq()
+
+    if not success and open_at_timeout:
+        viz.viewer.open()
+        save_visualizer_screenshot(viz, filename, overwrite, timeout_seconds, camera_transform, False)
+
+    if success:
+        img.save(str(filename))
+
+
+def place_billboard(viz: MeshcatVisualizer, text: str, name: str, placement: Transformation,
+                    text_color: str = 'black', background_color: str = 'transparent', scale: float = 1.,
+                    base_width: int = 100, font_size: int = 32, super_sample: float = 4.):
+    """
+    Add a billboard (2D text) to the visualization.
+
+    Note needs to install additional dependency with `pip install timor-python.[viz]`.
+
+    :param viz: MeshcatVisualizer instance to draw into (viz.viewer if you have a MeshcatVisualizer).
+    :param text: Text to be displayed (does not support newline but many of the unicode characters, s.a. emoticons).
+    :param name: Unique object name within the visualizer (overwrites existing object with same name).
+    :param placement: Defines placement of the billboard.
+    :param text_color: Color of the text (CSS4 color name or hex code, e.g. #abcdef).
+    :param background_color: Color of the background (CSS4 color name or hex code, e.g. #abcdef).
+    :param scale: Scaling factor for the text and billboard size.
+    :param base_width: (Max) width of the billboard in pixels; will be smaller if text is shorter.
+    :param font_size: Font size in pixels.
+    :param super_sample: How much to increase font_size and base_width and reduce scale to get crisper text.
+    """
+    if not hasattr(meshcat.geometry, 'BillboardObject'):
+        logging.warning("Missing dependencies, text visualization not possible."
+                        "Please install with 'pip install timor-python.[viz]'")
+        return
+
+    if len(text) > 30:
+        logging.warning("Text very long and might be squished.")
+    if text_color not in matplotlib.colors.CSS4_COLORS and not re.match(r'^#[a-f0-9]{6}$', text_color) and \
+            text_color not in {'transparent'}:
+        logging.warning(
+            f"Text color {text_color} not valid CSS4 color name or hex code (format #abcdef); may be ignored.")
+    if background_color not in matplotlib.colors.CSS4_COLORS and not re.match(r'^#[a-f0-9]{6}$', background_color) and \
+            background_color not in {'transparent'}:
+        logging.warning(f"Background color {background_color} not valid CSS4 color name or hex code (format #abcdef);"
+                        f" may be ignored.")
+    if "\n" in text:
+        logging.warning("Text contains newline character that will be ignored.")
+
+    text_geom = meshcat.geometry.BillboardObject(text,
+                                                 base_width=base_width * super_sample,
+                                                 size=font_size * super_sample,
+                                                 global_scale=scale * 0.01 / super_sample,
+                                                 text_color=text_color,
+                                                 background_color=background_color)
+    viz.viewer[name].set_object(text_geom)
+    viz.viewer[name].set_transform(placement.homogeneous)
 
 
 def plot_time_series(times: Sequence[float], data: Sequence[Tuple[np.ndarray, str]],
@@ -341,7 +433,7 @@ def plot_time_series(times: Sequence[float], data: Sequence[Tuple[np.ndarray, st
     default_subplot_kwargs.update({} if subplot_kwargs is None else subplot_kwargs)
     f, axes = plt.subplots(len(data) + additional_subplots, 1, **default_subplot_kwargs)
     if not isinstance(axes, Iterable):
-        axes = (axes, )
+        axes = (axes,)
 
     for idx, d in enumerate(data):
         axes[idx].plot(times, d[0])
