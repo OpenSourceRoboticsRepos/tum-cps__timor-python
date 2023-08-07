@@ -22,7 +22,7 @@ from timor.utilities.configurations import TIMOR_CONFIG
 from timor.utilities.dtypes import LimitedSizeMap, randomly
 import timor.utilities.errors as err
 from timor.utilities.file_locations import map2path
-from timor.utilities.visualization import MeshcatVisualizer, clear_visualizer, color_visualization, plot_time_series, \
+from timor.utilities.visualization import MeshcatVisualizer, clear_visualizer, color_visualization, \
     save_visualizer_scene, save_visualizer_screenshot
 
 
@@ -255,6 +255,7 @@ class GA:
                  fitness_function: Callable[[ModuleAssembly, pygad.GA, int], float],
                  hp: Optional[dict] = None,
                  progress_bar: bool = True,
+                 debug_logging_frequency: Optional[int] = 10,
                  sane_keyboard_interrupt: bool = True,
                  timeout: Optional[float] = None,
                  wandb_run=None,
@@ -274,6 +275,7 @@ class GA:
             up to the user which of these arguments are used in the fitness function.
         :param hp: Optional hyperparameters overriding the user and default hyperparameters.
         :param progress_bar: If True, a tqdm progress bar over the numbers of generations completed will be shown.
+        :param debug_logging_frequency: If specified, internal debug metrics will be logged every full n progress units.
         :param sane_keyboard_interrupt: If True, the GA will be stopped when a keyboard interrupt is received, but the
             exception will not be raised.
         :param timeout: If specified, the GA will be stopped after the specified number of seconds.
@@ -330,7 +332,7 @@ class GA:
 
         on_generation_cbs: List[Callable[[pygad.GA], any]] = []
         if progress_bar:
-            progress_bar = tqdm(total=hp['num_generations'] + 1 + steps_at_start)
+            progress_bar = tqdm(total=hp['num_generations'] + 1 + steps_at_start, desc='Generations')
             progress_bar.update(steps_at_start)
 
             def progress_callback(_: pygad.GA) -> bool:
@@ -367,13 +369,15 @@ class GA:
 
             on_generation_cbs.append(log_wandb_callback)
 
-        def log_callback(_ga: pygad.GA) -> bool:
-            if _ga.num_generations % 10 == 0:
-                logging.debug("Generation {}".format(_ga.num_generations))
-                logging.debug("Assemblies cached: {}".format(len(self.assembly_cache)))
-            return True
+        if debug_logging_frequency is not None:
+            def debug_log_callback(_ga: pygad.GA) -> bool:
+                if get_ga_progress(progress_unit, _ga, t0, steps_at_start) % debug_logging_frequency == 0:
+                    logging.debug("Generation: {}".format(_ga.num_generations))
+                    logging.debug(f"Progress: {get_ga_progress(progress_unit, _ga, t0, steps_at_start)}{progress_unit}")
+                    logging.debug("Assemblies cached: {}".format(len(self.assembly_cache)))
+                return True
 
-        on_generation_cbs.append(log_callback)
+            on_generation_cbs.append(debug_log_callback)
 
         on_generation = self._chain_callbacks(ga_kwargs.pop('on_generation', None), on_generation_cbs)
 
@@ -451,28 +455,9 @@ class GA:
         offsprings = np.array(offsprings)
         return offsprings
 
-    def plot_fitness(self, show_figure: bool = True):  # TODO: Deprecated with wandb, replace with visualization
-        """
-        Plots the fitness values over generations.
-
-        :param show_figure: If True, the figure will be shown.
-        """
-        if self._last_ga_instance is None:
-            logging.warning('No GA optimization has been run yet.')
-            return
-        elif not hasattr(self._last_ga_instance, 'best_solutions_fitness'):
-            logging.warning('No fitness values were recorded during the last GA optimization.'
-                            'Set save_best_solutions=True in the GA kwargs to visualize results.')
-            return
-        num_data_points = len(self._last_ga_instance.best_solutions_fitness)
-        times = [i for i in range(num_data_points)]
-        data = [(self._last_ga_instance.best_solutions_fitness, "Fitness")]
-        f = plot_time_series(times, data, show_figure=show_figure)
-        return f
-
     @staticmethod
     def _chain_callbacks(original_callback: Optional[Callable[[pygad.GA], any]] = None,
-                         optional_callbacks: Sequence[Callable[[pygad.GA], bool]] = ()
+                         optional_callbacks: Sequence[Callable[[pygad.GA], any]] = ()
                          ) -> Callable[[pygad.GA], Optional[str]]:
         """
         This is a helper function to create a single callback function from a sequence of callable objects.
@@ -483,17 +468,17 @@ class GA:
         :param original_callback: The original callback function - this function can return any value, but any value
             other than "stop" will be ignored by pygad.
         :param optional_callbacks: A sequence of optional callbacks. Each callback should return True to continue the
-            callback chain, or False to terminate the callback chain.
+            callback chain, or either False or 'stop' to stop the callback chain.
         """
         if original_callback is None:
-            def original_callback(_: pygad.GA): pass
+            def original_callback(_: pygad.GA): return True
 
         callbacks = tuple(itertools.chain([original_callback], optional_callbacks))
 
         def _callback(ga_instance: pygad.GA):
             for cb in callbacks:
                 ret = cb(ga_instance)
-                if ret is False:
+                if ret is False or ret == 'stop':
                     return 'stop'
 
         return _callback
