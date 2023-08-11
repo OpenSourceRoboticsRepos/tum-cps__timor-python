@@ -16,7 +16,6 @@ from timor.task.Task import Task
 num_runs = 1
 num_individuals = 100
 # best_fitness = np.inf
-# TODO:
 
 task_file = 'random/task_seed_28.json'
 task = Task.from_json_file(Path(__file__).parent.joinpath(task_file), None)
@@ -49,7 +48,6 @@ def objective(trial):
         trial.report(last_fitness, ga.generations_completed)
 
     ga_ins = ga.optimize(_fitness_func, hp, on_generation=on_generation_callback)
-    # TODO: merge
     best_solution = ga_ins.best_solutions
     mass = ga.pre_computation_fitness(list(best_solution[-1])).mass
     return mass
