@@ -24,6 +24,7 @@ import timor.utilities.errors as err
 from timor.utilities.file_locations import map2path
 from timor.utilities.visualization import MeshcatVisualizer, clear_visualizer, color_visualization, \
     save_visualizer_scene, save_visualizer_screenshot
+import zmq.error
 
 
 class ProgressUnit(Enum):
@@ -76,6 +77,7 @@ class GA:
 
     __assembly_cache_size: int = 1000  # Number of assemblies to keep in the cache.
     __empty_slot = 'EMPTY'  # Placeholder ID for a gene representing an empty slot ("no module here").
+    __fitness_cache_size: int = 1000000  # Number of fitness values to keep in the cache.
     # Define toolbox-level default hyperparameters which can be overwritten by user preferences.
     hp_default: Dict[str, any] = {'population_size': 20,
                                   'num_generations': 100,
@@ -127,6 +129,7 @@ class GA:
         # Cache the assembly results for faster access.
         self.assembly_cache: LimitedSizeMap[Tuple[str], ModuleAssembly] = \
             LimitedSizeMap(maxsize=self.__assembly_cache_size)
+        self.fitness_cache: LimitedSizeMap[Tuple[str], float] = LimitedSizeMap(maxsize=self.__fitness_cache_size)
 
         # Cache the modules with the same connectors for faster access.
         self.same_connector_cache: Dict[str, List[str]] = {}
@@ -157,7 +160,9 @@ class GA:
         :return: True of the offspring is valid, False otherwise.
         """
         try:
-            self._get_candidate_assembly(individual)
+            individual = tuple(individual)
+            module_ids = self._map_genes_to_id(individual)
+            self._get_candidate_assembly(module_ids)
             return True
         except (err.InvalidAssemblyError, ValueError):
             return False
@@ -167,7 +172,8 @@ class GA:
                                     task: Optional[Task.Task] = None,
                                     save_at: Optional[Union[str, Path]] = None,
                                     file_format: str = 'html',
-                                    every_n_generations: int = 10) -> Callable[[pygad.GA], bool]:
+                                    every_n_generations: int = 10,
+                                    timeout_seconds: int = 10) -> Callable[[pygad.GA], bool]:
         """
         Creates a callback function that can be passed to the GA optimizer to visualize solution candidates.
 
@@ -203,9 +209,12 @@ class GA:
             if generation % every_n_generations != 0 and generation != ga_instance.num_generations:
                 return True
             candidate = ga_instance.best_solution(ga_instance.last_generation_fitness)[0]
-            assembly = self._get_candidate_assembly(candidate)
+            assembly = self._get_candidate_assembly(self._map_genes_to_id(candidate))
 
-            clear_visualizer(viz)
+            try:
+                clear_visualizer(viz)
+            except zmq.error.ZMQError:
+                viz.viewer.window.connect_zmq()
             if task is None:
                 assembly.robot.visualize(viz)
             else:
@@ -287,6 +296,7 @@ class GA:
         :param ga_kwargs: Additional keyword arguments to be passed to the pygad.GA class that do not qualify as
             hyperparameters (so anything that should not be logged as a hyperparameter, e.g., callbacks).
         """
+        self.fitness_cache.reset()
         if hp is None:
             hp = {}
         run_hp = deepcopy(self.hp)
@@ -313,8 +323,14 @@ class GA:
 
         def fitness(_ga: pygad.GA, individual: List[int], individual_idx: int) -> float:
             """Fitness function for the genetic algorithm."""
-            assembly = self._get_candidate_assembly(individual)
-            return fitness_function(assembly, _ga, individual_idx)
+            individual = tuple(individual)
+            module_ids = self._map_genes_to_id(individual)
+            if module_ids in self.fitness_cache:
+                return self.fitness_cache[module_ids]
+            assembly = self._get_candidate_assembly(module_ids)
+            fitness_value = fitness_function(assembly, _ga, individual_idx)
+            self.fitness_cache[module_ids] = fitness_value
+            return fitness_value
 
         initial_population = self._get_initial_population((run_hp.pop('population_size'), run_hp['num_genes']),
                                                           run_hp.pop('initial_prob_joint'))
@@ -361,7 +377,8 @@ class GA:
                     'mean fitness': _ga.last_generation_fitness.mean(),
                     'best fitness': _ga.last_generation_fitness.max(),
                     'individuals per second': hp['population_size'] / (time.time() - t_last_generation),
-                    'num assemblies cached': len(self.assembly_cache)
+                    'num assemblies cached': len(self.assembly_cache),
+                    'num fitness values cached': len(self.fitness_cache)
                 }
                 t_last_generation = time.time()
                 wandb_run.log(wandb_data, step=get_ga_progress(progress_unit, _ga, t0, steps_at_start))
@@ -483,16 +500,14 @@ class GA:
 
         return _callback
 
-    def _get_candidate_assembly(self, solution: Sequence[int]) -> ModuleAssembly:
+    def _get_candidate_assembly(self, module_ids: Tuple[str]) -> ModuleAssembly:
         """
         Perform pre-computation for the fitness function.
 
         It converts the solution from integer encodings to IDs and assembles the modules in a chain.
 
-        :param solution: The solution to be evaluated, encoded in integer values.
+        :param module_ids: The solution to be evaluated, encoded as module ids.
         """
-        solution_tuple = tuple(solution)
-        module_ids = self._map_genes_to_id(solution_tuple)
         if module_ids in self.assembly_cache:
             assembly = self.assembly_cache[module_ids]
         else:

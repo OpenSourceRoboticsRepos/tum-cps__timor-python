@@ -158,6 +158,10 @@ class LimitedSizeMap(MutableMapping):
         self.store[key] = value
         self.store.move_to_end(key, last=False)
 
+    def reset(self):
+        """Reset the cache"""
+        self.store: OrderedDict = OrderedDict()
+
 
 class SingleSet(set):
     """
