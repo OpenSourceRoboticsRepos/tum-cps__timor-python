@@ -3,7 +3,6 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 import math
 from typing import Any, Dict, Iterable, Optional, Tuple, Union
-from warnings import warn
 
 import numpy as np
 import pinocchio
@@ -147,14 +146,14 @@ class GoalsBySameRobot(ConstraintBase):
         # goals = [solution.task.goals_by_id[gid] for gid in goal_ids]
         # check_for = tuple(goal for i, goal in enumerate(goals) if goal.id in self.goals and times[t] <= t)
         # TODO: Check that all goals in check_for were done by the same robot
-        warn("Multi-Robot-Tasks not yet implemented", UserWarning)
+        logging.warning("Multi-Robot-Tasks not yet implemented", UserWarning)
         return True
 
     def fulfilled(self, solution: Solution.SolutionBase) -> bool:
         """Checks the whole solution for all goals specified by this constraint"""
         # goals = [goal for goal in solution.task.goals if goal.id in self.goals]
         # TODO: Check that all goals with ID in self.goals were done by the same robot
-        warn("Multi-Robot-Tasks not yet implemented", UserWarning)
+        logging.warning("Multi-Robot-Tasks not yet implemented", UserWarning)
         return True
 
     def to_json_data(self) -> Dict[str, any]:

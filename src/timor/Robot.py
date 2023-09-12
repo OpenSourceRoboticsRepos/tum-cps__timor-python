@@ -8,7 +8,6 @@ import itertools
 from pathlib import Path
 import string
 from typing import Callable, Collection, Dict, List, Optional, Tuple, Union
-from warnings import warn
 
 from hppfcl.hppfcl import CollisionObject, CollisionRequest, CollisionResult, Transform3f, collide
 from matplotlib import colors
@@ -512,7 +511,7 @@ class PinRobot(RobotBase):
 
         Geometric data from pinocchio is no serializeable
         """
-        warn("PICKLE OF ROBOT CLASS DOES EXCLUDE GEOMETRY DATA")
+        logging.warning("PICKLE OF ROBOT CLASS DOES EXCLUDE GEOMETRY DATA")
         d = self.__dict__.copy()
         del d['collision']
         del d['visual']
@@ -605,7 +604,7 @@ class PinRobot(RobotBase):
     @property
     def joint_acceleration_limits(self) -> np.ndarray:
         """Numpy array where arr[0,:] are the lower joint limits and arr[1,:] are the upper acceleration limits."""
-        warn("Acceleration Limits not Implemented for Robots! Set to infinity")
+        logging.warning("Acceleration Limits not Implemented for Robots! Set to infinity")
         return np.ones((self.njoints,), float) * np.inf
 
     @property

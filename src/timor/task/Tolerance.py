@@ -6,7 +6,6 @@ import logging
 import re
 from typing import Collection, Dict, List, Optional, Set, Tuple, Union
 import uuid
-from warnings import warn
 
 import meshcat
 import numpy as np
@@ -506,7 +505,7 @@ class CartesianCylindrical(Cartesian):
         if not all(np.array(r) >= 0):
             raise ValueError("Can only accept positive radius in cylinder coordinates")
         if all(np.array(z) > 0) or all(np.array(z) < 0):
-            warn("Your z tolerances in cylinder coordinates have the same sign. Are you sure you want this?")
+            logging.warning("Your z tolerances in cylinder coordinates have the same sign. Are you sure you want this?")
         if not phi_cyl[0] >= -np.pi and phi_cyl[1] <= np.pi:
             raise ValueError("Phi must be between -pi and pi")
 
