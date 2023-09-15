@@ -139,8 +139,8 @@ class Object(JSONable_mixin):
         geometry_class: Type[Geometry] = _geometry_type2class(geometry.type) 
         parameters = geometry.parameters   
         # if Mesh, parameters needs a extra package_dir 
-        if isinstance(geometry, Mesh):
-            parameters['package_dir'] = geometry.package_dir
+        #if isinstance(geometry, Mesh):
+            #parameters['package_dir'] = geometry.package_dir
         return geometry_class(parameters, pose, geometry.collision_geometry)   
     
     def to_atomic_module(self, object_id: str, collision: Geometry, visual: Geometry, connectors: List[Connector], module_header: ModuleHeader = None) -> AtomicModule:
@@ -160,22 +160,6 @@ class Object(JSONable_mixin):
         parameters_collision = self.obstacle.collision.parameters
         parameters_visual  = self.obstacle.visual.parameters
         
-        # get the package_dir, which is necessary if any obstacle in the task is a Mesh or composed of a Mesh 
-        for geometry in [self.obstacle.collision, self.obstacle.visual]:
-            if isinstance(geometry, Mesh):
-                if geometry == self.obstacle.collision:
-                        parameters_collision['package_dir'] = geometry.package_dir 
-                if geometry == self.obstacle.visual:
-                        parameters_visual['package_dir'] = geometry.package_dir 
-            elif isinstance(geometry, ComposedGeometry):
-                for composing_geometry in geometry.composing_geometries:
-                    if isinstance(composing_geometry, Mesh):
-                        if geometry == self.obstacle.collision:
-                            parameters_collision['package_dir'] = composing_geometry.package_dir 
-                        if geometry == self.obstacle.visual:
-                            parameters_visual['package_dir'] = composing_geometry.package_dir 
-                        break
-                    
         new_collision = _geometry_type2class(self.obstacle.collision.type)(parameters_collision, new_placement) 
         new_visual = _geometry_type2class(self.obstacle.visual.type)(parameters_visual, new_placement)
         self.obstacle = Obstacle(self.obstacle.id, new_collision, new_visual, self.obstacle.name) 
@@ -201,10 +185,10 @@ class Object(JSONable_mixin):
             json_data["mass"] = str(self.mass)
              
         if self.inertia is not None:
-            json_data["inertia"] = self.inertia #array -> to list 
+            json_data["inertia"] = self.inertia 
              
         if self.r_com is not None:
-            json_data["r_com"] = self.r_com.to_json_data() # vector
+            json_data["r_com"] = self.r_com.to_json_data()
              
         json_data["obstacle"] = self.obstacle.to_json_data()
         json_data["state"] = "placed" if self.object_state == ObjectState.placed else "picked"
@@ -212,26 +196,27 @@ class Object(JSONable_mixin):
         return json_data
     
     @classmethod
-    def from_json_data(cls, d: Dict, package_dir: Path): 
+    def from_json_data(cls, d: Dict[str, Union[str, dict]], *args, **kwargs) -> Object:
         """
+        Takes a json geometry specification and returns the according Object.
+        
         The dictionary will be modified in-place until empty (everything was parsed).
-        :param package_dir: Package directory relative to which mesh file paths are defined
         :param d: A dictionary with relevant meta-information
         :return: An instantiated object
         """
         object_id = d['object_id']
         grasp_pose = ToleratedPose.from_json_data(d['grasp_pose'])
-        collision_geometry = Geometry.from_json_data(d['collision'], package_dir=package_dir)
-        visual_geometry = Geometry.from_json_data(d['visual'], package_dir=package_dir) if 'visual' in d else None
+        collision_geometry = Geometry.from_json_data(d['collision'])
+        visual_geometry = Geometry.from_json_data(d['visual']) if 'visual' in d else None
         connectors = [Connector.from_json_data(con) for con in d['connectors']] if 'connectors' in d else None
         mass = float(d['mass'])  if 'mass' in d else None  
-        inertia = d['inertia'] if 'inertia' in d else None  #TODO??
+        inertia = d['inertia'] if 'inertia' in d else None  
         r_com =  Transformation.from_json_data(d.pop('r_com')) if 'r_com' in d else None 
             
         obj = cls(object_id=object_id, grasp_pose=grasp_pose, collision=collision_geometry, visual=visual_geometry, connectors=connectors, mass=mass, inertia=inertia, r_com =r_com)
        
         obj.state = ObjectState.placed if d["state"] == "placed" else ObjectState.picked   
-        obj.obstacle = Obstacle.from_json_data({**d['obstacle'], **{'package_dir': package_dir}})  
+        obj.obstacle = Obstacle.from_json_data(d['obstacle'])
         return obj
     
     def __str__(self) -> str:

@@ -789,6 +789,11 @@ class ModuleAssembly(JSONable_mixin):
             if base_connector.id not in self.free_connectors:
                 raise err.InvalidAssemblyError("The base connector seems to be occupied")
             self._base_connector = base_connector
+            
+        # save initial assembly
+        self._pre_attach_assembly_data = ModuleAssembly.to_json_data(self)
+        self._pre_attach_assembly_data['database'] = ModulesDB.to_json_data(self.db)
+        #self._pre_attach_assembly_data['package_dir'] = self.db._package_dir
 
     @classmethod
     def empty(cls):
@@ -913,6 +918,15 @@ class ModuleAssembly(JSONable_mixin):
 
         return assembly
 
+    @property
+    def pre_attach_assembly_data(self) -> Dict[str, Any]:
+        """ 
+        Returns the pre attach assembly as json data.
+        Database json data is at key 'database'
+        """
+        return self._pre_attach_assembly_data
+    
+    
     @property
     def adjacency_matrix(self) -> np.ndarray:
         """
@@ -1537,6 +1551,38 @@ class ModuleAssembly(JSONable_mixin):
         Returns the connections in a deterministic order, so that the assembly can be hashed and compared.
         """
         return tuple(sorted(self.connections, key=lambda x: tuple(el.id for el in x)))
+
+    def attach_object_to_assembly(self, object) -> int:
+        """
+        Adds the objects module representation to db and assembly to the module with a free connector of type: 'eef'.
+        Raises InvalidAssemblyError incase any of the objects connectors can not be connected to any of the assemblies free connectors.
+        :param object: the Object to be attached
+        :return the new modules index
+        """
+        if self.nModules <= 1:
+            logging.warning(f"While attaching module to robot: module_assembly has only {self.nModules} modules.")
+
+        # iterate over this modules connetors and add module to the first free and matching connector   
+        for con in object.module.available_connectors.values():
+            for free in self.free_connectors.values():
+                if con.type == 'eef' and con.connects(free):
+                    self.db.add(object.module) #add new module to db
+                    index = self.add(new=object.module, new_connector=con.own_id, 
+                                 to=self.module_instances.index(free.parent.in_module), to_connector=free.own_id)  # add new module to assembly
+                    return index
+        raise err.InvalidAssemblyError              
+    
+    #TODO
+    def detach_object_from_assembly(self, object) -> ModuleAssembly:
+        """
+        Returns the pre attach assembly, which is the the initial assembly state, as only one object can be picked/attached at a time.
+        :return new ModuleAssembly without this objects module attached.
+        """
+        data = self.pre_attach_assembly_data
+        #db = ModulesDB.from_json_data(data=data['database'], package_dir=data['package_dir']) 
+        #assembly = ModuleAssembly.from_json_data(d=data, module_db=db) 
+        assembly = ModuleAssembly.from_json_data(d=data) 
+        return assembly
 
     def __eq__(self, other):
         """

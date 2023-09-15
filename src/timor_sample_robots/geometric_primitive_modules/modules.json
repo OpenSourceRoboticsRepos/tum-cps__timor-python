@@ -345,13 +345,13 @@
     {
       "header": {
         "ID": "eef",
-        "name": "Demo EEF",
-        "date": "2022-09-15",
+        "name": "Pick_and_Place_EEF",
+        "date": "2023-07-25",
         "author": [
-          "Jonathan K\u00fclz"
+          "Dominik Garstenauer"
         ],
         "email": [
-          "jonathan.kuelz@tum.de"
+          "dominik.garstenauer@tum.de"
         ],
         "affiliation": [
           "Technical University of Munich"
@@ -370,16 +370,16 @@
           "r_com": [ 0.0, 0.0, 0.0 ],
           "connectors": [
             {
-              "ID": "end-effector",
+              "ID": "eef2obstacle",
               "pose": [
                 [ 1.0, 0.0, 0.0, 0.0 ],
                 [ 0.0, 1.0, 0.0, 0.0 ],
-                [ 0.0, 0.0, 1.0, 0.04 ],
+                [ 0.0, 0.0, 1.0, 0.056], 
                 [ 0.0, 0.0, 0.0, 1.0 ]
               ],
               "gender": "m",
               "type": "eef",
-              "size": []
+              "size": [ 0.08 ]
             },
             {
               "ID": "robot2eef",

@@ -67,13 +67,30 @@ class ConstraintBase(ABC, JSONable_mixin):
         Can be overwritten by children if more complex unpacking needed.
         """
         return cls(**description)
-
+    
+    @staticmethod
+    def partition(constraints: Tuple[ConstraintBase]) -> Tuple[List[ConstraintBase], List[ConstraintBase], GoalOrderConstraint|None]:
+        """
+        Partitions the given constraints in global_constraints (EXCEPT AllGoalsFulfilled, check manually!) and local_constraints, and optionally, if present, the GoalOrderConstraint."""
+        global_constraints = []
+        local_constraints = []
+        goal_order_constraint = None
+        
+        for constraint in constraints:
+            if any(isinstance(constraint, clss) for clss in [CoterminalJointAngles, JointAngles, CollisionFree, SelfCollisionFree, EndEffector, JointLimits]): #should be evaluated over time
+                local_constraints.append(constraint)
+            elif any(isinstance(constraint, clss) for clss in [AlwaysTrueConstraint, GoalsBySameRobot, BasePlacement]):  #can be evaluated in beginning
+                global_constraints.append(constraint)
+            elif isinstance(constraint, GoalOrderConstraint): # should be evaluated at the end
+                goal_order_constraint = constraint   
+                            
+        return global_constraints, local_constraints, goal_order_constraint 
     @abstractmethod
     def is_valid_until(self, solution: Solution.SolutionBase, t: float) -> bool:
         """Should be implemented to check a constraint on a subset of a solution until time t."""
 
     @abstractmethod
-    def fulfilled(self, solution: Solution.SolutionBase) -> bool:
+    def fulfilled(self, solution: Solution.SolutionBase, prev_goal_time: float = 0, goal_time: float= None) -> bool:
         """Main access point to check constraints"""
 
     @abstractmethod
@@ -113,8 +130,8 @@ class AlwaysTrueConstraint(ConstraintBase):
     def is_valid_until(self, solution: Solution.SolutionBase, t: float) -> bool:
         """As the name says, this constraint is always valid"""
         return True
-
-    def fulfilled(self, solution: Solution.SolutionBase) -> bool:
+    
+    def fulfilled(self, solution: Solution.SolutionBase, prev_goal_time: float = 0, goal_time: float= None) -> bool:
         """As the name says, this constraint is always valid"""
         return True
 
@@ -150,7 +167,7 @@ class GoalsBySameRobot(ConstraintBase):
         warn("Multi-Robot-Tasks not yet implemented", UserWarning)
         return True
 
-    def fulfilled(self, solution: Solution.SolutionBase) -> bool:
+    def fulfilled(self, solution: Solution.SolutionBase, prev_goal_time: float = 0, goal_time: float= None) -> bool:
         """Checks the whole solution for all goals specified by this constraint"""
         # goals = [goal for goal in solution.task.goals if goal.id in self.goals]
         # TODO: Check that all goals with ID in self.goals were done by the same robot
@@ -187,7 +204,7 @@ class GoalOrderConstraint(ConstraintBase):
         check_for = tuple(gid for i, gid in enumerate(goal_ids) if gid in self.order and times[t] <= t)
         return check_for == self.order[:len(check_for)]  # Only check until time t
 
-    def fulfilled(self, solution: Solution.SolutionBase) -> bool:
+    def fulfilled(self, solution: Solution.SolutionBase, prev_goal_time: float = 0, goal_time: float= None) -> bool:
         """Every goal specified by this constraint must be fulfilled in the right order"""
         goal_ids, times = map(tuple, zip(*sorted(solution.t_goals.items(), key=lambda x: x[1])))
         return tuple(gid for gid in goal_ids if gid in self.order) == self.order
@@ -214,7 +231,7 @@ class AllGoalsFulfilled(ConstraintBase):
         """Test if all goals can still be fulfilled up to time t."""
         return True
 
-    def fulfilled(self, solution: Solution.SolutionBase) -> bool:
+    def fulfilled(self, solution: Solution.SolutionBase, prev_goal_time: float = 0, goal_time: float= None) -> bool:
         """Check if all goals are fulfilled by this solution."""
         return all(g.achieved(solution) for g in solution.task.goals)
 
@@ -263,7 +280,7 @@ class JointLimits(ConstraintBase):
                     valid = valid and np.all(np.abs(in_solution) <= limits)
         return valid
 
-    def fulfilled(self, solution: Solution.SolutionBase) -> bool:
+    def fulfilled(self, solution: Solution.SolutionBase, prev_goal_time: float = 0, goal_time: float= None) -> bool:
         """Checks the whole solution for all applied joint constraints"""
         valid = True
         for kind, robot_att in zip(self.robot_limit_types, self._robot_attributs):
@@ -342,7 +359,7 @@ class BasePlacement(ConstraintBase):
         """We assume the base placement does not change, so this method makes no sense."""
         raise NotImplementedError("Assuming fixed base for now - use fulfilled method.")
 
-    def fulfilled(self, solution: Solution.SolutionBase) -> bool:
+    def fulfilled(self, solution: Solution.SolutionBase, prev_goal_time: float = 0, goal_time: float= None) -> bool:
         """Checks whether the center of the base is within the defined tolerance."""
         base_placement = solution.robot.placement
         return self.base_pose.valid(base_placement)
@@ -402,9 +419,12 @@ class CoterminalJointAngles(ConstraintBase):
         q = solution.q[solution.get_time_id(t)]
         return self._validate(q)
 
-    def fulfilled(self, solution: Solution.SolutionBase) -> bool:
+    def fulfilled(self, solution: Solution.SolutionBase, prev_goal_time: float = 0, goal_time: float= None) -> bool:
         """Checks whether the given joint angles are within the defined limits in the solution."""
-        return all(self._validate(q) for q in solution.q)
+        if(goal_time is None):
+            goal_time = solution.time_steps.size
+        attributes = solution.q[solution.get_time_id(prev_goal_time):solution.get_time_id(goal_time)]    
+        return all(self._validate(q) for q in attributes)
 
     def to_json_data(self) -> Dict[str, any]:
         """Dumps this constraint to a dictionary"""
@@ -444,9 +464,11 @@ class CollisionFree(ConstraintBase):
         solution.robot.update_configuration(q)
         return not solution.robot.has_collisions(solution.task)
 
-    def fulfilled(self, solution: Solution.SolutionBase) -> bool:
+    def fulfilled(self, solution: Solution.SolutionBase, prev_goal_time: float = 0, goal_time: float= None) -> bool:
         """Evaluates the whole solution for collision-freeness."""
-        return all(self.is_valid_until(solution, t) for t in solution.time_steps)
+        if(goal_time is None):
+            goal_time = solution.time_steps.size
+        return all(self.is_valid_until(solution, t) for t in solution.time_steps[prev_goal_time:goal_time])
 
     def to_json_data(self) -> Dict:
         """Dumps this constraint to a dictionary"""
@@ -524,9 +546,11 @@ class EndEffector(ConstraintBase):
             return True
         return self.pose.valid(solution.robot.fk())
 
-    def fulfilled(self, solution: Solution.SolutionBase) -> bool:
+    def fulfilled(self, solution: Solution.SolutionBase, prev_goal_time: float = 0, goal_time: float= None) -> bool:   
         """Evaluates the whole solution for obeying the eef constraint."""
-        return all(self.is_valid_until(solution, t) for t in solution.time_steps)
+        if(goal_time is None):
+            goal_time = solution.time_steps.size
+        return all(self.is_valid_until(solution, t) for t in solution.time_steps[prev_goal_time:goal_time])
 
     def to_json_data(self) -> Dict[str, any]:
         """Dumps this constraint to a dictionary."""

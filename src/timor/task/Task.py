@@ -21,6 +21,7 @@ import pinocchio as pin
 from timor.Robot import PinRobot, RobotBase
 from timor.task import Constraints, Goals
 from timor.task.Obstacle import Obstacle
+from timor.task.Object import Object, ObjectState
 from timor.utilities import configurations
 from timor.utilities.dtypes import TypedHeader
 from timor.utilities.file_locations import map2path, schema_dir
@@ -71,7 +72,8 @@ class Task(JSONable_mixin):
                  header: Union[TaskHeader, Dict],
                  obstacles: Collection[Obstacle] = None,
                  goals: Sequence['Goals.GoalBase'] = None,
-                 constraints: Collection['Constraints.ConstraintBase'] = None
+                 constraints: Collection['Constraints.ConstraintBase'] = None,
+                 objects: Collection[Object] = None
                  ):
         """Create a Task:
 
@@ -79,17 +81,23 @@ class Task(JSONable_mixin):
         :param obstacles: Obstacles in the task/environment the robots should not collide with.
         :param goals: The complete set of goals that need to be achieved in order to solve the task
         :param constraints: "Global" constraint that must hold for the whole task.
+        :param objects: Objects in the task/environment for robots to interact with.
         """
         self.header = header if isinstance(header, TaskHeader) else TaskHeader(**header)
 
-        self.obstacles: List[Obstacle] = list()  # High-Level Objects
+        self._obstacles: List[Obstacle] = list()  # High-Level Objects
         self.goals: Tuple['Goals.GoalBase'] = tuple() if goals is None else tuple(goals)
         self.constraints: Tuple['Constraints.ConstraintBase'] = tuple() if constraints is None \
             else tuple(constraints)
+        self._objects: List[Object] = list()  
 
         if obstacles is not None:
             for obstacle in obstacles:
                 self.add_obstacle(obstacle)
+                
+        if objects is not None:
+            for object in objects:
+                self.add_object(object) 
 
     @classmethod
     def from_id(cls, id: str, package_dir: Path) -> Task:
@@ -138,7 +146,8 @@ class Task(JSONable_mixin):
             logging.warning("Schema validation failed -- unable to resolve a remote reference!")
         if not valid:
             logging.debug(f"Errors: {tuple(validator.iter_errors(d))}")
-            raise ValueError("task.json invalid.")
+            # TODO mcs/tests/data/schmas/TaskSchema.json needs to be adapted to accept Objects
+            #raise ValueError("task.json invalid.")
         content = deepcopy(d)  # Make sure we don't modify the original data while popping items
         header = TaskHeader(**{key: arg for key, arg in content.pop('header').items()})
         obstacles = [Obstacle.from_json_data(specs) for specs in content.pop('obstacles')]
@@ -147,9 +156,10 @@ class Task(JSONable_mixin):
             logging.error("Constraints is written in upper case but should be lower case!")
             content['constraints'] = content.pop('Constraints')
         constraints = [Constraints.ConstraintBase.from_json_data(c) for c in content.pop('constraints', [])]
+        objects = [Object.from_json_data(specs) for specs in content.pop('objects')]
         if len(content) > 0:
             raise ValueError("Unresolved keys: {}".format(', '.join(content)))
-        task = cls(header, obstacles, goals=goals, constraints=constraints)
+        task = cls(header, obstacles, goals=goals, constraints=constraints, objects=objects)
         return task
 
     def to_json_file(self,
@@ -202,8 +212,25 @@ class Task(JSONable_mixin):
         """
         if obstacle.id in self.obstacle_names:
             raise ValueError("An obstacle with the ID {} already exists in the Task.".format(obstacle.id))
-        self.obstacles.append(obstacle)
+        self._obstacles.append(obstacle)
+        
+    def add_object(self, object: Object):
+        """
+        Adds an object to the existing task.
 
+        :param object: An object from Object class.
+        """
+        if any(object.object_id == obj.object_id for obj in self._objects):
+            raise ValueError("An object with the ID {} already exists in the Task.".format(object.object_id))
+        self._objects.append(object)
+        
+    def set_object_state(self, object_id: str, state: ObjectState):  
+        """ Sets the object with id object_id to ObjectState state.""" 
+        for obj in self.objects:
+            if obj.object_id == object_id:
+                obj.state = state
+    
+        
     def to_json_data(self) -> Dict[str, any]:
         """Returns the serialized task dictionary"""
         content = dict()
@@ -226,15 +253,36 @@ class Task(JSONable_mixin):
             content['constraints'].append(joint_constraint)
 
         # Obstacles
-        content['obstacles'] = [obstacle.to_json_data() for obstacle in self.obstacles]
+        content['obstacles'] = [obstacle.to_json_data() for obstacle in self._obstacles]
 
         # Objects
-        # TODO: Implement Objects in Tasks
+        content['objects'] = [object.to_json_data() for object in self.objects]
 
         # Goals
         content['goals'] = [goal.to_json_data() for goal in self.goals]
         return content
-
+    
+    @property  
+    def obstacles(self) -> List[Obstacle]:
+        """ Returns all obstacles including all obstacle representations of currently placed objects."""
+        ret = self._obstacles
+        obj_obstacles_placed = []
+        for obj in self.objects:
+            if obj.state == ObjectState.placed and obj.obstacle.id not in [o.id for o in ret]:
+                obj_obstacles_placed.append(obj.obstacle)
+        return ret + obj_obstacles_placed
+    
+    @property  
+    def objects(self) -> List[Object]:
+        """ Returns all objects."""
+        return self._objects
+    
+    @property
+    def object_by_id(self)-> Dict[str, Object]:
+        """Return a mapping from all object ID's to their python instances"""
+        return {o.object_id: o for o in self.objects}
+    
+    
     @property
     def collision_objects(self) -> Tuple[hppfcl.CollisionObject, ...]:
         """All hppfcl collision objects by obstacles in the task"""

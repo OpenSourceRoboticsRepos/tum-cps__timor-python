@@ -6,9 +6,12 @@ import numpy as np
 
 from timor.Robot import RobotBase
 from timor.task import Constraints, Goals
+from timor import ModuleAssembly
 from timor.task.Task import Task
 from timor.utilities.trajectory import Trajectory
+import timor.utilities.errors as err
 
+from timor.task.Object import Object
 
 class TrajectoryPlanner:
     """
@@ -23,6 +26,7 @@ class TrajectoryPlanner:
     def __init__(self,
                  task: Task,
                  robot: Optional[RobotBase] = None,
+                 module_assembly: Optional[ModuleAssembly] = None,
                  trajectory_resolution: float = .01,
                  trajectory_acceleration_time: float = 2.5,
                  timeout: float = float('inf'),
@@ -34,6 +38,7 @@ class TrajectoryPlanner:
         """
         self._task: Task = task
         self._robot: Optional[RobotBase] = robot
+        self._module_assembly: Optional[ModuleAssembly] = module_assembly
         self._evaluated: bool = False  # Indicator whether current task has been evaluated using current robot
         self.timeout: float = timeout
         self.trajectory_resolution = trajectory_resolution
@@ -78,6 +83,16 @@ class TrajectoryPlanner:
         self.maximum_speed = np.min(new_robot.joint_velocity_limits)
         self._evaluated = False
         self._robot = new_robot
+        
+    @property
+    def module_assembly(self) -> Optional[ModuleAssembly]:
+        """Default getter"""
+        return self._module_assembly
+
+    @module_assembly.setter
+    def module_assembly(self, new_module_assembly: ModuleAssembly):
+        """Default setter"""
+        self._module_assembly = new_module_assembly
 
     def _set_base(self):
         """Don't optimize, but just take the center of the possible space the base can be placed into"""
@@ -107,6 +122,7 @@ class TrajectoryPlanner:
         q_start = np.expand_dims(self.robot.q, 0)
         q_previous = q_start
         goal_traj = {-1: q_start}
+        
         for goal_id in goal_order:  # Find places where goals are fulfilled
             goal = self.task.goals_by_id[goal_id]
             if not isinstance(goal, Goals.At):
@@ -114,8 +130,23 @@ class TrajectoryPlanner:
             time_limit_per_goal = min(self.timeout - (time() - t0), self.time_limit_per_goal)
             q_previous = self._solve_reach_goal(goal_id, q_previous, time_limit_per_goal)
             goal_traj[goal_id] = q_previous.copy()
-
-        trajectory = Trajectory(t=np.asarray((0,)), q=q_start)
+            
+            # if Pick set the robot with picked up object 
+            if isinstance(goal, Goals.Pick):
+                object: Object = self.task.object_by_id[goal.objectID]
+                try:
+                    self.module_assembly.attach_object_to_assembly(object) 
+                except err.InvalidAssemblyError:
+                    logging.warning("While solving Goal Pick, the attach to robot failed! Invalid connection provided / connectors do not match.")
+                self.robot = self.module_assembly.to_pin_robot(base_placement=self.robot._base_placement)
+                
+            # if Place set the robot without object 
+            if isinstance(goal, Goals.Place): 
+                object: Object = self.task.object_by_id[goal.objectID]
+                self.module_assembly = self.module_assembly.detach_object_from_assembly(object) 
+                self.robot = self.module_assembly.to_pin_robot(base_placement=self.robot._base_placement)
+                
+        trajectory = Trajectory(t=np.asarray((0,)), q=q_start) 
 
         for goal_id in goal_order:
             q_previous = np.expand_dims(trajectory.q[-1], 0)
@@ -140,7 +171,7 @@ class TrajectoryPlanner:
                                               qd_max=self.maximum_speed,
                                               qdf=dq_end)
 
-            if type(self.task.goals_by_id[goal_id]) is Goals.Reach:
+            if isinstance(goal, (Goals.Reach, Goals.Place, Goals.Pick)):  
                 traj = traj + Trajectory.stationary(time=0.1, q=traj.q[-1, :])
             traj.goal2time[goal_id] = traj.t[-1]
 
@@ -157,7 +188,7 @@ class TrajectoryPlanner:
         Returns a nxnDoF path to go to next goal; PTP movements between path's via points should be collision free
         (at least with the OMPL planner)
 
-        :param goal_id: At or Reach goal to plan a path to
+        :param goal_id: At or Reach or Pick or Place goal to plan a path to
         :param q_previous: robot configuration to start planning the path to the goal from
         :param time_limit: custom time limit for this goal
         :return: path with n steps for each of robot.DoF's joints
