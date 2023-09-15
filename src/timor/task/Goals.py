@@ -16,7 +16,8 @@ from timor.utilities.jsonable import JSONable_mixin
 import timor.utilities.logging as logging
 from timor.utilities.tolerated_pose import ToleratedPose
 from timor.utilities.trajectory import Trajectory
-
+from timor.utilities.transformation import Transformation
+import timor.utilities.errors as err
 
 class GoalBase(ABC, JSONable_mixin):
     """The base implementation for a task goal."""
@@ -49,7 +50,11 @@ class GoalBase(ABC, JSONable_mixin):
             'ReturnTo': ReturnTo,
             'returnTo': ReturnTo,
             'pause': Pause,
-            'follow': Follow
+            'follow': Follow,
+            'pick' : Pick,
+            'Pick' : Pick,
+            'place' : Place,
+            'Place' : Place
         }
         class_ref = type2class[description['type']]
 
@@ -547,3 +552,177 @@ class Follow(GoalWithDuration):
         return self.constraints == other.constraints \
             and self._duration == other._duration \
             and self.trajectory == other.trajectory
+
+
+class Pick(Reach):
+    """Goal Pick moves to an object at goalPose and picks it up by adding it to the robot and removing the objects obstacle representation from the task."""
+    
+    def __init__(self,
+                 ID: str,
+                 goalPose: ToleratedPose,
+                 velocity_tolerance: Tolerance.ToleranceBase = Tolerance.Abs6dPoseTolerance.default(),
+                 constraints: List[Constraints.ConstraintBase] = None,
+                 objectID: str = None
+                 ):
+        """
+        :param ID: The id of the goal. This is used to identify the goal in the solution.
+        :param goal_pose: The goal pose, in this case it should be the object's pose, to be reached. 
+        :param velocity_tolerance: Defines the velocity tolerance for v_desired.
+        :param constraints: A list of constraints that need to be satisfied for the goal to be achieved.
+        :param objectID: The id of the object to be picked up.
+        """
+        super().__init__(ID, goalPose, velocity_tolerance, constraints)
+        self.objectID = objectID
+        if objectID is None:
+            raise ValueError("You need to specify a objectID! objectID is None.")
+
+    @classmethod
+    def from_json_data(cls, d: Dict[str, any]):
+        """Loads the pick goal to a dictionary description."""
+        return cls(
+            ID=d['ID'],
+            goalPose=ToleratedPose.from_json_data(d['goalPose']),
+            velocity_tolerance=Tolerance.Abs6dPoseTolerance.default(),
+            constraints=[Constraints.ConstraintBase.from_json_data(c) for c in d.get('constraints', [])],
+            objectID=d['objectID']
+        )
+
+    def to_json_data(self) -> Dict[str, any]:
+        """Dumps the pick goal to a dictionary description."""
+        return {
+            'ID': self.id,
+            'type': 'pick',
+            'constraints': self._constraints_serialized(),
+            'goalPose': self.goal_pose.to_json_data(),
+            'objectID': self.objectID
+        }
+
+    def _achieved(self, solution: task.Solution.SolutionBase, t_goal: float, idx_goal: int) -> bool:
+        """
+        Returns true, if reach goal is fulfiled at time t and the robots pose is close to the objects pose grasp pose and has a compatible size, type, 
+        and gender to the picked object(:= the eef-connector connects to any obj_con) and the object to be picked up has ObjectState placed.
+        """
+        reach_achieved = super()._achieved(solution, t_goal, idx_goal)
+        if not reach_achieved:
+            logging.debug("Reach Goal was not achieved.")
+            return False
+        
+        object: task.Object.Object = solution.task.object_by_id[self.objectID]
+        
+        # check if robot is close to the grasp pose
+        if not object.grasp_pose.valid(solution.tcp_pose_at(t_goal)) or not object.state == task.Object.ObjectState.placed:  
+            logging.warning(f"Pick failed.")
+            return False
+        else:    
+            try:
+                # attach object to assembly, the check if any connectors are matching is caught by InvalidAssemblyError
+                solution.module_assembly.attach_object_to_assembly(object)
+            except err.InvalidAssemblyError:
+                logging.warning("Object could not be attached to assembly, connectors do not match with free connectors of assembly")
+                return False
+                
+            # set the object state as picked (is done via task, so the solutions pointers are still correct)
+            solution.task.set_object_state(object.object_id, task.Object.ObjectState.picked)
+            
+            # update the robots configuration to make the assembly changes visible 
+            new_configuration = solution.module_assembly.to_pin_robot(base_placement=solution._base_pose).configuration 
+            solution.robot.update_configuration(new_configuration) 
+            return True
+
+    def __eq__(self, other):
+        """Pick goals are same if they have the same constraints, velocity, desired pose, and objectID."""
+        if not isinstance(other, Pick):
+            return NotImplemented
+        return super().__eq__(other) and self.objectID == other.objectID
+ 
+      
+    
+class Place(Reach):
+    """Goal place moves an object that is attached to the robot to the goalPose and removes it from the robot."""
+   
+    def __init__(self,
+                 ID: str,
+                 goalPose: ToleratedPose,
+                 velocity_tolerance: Tolerance.ToleranceBase = Tolerance.Abs6dPoseTolerance.default(),
+                 constraints: List[Constraints.ConstraintBase] = None,
+                 objectID: str = None
+                 ):
+        """
+        :param ID: The id of the goal. This is used to identify the goal in the solution.
+        :param goalPose: The goal pose to be reached, in this case the pose of where you want to place the object.
+        :param velocity_tolerance: Defines the velocity tolerance for v_desired.
+        :param constraints: A list of constraints that need to be satisfied for the goal to be achieved.
+        :param objectID: The id of the object to be placed.
+        """
+        super().__init__(ID, goalPose, velocity_tolerance, constraints)
+        self.objectID = objectID
+        if objectID is None:
+            raise ValueError("You need to specify a objectID! objectID is None.")
+
+    @classmethod
+    def from_json_data(cls, d: Dict[str, any]):
+        """Loads the place goal to a dictionary description."""
+        return cls(
+            ID=d['ID'],
+            goalPose=ToleratedPose.from_json_data(d['goalPose']),
+            velocity_tolerance=Tolerance.Abs6dPoseTolerance.default(),
+            constraints=[Constraints.ConstraintBase.from_json_data(c) for c in d.get('constraints', [])],
+            objectID=d['objectID']
+        )
+
+    def to_json_data(self) -> Dict[str, any]:
+        """Dumps the place goal to a dictionary description."""
+        return {
+            'ID': self.id,
+            'type': 'place',
+            'constraints': self._constraints_serialized(),
+            'goalPose': self.goal_pose.to_json_data(),
+            'objectID': self.objectID
+        }
+
+    def _achieved(self, solution: task.Solution.SolutionBase, t_goal: float, idx_goal: int) -> bool:
+        """
+        Returns true, iff the robot holds the object, reach(goalPose, x) is fulfilled and the object is successfully detached from the robot and the object to be placed has ObjectState picked.
+        (The check if the robot holds the object can currently not be performed if the assembly is created with ModuleAssembly.from_monolithic_robot(), as it results in one module for the whole assembly.)
+        """
+        reach_achieved = super()._achieved(solution, t_goal, idx_goal)
+        if not reach_achieved:
+            logging.debug("Reach of Place goal not achieved!")
+            return False
+        
+        object: task.Object.Object = solution.task.object_by_id[self.objectID]
+        
+        # check that object is currently picked up
+        if object.state != task.Object.ObjectState.picked:
+            logging.debug(f"Place failed. State is {object.state}, should be picked.")
+            return False
+        
+        # TODO: the check that the robot holds the object doesnt work when the solution's assembly is given with .from_monolithic_robot(robot), as it is only one module in the assembly then
+        if solution.module_assembly.nModules > 1:
+            if object.module not in solution.module_assembly.module_instances:
+                logging.debug(f"Module: {object.module.id} of object is not in the solutions module_assembly!")
+                return False
+        else: 
+            logging.warning(f"Check if the robot holds the object will not be perfomed because robot assembly has only {solution.module_assembly.nModules} modules. Are you using ModuleAssembly.from_monolithic_robot() for the solution's assembly?")
+        
+        # remove object's module from assembly and update it
+        solution.module_assembly = solution.module_assembly.detach_object_from_assembly(object)
+        
+        # set object as placed (is done via task, so the solutions pointers are still correct)
+        solution.task.set_object_state(object.object_id, task.Object.ObjectState.placed)
+        
+        # set the obstacles pose to the goal pose, but keep all original rotations 
+        placement = Transformation.from_roto_translation(object.collision.placement.rotation, self.goal_pose.nominal.translation) 
+        object.update_obstacle_placement(placement) 
+        
+        # update the robots configuration to make the assembly changes visible 
+        new_configuration = solution.module_assembly.to_pin_robot(base_placement=solution._base_pose).configuration 
+        solution.robot.update_configuration(new_configuration) 
+        
+        return True 
+    
+    def __eq__(self, other):
+        """Place goals are same if they have the same constraints, velocity, desired pose, and objectID."""
+        if not isinstance(other, Place):
+            return NotImplemented
+        return super().__eq__(other) and self.objectID == other.objectID
