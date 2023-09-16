@@ -31,7 +31,6 @@ class ObjectState(Enum):
 
 class Object(JSONable_mixin): 
     """
-    Object as described in Cobra documentation as Draft features.
     A robot is able to interact with an object, by picking and placing it. An object contains an obstacle and a module, representing its two states: picked and placed.
     """
 
@@ -39,8 +38,7 @@ class Object(JSONable_mixin):
     ROT_X = Transformation.from_rotation(rotX(np.pi)[:3, :3])
     diameter = 80 / 1000  # the diameter of generic_primitive_modules links [m]
     
-    def __init__(self, object_id: str, grasp_pose: ToleratedPose, collision: Geometry, visual: Geometry = None, connectors: Iterable[Connector] = None, 
-                 mass: float = 0, inertia: pin.Inertia = None, r_com: Transformation = None):  
+    def __init__(self, object_id: str, grasp_pose: ToleratedPose, collision: Geometry, visual: Geometry = None, connectors: Iterable[Connector] = None, inertia: pin.Inertia = pin.Inertia(0, np.zeros(3), np.zeros((3, 3)))):  
         """Generate an Object:
 
         :param object_id: Unique identifier.
@@ -48,9 +46,7 @@ class Object(JSONable_mixin):
         :param collision: The collision geometry of the object.
         :param visual: The visual geometry of the object. Defaults to the collision geometry.
         :param connectors: The connectors used for the Module representation of the object. Default connectors work with six_axis_robot from geometric_primitive_modules.
-        :param mass: optional mass as float.
         :param inertia: optional given as the matrix in the center of mass of the object in a frame aligned with the axis of the object.
-        :param r_com: optional center of mass.
         """
         self._object_id = object_id 
         self._grasp_pose = grasp_pose
@@ -64,9 +60,7 @@ class Object(JSONable_mixin):
                     size=[self.diameter])
             for i in range(2))
         self.connectors = connectors if connectors is not None else default_connectors
-        self.mass = mass 
-        self.inertia: pin.Inertia = inertia
-        self.r_com = r_com 
+        self.inertia: pin.Inertia = inertia 
         
         #further variables
         self.now = datetime.now()
@@ -98,7 +92,7 @@ class Object(JSONable_mixin):
                 # TODO BUG: objects module is wrongly rotated by 180deg around Z - thats why we rotate it here
                 pose = pose @ rotZ(np.pi) 
                 collision_and_visual.append(self.__new_geometry_with_pose__(geometry, pose)) 
-        self._module: AtomicModule = self.to_atomic_module(self.object_id, collision_and_visual[0], collision_and_visual[1], self.connectors) 
+        self._module: AtomicModule = self.to_atomic_module(self.object_id, collision_and_visual[0], collision_and_visual[1], self.connectors, self.inertia) 
         
     @property
     def object_id(self):
@@ -111,6 +105,16 @@ class Object(JSONable_mixin):
     @property
     def module(self):
         return self._module
+    
+    @property
+    def mass(self) -> float:
+        """The mass of the body in [kg]"""
+        return self.inertia.mass
+    
+    @property
+    def r_com(self):
+        """The center of mass."""
+        return self.inertia.lever
     
     @property
     def state(self):
@@ -143,7 +147,7 @@ class Object(JSONable_mixin):
             #parameters['package_dir'] = geometry.package_dir
         return geometry_class(parameters, pose, geometry.collision_geometry)   
     
-    def to_atomic_module(self, object_id: str, collision: Geometry, visual: Geometry, connectors: List[Connector], module_header: ModuleHeader = None) -> AtomicModule:
+    def to_atomic_module(self, object_id: str, collision: Geometry, visual: Geometry, connectors: List[Connector], inertia, module_header: ModuleHeader = None) -> AtomicModule:
         """Creates the module for the current object. Module header is optional, if noone specified default one is used."""
         default_module_header = ModuleHeader(ID='ModuleOf' + object_id,
                                     name='obstacleToModule',
@@ -152,7 +156,7 @@ class Object(JSONable_mixin):
                                     email=['dominik.garstenauer@tum.de'],
                                     affiliation=['Technical University of Munich'])
         module_header = module_header if module_header is not None else default_module_header
-        body = Body(object_id, collision, visual, connectors)  
+        body = Body(object_id, collision, visual, connectors, inertia=inertia)  
         return AtomicModule(module_header, [body])
 
     def update_obstacle_placement(self, new_placement: Transformation):  
@@ -182,13 +186,13 @@ class Object(JSONable_mixin):
             json_data["connectors"] = [con.to_json_data() for con in sorted(self.connectors, key=lambda con: con.id)]
             
         if self.mass is not None:
-            json_data["mass"] = str(self.mass)
+            json_data["mass"] = self.mass
              
         if self.inertia is not None:
-            json_data["inertia"] = self.inertia 
+            json_data["inertia"] = self.inertia.inertia.tolist()
              
         if self.r_com is not None:
-            json_data["r_com"] = self.r_com.to_json_data()
+            json_data["r_com"] = self.inertia.lever.tolist()
              
         json_data["obstacle"] = self.obstacle.to_json_data()
         json_data["state"] = "placed" if self.object_state == ObjectState.placed else "picked"
@@ -209,11 +213,11 @@ class Object(JSONable_mixin):
         collision_geometry = Geometry.from_json_data(d['collision'])
         visual_geometry = Geometry.from_json_data(d['visual']) if 'visual' in d else None
         connectors = [Connector.from_json_data(con) for con in d['connectors']] if 'connectors' in d else None
-        mass = float(d['mass'])  if 'mass' in d else None  
-        inertia = d['inertia'] if 'inertia' in d else None  
-        r_com =  Transformation.from_json_data(d.pop('r_com')) if 'r_com' in d else None 
+        inertia = pin.Inertia(float(d.pop('mass')),
+                              np.array(d.pop('r_com'), dtype=float),
+                              np.asarray(d.pop('inertia'), dtype=float))
             
-        obj = cls(object_id=object_id, grasp_pose=grasp_pose, collision=collision_geometry, visual=visual_geometry, connectors=connectors, mass=mass, inertia=inertia, r_com =r_com)
+        obj = cls(object_id=object_id, grasp_pose=grasp_pose, collision=collision_geometry, visual=visual_geometry, connectors=connectors, inertia=inertia)
        
         obj.state = ObjectState.placed if d["state"] == "placed" else ObjectState.picked   
         obj.obstacle = Obstacle.from_json_data(d['obstacle'])
@@ -237,9 +241,7 @@ class Object(JSONable_mixin):
         cpy = self.__class__(object_id= deepcopy(self._object_id), grasp_pose=deepcopy(self.grasp_pose), collision= deepcopy(self.collision))
         cpy.visual = deepcopy(self.visual)
         cpy.connectors = [deepcopy(c) for c in self.connectors]
-        cpy.mass = deepcopy(self.mass)
         cpy.inertia = deepcopy(self.inertia)
-        cpy.r_com = deepcopy(self.r_com)
         # further variables
         cpy.object_state = deepcopy(self.object_state)
         cpy.state = deepcopy(self.state)
