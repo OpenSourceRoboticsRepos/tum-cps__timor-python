@@ -20,7 +20,7 @@ from timor.task.Obstacle import Obstacle
 from timor.task.Constraints import *
 from timor.utilities.transformation import Transformation
 from timor.utilities.tolerated_pose import ToleratedPose
-from timor.utilities.spatial import rotZ, rotY, rotX
+from timor.utilities.spatial import rotZ, rotY
 from timor.task.Task import Task, TaskHeader
 from timor.task.Goals import *
 from timor.task.Obstacle import Obstacle
@@ -28,7 +28,8 @@ from timor.utilities.prebuilt_robots import get_six_axis_assembly
 
 from mcs.optimize.Sampler import *
 from timor.task.Object import Object
-from mcs.MRRBenchmarkGeneration.TrajectoryPlanner import TrajectoryPlanner
+from timor.TrajectoryPlanner import TrajectoryPlanner
+
 
 class AssemblyMode(Enum):
     """Represents possible assembly modes: assembly or disassembly."""
@@ -337,7 +338,7 @@ class TaskBoard(abc.ABC):
             goals = self._create_goals_for_obstacle(object, pick_pos=object.grasp_pose.nominal.translation, place_pos=self.tb_positions[object.object_id])
         else:    
             # we want to create a goal that picks the object from the correct tb position (grasp pose) and places it at the kit_tray 
-            (x, y, z) = self.kit_tray_positions[object.object_id]
+            (x, y, _) = self.kit_tray_positions[object.object_id]
             goals = self._create_goals_for_obstacle(object, pick_pos=object.grasp_pose.nominal.translation, place_pos=(x,y,0))
         # add constraints, BasePlacement only if base_placement is set
         constraints = [GoalOrderConstraint([goal.id for goal in goals]), AllGoalsFulfilled()] 
@@ -376,7 +377,7 @@ class TaskBoard(abc.ABC):
                 # If not, increase the guess for PS
                 PS_guess += delta
     
-    def task_with_all_objects(self) -> Task: 
+    def task_with_all_objects_and_goals(self) -> Task: 
         """ :returns a Task containing all objects and goals from this TB."""
         goals = []
         obstacle_list = [self.obstacle_tb, self.obstacle_kittray]

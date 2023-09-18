@@ -599,7 +599,7 @@ class Pick(Reach):
 
     def _achieved(self, solution: task.Solution.SolutionBase, t_goal: float, idx_goal: int) -> bool:
         """
-        Returns true, if reach goal is fulfiled at time t and the robots pose is close to the objects pose grasp pose and has a compatible size, type, 
+        Returns true, if reach goal is fulfiled at time t and the robots pose is close to the objects pose grasp pose and has a compatible size, type ('eef'), 
         and gender to the picked object(:= the eef-connector connects to any obj_con) and the object to be picked up has ObjectState placed.
         """
         reach_achieved = super()._achieved(solution, t_goal, idx_goal)
@@ -610,12 +610,12 @@ class Pick(Reach):
         object: task.Object.Object = solution.task.object_by_id[self.objectID]
         
         # check if robot is close to the grasp pose
-        if not object.grasp_pose.valid(solution.tcp_pose_at(t_goal)) or not object.state == task.Object.ObjectState.placed:  
+        if not object.grasp_pose.valid(solution.tcp_pose_at(t_goal)) or not object.state == task.Object.ObjectState.placed: 
             logging.warning(f"Pick failed.")
             return False
         else:    
             try:
-                # attach object to assembly, the check if any connectors are matching is caught by InvalidAssemblyError
+                # the check if any connectors are matching and are of type 'eef' done by this method and caught by InvalidAssemblyError
                 solution.module_assembly.attach_object_to_assembly(object)
             except err.InvalidAssemblyError:
                 logging.warning("Object could not be attached to assembly, connectors do not match with free connectors of assembly")

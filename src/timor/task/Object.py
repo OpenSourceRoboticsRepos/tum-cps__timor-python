@@ -15,7 +15,7 @@ from timor.Geometry import ComposedGeometry, Geometry, _geometry_type2class
 from timor.Module import AtomicModule, ModuleHeader
 from timor.task.Obstacle import Obstacle
 from timor.task.Constraints import *
-from timor.Bodies import Body, Connector, Gender
+from timor.Bodies import Body, Connector, Gender, ConnectorSet
 
 from timor.utilities.jsonable import JSONable_mixin
 from timor.utilities.transformation import Transformation
@@ -59,7 +59,7 @@ class Object(JSONable_mixin):
                     connector_type='default' if i == 0 else 'eef', 
                     size=[self.diameter])
             for i in range(2))
-        self.connectors = connectors if connectors is not None else default_connectors
+        self.connectors = ConnectorSet(connectors) if connectors is not None else ConnectorSet(default_connectors)
         self.inertia: pin.Inertia = inertia 
         
         #further variables
@@ -147,7 +147,7 @@ class Object(JSONable_mixin):
             #parameters['package_dir'] = geometry.package_dir
         return geometry_class(parameters, pose, geometry.collision_geometry)   
     
-    def to_atomic_module(self, object_id: str, collision: Geometry, visual: Geometry, connectors: List[Connector], inertia, module_header: ModuleHeader = None) -> AtomicModule:
+    def to_atomic_module(self, object_id: str, collision: Geometry, visual: Geometry, connectors, inertia, module_header: ModuleHeader = None) -> AtomicModule:
         """Creates the module for the current object. Module header is optional, if noone specified default one is used."""
         default_module_header = ModuleHeader(ID='ModuleOf' + object_id,
                                     name='obstacleToModule',
