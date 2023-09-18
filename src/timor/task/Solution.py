@@ -381,9 +381,6 @@ class SolutionBase(abc.ABC, JSONable_mixin):
                 
             animation(module_assembly.robot, q_new, 1 / fps, visualizer=viz)  
             
-            # used to show tcp of robot -  # TODO remove
-            module_assembly.robot.fk(kind='tcp').visualize(viz, name='tcp', scale=.3)
-            
             input(f"Currently showing visualization of goal '{self.get_goal_id_for_time(goal_time)}' until {goal_time_inclusive}s. Press any key to continue...")
             goal_time_prev = goal_time_inclusive 
             viz.clean()
