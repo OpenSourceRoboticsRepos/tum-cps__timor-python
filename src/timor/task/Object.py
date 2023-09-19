@@ -52,9 +52,11 @@ class Object(JSONable_mixin):
         self._grasp_pose = grasp_pose
         self.collision: Geometry = collision
         self.visual: Geometry = visual if visual is not None else collision
+        # z_grasp - z_obj is the true z dimension of the object, which is where the female connector should be (at the top of the object). Z rotation is used to match rotation of our objects&goals
+        default_connector_f_pose = Transformation.from_translation([0, 0, self.grasp_pose.nominal.translation[2] - self.collision.placement.translation[2]]) @ rotZ(np.pi) 
         default_connectors = (
             Connector('Connector_for_' + 'ModuleOf' + self.object_id + ('_M' if i == 0 else '_F'),
-                    body2connector=self.ROT_X if i == 0 else Transformation.from_translation([0, 0, self.grasp_pose.nominal.translation[2]]), 
+                    body2connector=self.ROT_X if i == 0 else default_connector_f_pose, 
                     gender=Gender.m if i == 0 else Gender.f,
                     connector_type='default' if i == 0 else 'eef', 
                     size=[self.diameter])
@@ -78,19 +80,12 @@ class Object(JSONable_mixin):
                 # set pose for evey composed geometry
                 for composed_geometry in geometry.composing_geometries:
                     # keep the rotation of the composed_geometry and 
-                    (_,_,z_obj) = geometry.placement.translation
-                    pose = Transformation.from_roto_translation(composed_geometry.placement.rotation, [0, 0, z_obj]) 
-                    # TODO BUG: objects module is wrongly rotated by 180deg around Z - thats why we rotate it here
-                    pose = pose @ rotZ(np.pi) 
+                    pose = Transformation.from_roto_translation(composed_geometry.placement.rotation, [0, 0, 0]) 
                     new_geometries.append(self.__new_geometry_with_pose__(composed_geometry, pose))
                 collision_and_visual.append(ComposedGeometry(new_geometries))
             else:
-                # TODO BUG:  tcp of robot is wrong when object is not being picked up from 0,0,0 but 0,0,z. tcp is still at z=0, not z=z
-                (_,_,z_obj) = geometry.placement.translation
                 # keep the rotation of the geometry  
-                pose = Transformation.from_roto_translation(geometry.placement.rotation, [0, 0, z_obj])
-                # TODO BUG: objects module is wrongly rotated by 180deg around Z - thats why we rotate it here
-                pose = pose @ rotZ(np.pi) 
+                pose = Transformation.from_roto_translation(geometry.placement.rotation, [0, 0, 0]) 
                 collision_and_visual.append(self.__new_geometry_with_pose__(geometry, pose)) 
         self._module: AtomicModule = self.to_atomic_module(self.object_id, collision_and_visual[0], collision_and_visual[1], self.connectors, self.inertia) 
         

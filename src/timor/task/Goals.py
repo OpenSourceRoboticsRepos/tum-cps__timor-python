@@ -712,6 +712,7 @@ class Place(Reach):
         solution.task.set_object_state(object.object_id, task.Object.ObjectState.placed)
         
         # set the obstacles pose to the goal pose, but keep all original rotations 
+        #placement = Transformation.from_roto_translation(object.collision.placement.rotation, self.goal_pose.nominal.translation) 
         placement = Transformation.from_roto_translation(object.collision.placement.rotation, self.goal_pose.nominal.translation) 
         object.update_obstacle_placement(placement) 
         

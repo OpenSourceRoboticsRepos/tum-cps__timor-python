@@ -266,7 +266,6 @@ class TaskBoard(abc.ABC):
         objects = list(sampler)  
         *_, last_object = objects   # get last item for visualization of final task
         for object in objects:
-            print("hash")
             module_assembly = module_assembly_func()
             robot = module_assembly.to_pin_robot(base_placement=self.base_placement) 
             if prevent_initial_self_collision:
@@ -276,7 +275,6 @@ class TaskBoard(abc.ABC):
             # sample one random task
             task = self.create_task_for_object(object, assembly_mode=assembly_mode) if task is None else task
             logging.debug(f"task choosen: {task.id}")
-            print(f"task choosen: {task.id}")
             
             # add previously placed objects as obstacles to taskboard
             for o in placed_objects:
@@ -344,8 +342,9 @@ class TaskBoard(abc.ABC):
         tol_pose_pick = ToleratedPose(nominal=Transformation.from_translation([x_pick, y_pick, z_pick]) @ rotY(np.pi), tolerance=Tolerance.CartesianSpheric.default()) 
         goal_reach1 = Reach(ID='reach1_' + object.object_id, goalPose=tol_pose_pick) 
         goal_pick = Pick(ID='pick_' + object.object_id, goalPose=goal_reach1.goal_pose, objectID=object.object_id) 
-            
-        tol_pose_place = ToleratedPose(nominal=Transformation.from_translation([x_place, y_place, z_place]) @ rotY(np.pi), tolerance=self.get_object_tolerance(object_id=object.object_id))
+         
+        # TODO the 180deg z rotation is made to keep the objects og rotation - it seems like otherwise the robot moves to the goal with a wrong orientation
+        tol_pose_place = ToleratedPose(nominal=Transformation.from_translation([x_place, y_place, z_place]) @ rotZ(np.pi) @ rotY(np.pi), tolerance=self.get_object_tolerance(object_id=object.object_id))
         goal_reach2 = Reach(ID='reach2_' + object.object_id, goalPose=tol_pose_place) 
         goal_place = Place(ID='place_' + object.object_id, goalPose=goal_reach2.goal_pose, objectID=object.object_id)  
         
@@ -513,10 +512,10 @@ class TaskBoard_NIST_1(TaskBoard):
                 "dsub_male.stl": (0.266449, 0.186824, 0.0393),  
                 "usb_male.stl": (0.0414496, 0.111824, 0.0291),  
                 "rj45_male.stl": (0.341449, 0.0388242, 0.016), 
-                "m4_hex_nut.stl": (0.191449, 0.261824, 0),  
-                "m8_hex_nut.stl": (0.0414496, 0.336824, 0), 
-                "m12_hex_nut.stl": (0.266449, 0.0368242, 0),
-                "m16_hex_nut.stl": (0.341449, 0.336824, 0)  
+                "m4_hex_nut.stl": (0.191449, 0.261824, 0.001),  
+                "m8_hex_nut.stl": (0.0414496, 0.336824, 0.001), 
+                "m12_hex_nut.stl": (0.266449, 0.0368242, 0.001),
+                "m16_hex_nut.stl": (0.341449, 0.336824, 0.001)  
         }
         
     def get_object_tolerance(self, object_id: str) -> Tolerance: 
