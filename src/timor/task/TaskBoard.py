@@ -13,6 +13,7 @@ import statistics
 import scipy.stats as st
 from abc import abstractmethod
 from enum import Enum
+import copy
 
 from timor.task.CostFunctions import CostFunctionBase, CycleTime
 from timor.Geometry import Mesh, Box
@@ -67,10 +68,6 @@ class TaskBoard(abc.ABC):
         # objects used for disassembly - they are placed on the taskboard
         self._objects_disassembly: List[Object] = self.create_objects(self.tb_positions, self.stl_path, assembly_mode=AssemblyMode.disassembly) 
         
-        # list of already assembled/chosen objects - used to not pick the same object twice
-        self.chosen_items_assembly: List[Object] = [] 
-        self.chosen_items_disassembly: List[Object] = [] 
-        
     @property
     def stl_path(self):
         return self._stl_path
@@ -95,18 +92,13 @@ class TaskBoard(abc.ABC):
     
     @base_placement.setter
     def base_placement(self, base_placement):
-        """If base_placement is set (as ToleratedPose, != None), self.sample() adds a BasePlacement constraint to every returned Task."""
+        """If base_placement is set (as ToleratedPose, != None), a BasePlacement constraint to every returned Task."""
         self._base_placement = base_placement
     
     @abstractmethod
     def assign_tb_positions(self) -> Dict[str, Tuple[float, float, float]]:  
         """:return A dict, for each object contains the position where it can be placed based on the Task Board. Format is key: the name of the object, and value: a tuple of (X, Y, Z) positional values."""
         pass
-    
-    @abstractmethod
-    def _create_goals_for_obstacle(self, object: Object, pick_pos, place_pos):
-        """Creates all goals for this obstacle in order. Pick and Place positions are based on the specified TaskBoard."""
-        pass   
      
     @abstractmethod    
     def create_tb_obstacle(self, stl_path, tb_file_name) -> Obstacle:
@@ -169,7 +161,7 @@ class TaskBoard(abc.ABC):
         number_of_successful_assemblies = 0
         
         # 32 trials of taskboard assembly, for each iteration: try to assembly tb and save overall socre of valid tasks, numbers of tasks overall, sum of costs for each task, completion time (measured not by cost_func)
-        for i in range(0,num_trials-1):   
+        for i in range(num_trials):   
             (valid_score, num_tasks, sum_cost, completion_time) = self.dis_or_assemble_taskboard(cost_function, AssemblyMode.assembly, module_assembly_func, show_visualization, prevent_initial_self_collision)
             # calc completion according to NIST formula
             assembly_completion.append((valid_score / num_tasks) * 100) 
@@ -242,41 +234,49 @@ class TaskBoard(abc.ABC):
            Tuple(int, int, float, float): (amount of valid assembly tasks, general amount of assembly tasks (which is equal to number of objects), sum of solutions costs (based on cost_function),  completion timemeasured time for whole assembly in seconds)
         """
         if show_visualization:
-            vis_mode = input("If you want to only visualize the final task containing all successfully assembled objects, press 'x'. If you want to visualize each individual solution, press any key to start.")
+            vis_mode = input(f"Showing full {str(assembly_mode)}. If you want to only visualize the final task containing all successfully assembled objects, press 'x'. If you want to visualize each individual solution, press any key to start.")
         
-        # reset already chosen items so that full dis/assembly takes place
-        if assembly_mode == AssemblyMode.assembly:
-            self.chosen_items_assembly = [] 
-        else:   
-            self.chosen_items_disassembly = [] 
-            
         valid_score_overall = 0
         cost_overall = 0
         placed_objects = []
         viz = None
         start = time.time()
-        
-        for i in range(0, len(self.objects_assembly)):
+       
+        if isinstance(self, TaskBoard_NIST_1):
+            if assembly_mode == AssemblyMode.assembly:
+                sampler = FiniteSetSampler(self.objects_assembly, len(self.objects_assembly)).as_exhaustive_iterator()
+            else: 
+                sampler = FiniteSetSampler(self.objects_disassembly, len(self.objects_disassembly)).as_exhaustive_iterator()
+
+        # for TB4 the six_pin_objects should always be placed first for assembly / removed last for disassembly
+        else:
+            objects = self.objects_assembly if assembly_mode == AssemblyMode.assembly else self.objects_disassembly
+            objects = [o for o in objects if o.object_id != 'wireharness-at06_6s-1at06_6s_c-1.stl' and o.object_id != 'wireharness-at06_6s-3at06_6s_c-1.stl']
+            if assembly_mode == AssemblyMode.assembly:
+                six_pin_obj_1 = self._object_by_id('wireharness-at06_6s-1at06_6s_c-1.stl', self.objects_assembly)
+                six_pin_obj_3 = self._object_by_id('wireharness-at06_6s-3at06_6s_c-1.stl', self.objects_assembly)
+                sampler = FiniteSetSampler(objects, len(objects)).as_exhaustive_iterator()
+                sampler = itertools.chain([six_pin_obj_1, six_pin_obj_3], sampler) # manually add objects as first two items of iterator
+            else: 
+                six_pin_obj_1 = self._object_by_id('wireharness-at06_6s-1at06_6s_c-1.stl', self.objects_disassembly)
+                six_pin_obj_3 = self._object_by_id('wireharness-at06_6s-3at06_6s_c-1.stl', self.objects_disassembly)
+                sampler = FiniteSetSampler(objects, len(objects)).as_exhaustive_iterator()
+                sampler = itertools.chain(sampler, [six_pin_obj_1, six_pin_obj_3]) # manually add objects as last two items of iterator
+              
+        objects = list(sampler)  
+        *_, last_object = objects   # get last item for visualization of final task
+        for object in objects:
+            print("hash")
             module_assembly = module_assembly_func()
             robot = module_assembly.to_pin_robot(base_placement=self.base_placement) 
             if prevent_initial_self_collision:
                 robot.update_configuration(np.array([np.pi / 2] * 6)) # to prevent the robot from initially being in self collision
             
             task: Task = None
-            # for assembly mode and TB4 the six_pin_objects should always be placed first 
-            if isinstance(self, TaskBoard_NIST_4) and assembly_mode == AssemblyMode.assembly:
-                six_pin_obj_1 = self._object_by_id('wireharness-at06_6s-1at06_6s_c-1.stl', objects=self.objects_assembly)
-                six_pin_obj_3 = self._object_by_id('wireharness-at06_6s-3at06_6s_c-1.stl', objects=self.objects_assembly)
-                if six_pin_obj_1 is not None and six_pin_obj_1 not in self.chosen_items_assembly: 
-                    self.chosen_items_assembly.append(six_pin_obj_1)
-                    task = self._create_task_for_object(six_pin_obj_1, assembly_mode=assembly_mode)
-                elif six_pin_obj_3 is not None and six_pin_obj_3 not in self.chosen_items_assembly: 
-                    self.chosen_items_assembly.append(six_pin_obj_3)
-                    task = self._create_task_for_object(six_pin_obj_3, assembly_mode=assembly_mode)
-                    
             # sample one random task
-            task = self.sample(assembly_mode=assembly_mode) if task is None else task
+            task = self.create_task_for_object(object, assembly_mode=assembly_mode) if task is None else task
             logging.debug(f"task choosen: {task.id}")
+            print(f"task choosen: {task.id}")
             
             # add previously placed objects as obstacles to taskboard
             for o in placed_objects:
@@ -293,7 +293,7 @@ class TaskBoard(abc.ABC):
             # visualize if teh solution is valid and visualization is wanted
             if valid:
                 placed_objects.append(solution.task.objects[0]) # save current object from task - we want to add it to the next task
-                if show_visualization and vis_mode != 'x': 
+                if show_visualization and vis_mode != 'x':
                     viz = solution.visualize(viz)
                     # for TB4 the trajecotry of the follow goal is visualized additionally, since the TrajPlanner cannot solve Follow goals 
                     if isinstance(self, TaskBoard_NIST_4):
@@ -311,41 +311,45 @@ class TaskBoard(abc.ABC):
             cost_overall += solution.cost
             valid_score_overall += 1 if valid else 0
             
-            if show_visualization and vis_mode == 'x' and i == len(self.objects_assembly) - 1:
+            if show_visualization and vis_mode == 'x' and last_object == object:
                 task.visualize()
                 input("Showing visualization for the final task. Press any key to exit.")
             
         stop = time.time()    
         return (valid_score_overall, len(self.objects_assembly), cost_overall, (stop-start))
     
-    def sample(self, assembly_mode=AssemblyMode.assembly) -> Task: 
-        """
-        :param assembly_mode, If set to AssemblyMode.assembly (default), returns a Task that represents a assembly operation (from kittray to TaskBoard). If AssemblyMode.disassembly returns a disassembly operation (from TaskBoard to kittray).
-        :return Task for one randomly chosen dis-/asssembly operation, including constraints GoalOrderConstraint, AllGoalsFulfilled and BasePlacement if base_placement is not set to None.
-        """
-        #chooose random object
-        object = self._choose_random_item(self.objects_assembly, self.chosen_items_assembly) if assembly_mode == AssemblyMode.assembly else self._choose_random_item(self.objects_disassembly, self.chosen_items_disassembly) 
-        if object is None:
-            logging.debug("No object left to sample!")   
-            return None   
-        else: 
-            logging.debug("Object " + object.object_id + " was chosen.")
-        return self._create_task_for_object(object, assembly_mode=assembly_mode)    
-                   
-    def _create_task_for_object(self, object: Object, assembly_mode = AssemblyMode.assembly) -> Task:
+    def create_task_for_object(self, object: Object, assembly_mode = AssemblyMode.assembly) -> Task:
         """:returns a Task containing goals (dependend on assembly_mode), contraints, ostacles(TB, kittrayy) and object."""
         if assembly_mode == AssemblyMode.assembly:
-            goals = self._create_goals_for_obstacle(object, pick_pos=object.grasp_pose.nominal.translation, place_pos=self.tb_positions[object.object_id])
+            goals = self.create_goals_for_object(object, pick_pos=object.grasp_pose.nominal.translation, place_pos=self.tb_positions[object.object_id])
         else:    
             # we want to create a goal that picks the object from the correct tb position (grasp pose) and places it at the kit_tray 
             (x, y, _) = self.kit_tray_positions[object.object_id]
-            goals = self._create_goals_for_obstacle(object, pick_pos=object.grasp_pose.nominal.translation, place_pos=(x,y,0))
+            goals = self.create_goals_for_object(object, pick_pos=object.grasp_pose.nominal.translation, place_pos=(x,y,0))
         # add constraints, BasePlacement only if base_placement is set
         constraints = [GoalOrderConstraint([goal.id for goal in goals]), AllGoalsFulfilled()] 
         if self.base_placement is not None:
             constraints.append(BasePlacement(ToleratedPose(self.base_placement)))
             
         return Task(self._generateHeader('Task_for_' + object.object_id), [self.obstacle_tb, self.obstacle_kittray], goals, constraints=constraints, objects=[object])
+    
+    def create_goals_for_object(self, object: Object, pick_pos, place_pos):
+        """Creates all goals for this obstacle in order. Pick and Place positions are based on the TaskBoard.
+           Does not include Follow Goal as it is not solvable by all Trajectory Planners.  
+           Goal Poses are rotated around Y-axis by pi, so that goals are solved from above.
+        """
+        (x_pick, y_pick, z_pick) = pick_pos
+        (x_place, y_place, z_place) = place_pos 
+        
+        tol_pose_pick = ToleratedPose(nominal=Transformation.from_translation([x_pick, y_pick, z_pick]) @ rotY(np.pi), tolerance=Tolerance.CartesianSpheric.default()) 
+        goal_reach1 = Reach(ID='reach1_' + object.object_id, goalPose=tol_pose_pick) 
+        goal_pick = Pick(ID='pick_' + object.object_id, goalPose=goal_reach1.goal_pose, objectID=object.object_id) 
+            
+        tol_pose_place = ToleratedPose(nominal=Transformation.from_translation([x_place, y_place, z_place]) @ rotY(np.pi), tolerance=self.get_object_tolerance(object_id=object.object_id))
+        goal_reach2 = Reach(ID='reach2_' + object.object_id, goalPose=tol_pose_place) 
+        goal_place = Place(ID='place_' + object.object_id, goalPose=goal_reach2.goal_pose, objectID=object.object_id)  
+        
+        return [goal_reach1, goal_pick, goal_reach2, goal_place]
     
     def calculate_reliability(self, m, n, CL = 0.95, timeout_seconds = 30) -> float:
         """
@@ -384,7 +388,7 @@ class TaskBoard(abc.ABC):
         
         for object in self.objects_assembly:
             place_pos = self.tb_positions[object.object_id]
-            goals += self._create_goals_for_obstacle(object, pick_pos=object.grasp_pose.nominal.translation, place_pos=place_pos)
+            goals += self.create_goals_for_object(object, pick_pos=object.grasp_pose.nominal.translation, place_pos=place_pos)
                        
         task = Task(self._generateHeader('TB_all_objects_and_goals'), obstacle_list, goals, objects=self.objects_assembly)
         return task
@@ -472,35 +476,9 @@ class TaskBoard_NIST_1(TaskBoard):
         Set up NIST TaskBoard 1.
         :param stl_path is the Path to the .stl (lowercase!) recources including the TaskBoard and all other Assembly Objects
         :param tb_file_name is the file name of the TaskBoard .stl (lowercase!) file.
-        :param base_placement: of robot. Set to None if you dont want to add a BasePLacement Constraint to sampled Tasks. Defaults to good placement for TB1 and TB4.
+        :param base_placement: of robot. Set to None if you dont want to add a BasePLacement Constraint to created Tasks. Defaults to good placement for TB1 and TB4.
         """    
         super().__init__(stl_path, tb_file_name, base_placement)
-        
-    def sample(self, assembly_mode= AssemblyMode.assembly) -> Task: 
-        return super().sample(assembly_mode)
-    
-    def _create_goals_for_obstacle(self, object: Object, pick_pos, place_pos) -> List[GoalBase]: 
-        """
-        For an object and its pick and place positions, creates the following goals: 1.Reach 2.Pick 3.Reach 4.Place.
-        
-        Reach goals in between pick and place are created to allow a seperated visualization of each goal. Therefore goals 1,2 and 3,4 have the same goal pose.
-        Goal Poses are rotated around Y-axis by pi, so that goals are solved from above.
-        """
-        (x_pick, y_pick, z_pick) = pick_pos
-        (x_place, y_place, z_place) = place_pos 
-        
-        # goal poses have to be rotated around Y so that goals are solved from above 
-        # we use a default tolerance for picking
-        tol_pose_pick = ToleratedPose(nominal=Transformation.from_translation([x_pick, y_pick, z_pick]) @ rotY(np.pi), tolerance=Tolerance.CartesianSpheric.default())  
-        goal_reach1 = Reach(ID='reach1_' + object.object_id, goalPose=tol_pose_pick) 
-        goal_pick = Pick(ID='pick_' + object.object_id, goalPose=tol_pose_pick, objectID=object.object_id) 
-        
-        # we use a specially specified tolerance via the objects id for placing
-        tol_pose_place = ToleratedPose(nominal=Transformation.from_translation([x_place, y_place, z_place]) @ rotY(np.pi), tolerance=self.get_object_tolerance(object_id=object.object_id))  
-        goal_reach2 = Reach(ID='reach2_' + object.object_id, goalPose=tol_pose_place) 
-        goal_place = Place(ID='place_' + object.object_id, goalPose=tol_pose_place, objectID=object.object_id)  
-
-        return [goal_reach1, goal_pick, goal_reach2, goal_place] 
         
     def create_tb_obstacle(self, stl_path: str, tb_file_name: str) -> Obstacle:
         """ 
@@ -577,30 +555,9 @@ class TaskBoard_NIST_4(TaskBoard):
         Set up NIST TaskBoard 4.
         :param stl_path is the Path to the .stl (lowercase!) recources including the TaskBoard and all other Assembly Objects
         :param tb_file_name is the file name of the TaskBoard .stl (lowercase!) file.
-        :param base_placement: of robot. Set to None if you dont want to add a BasePLacement Constraint to sampled Tasks. Defaults to good placement for TB1 and TB4.
+        :param base_placement: of robot. Set to None if you dont want to add a BasePLacement Constraint to created Tasks. Defaults to good placement for TB1 and TB4.
         """    
         super().__init__(stl_path, tb_file_name, base_placement)
-    
-    def sample(self, assembly_mode= AssemblyMode.assembly) -> Task: 
-        return super().sample(assembly_mode)
-
-    def _create_goals_for_obstacle(self, object: Object, pick_pos, place_pos):
-        """Creates all goals for this obstacle in order. Pick and Place positions are based on the TaskBoard.
-           Does not include Follow Goal as it is not solvable by all Trajectory Planners.  
-           Goal Poses are rotated around Y-axis by pi, so that goals are solved from above.
-        """
-        (x_pick, y_pick, z_pick) = pick_pos
-        (x_place, y_place, z_place) = place_pos 
-        
-        tol_pose_pick = ToleratedPose(nominal=Transformation.from_translation([x_pick, y_pick, z_pick]) @ rotY(np.pi), tolerance=Tolerance.CartesianSpheric.default()) 
-        goal_reach1 = Reach(ID='reach1_' + object.object_id, goalPose=tol_pose_pick) 
-        goal_pick = Pick(ID='pick_' + object.object_id, goalPose=goal_reach1.goal_pose, objectID=object.object_id) 
-            
-        tol_pose_place = ToleratedPose(nominal=Transformation.from_translation([x_place, y_place, z_place]) @ rotY(np.pi), tolerance=Tolerance.CartesianSpheric.default())
-        goal_reach2 = Reach(ID='reach2_' + object.object_id, goalPose=tol_pose_place) 
-        goal_place = Place(ID='place_' + object.object_id, goalPose=goal_reach2.goal_pose, objectID=object.object_id)  
-        
-        return [goal_reach1, goal_pick, goal_reach2, goal_place]
     
     def create_follow_goal(self, object:Object, assembly_mode= AssemblyMode.assembly) -> GoalBase:
         """ Creates a follow goal for each object that models "wiring a cable" by following a trajectory as specified by NIST. 
@@ -703,12 +660,6 @@ class TaskBoard_NIST_4(TaskBoard):
         }
         return positions
     
-    def get_object_tolerance(self, object_id: str) -> Tolerance: 
-        """
-        Returns the tolerance for an object used for placing. TB4 objects only allow for default tolerance.
-        """        
-        return Tolerance.CartesianSpheric.default()
-    
     def cable_routes(self):
         """
         Poses on TB4 where cables should to be wired through.
@@ -728,4 +679,8 @@ class TaskBoard_NIST_4(TaskBoard):
             "ElasticRetainerHorizontalTopRight": ToleratedPose(Transformation.from_translation([0.0975, 0.236000, 0.035])),
             "ElasticRetainerHorizontalBottomRight": ToleratedPose(Transformation.from_translation([0.258500, 0.236000, 0.035])),
             "ElasticRetainerHorizontalBottomLeft": ToleratedPose(Transformation.from_translation([0.250500, 0.136000, 0.035]))
-        }
+        }  
+        
+    def get_object_tolerance(self, object_id: str) -> Tolerance: 
+        """For TB4, the tolerance is always the same - CartesianSpheric.default()."""
+        return Tolerance.CartesianSpheric.default()

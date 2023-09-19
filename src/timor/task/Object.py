@@ -46,7 +46,7 @@ class Object(JSONable_mixin):
         :param collision: The collision geometry of the object.
         :param visual: The visual geometry of the object. Defaults to the collision geometry.
         :param connectors: The connectors used for the Module representation of the object. Default connectors work with six_axis_robot from geometric_primitive_modules.
-        :param inertia: optional given as the matrix in the center of mass of the object in a frame aligned with the axis of the object.
+        :param inertia: optional, given as the matrix in the center of mass of the object in a frame aligned with the axis of the object.
         """
         self._object_id = object_id 
         self._grasp_pose = grasp_pose
@@ -141,11 +141,7 @@ class Object(JSONable_mixin):
             logging.warning(f"def set_geometry_pose() cannot be used with Geometry type {type}, returning geometry.")
             return geometry
         geometry_class: Type[Geometry] = _geometry_type2class(geometry.type) 
-        parameters = geometry.parameters   
-        # if Mesh, parameters needs a extra package_dir 
-        #if isinstance(geometry, Mesh):
-            #parameters['package_dir'] = geometry.package_dir
-        return geometry_class(parameters, pose, geometry.collision_geometry)   
+        return geometry_class(geometry.parameters , pose, geometry.collision_geometry)   
     
     def to_atomic_module(self, object_id: str, collision: Geometry, visual: Geometry, connectors, inertia, module_header: ModuleHeader = None) -> AtomicModule:
         """Creates the module for the current object. Module header is optional, if noone specified default one is used."""
@@ -248,3 +244,13 @@ class Object(JSONable_mixin):
         cpy._obstacle = deepcopy(self._obstacle)
         cpy._module = deepcopy(self._module)
         return cpy   
+    
+    def __eq__(self, other):
+        """Compare two objects by their ID, geometry, module, connectors, and grasppose"""
+        if not isinstance(other, Object):
+            return NotImplemented
+        return self.object_id == other.object_id and self.collision == other.collision and self.connectors == other.connectors and self.grasp_pose == other.grasp_pose and self.module == other.module
+
+    def __hash__(self):
+        """The ID is sufficient to hash an object"""
+        return hash(self.object_id)

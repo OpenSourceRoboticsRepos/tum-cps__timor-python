@@ -1572,15 +1572,12 @@ class ModuleAssembly(JSONable_mixin):
                     return index
         raise err.InvalidAssemblyError              
     
-    #TODO
     def detach_object_from_assembly(self, object) -> ModuleAssembly:
         """
         Returns the pre attach assembly, which is the the initial assembly state, as only one object can be picked/attached at a time.
         :return new ModuleAssembly without this objects module attached.
         """
         data = self.pre_attach_assembly_data
-        #db = ModulesDB.from_json_data(data=data['database'], package_dir=data['package_dir']) 
-        #assembly = ModuleAssembly.from_json_data(d=data, module_db=db) 
         assembly = ModuleAssembly.from_json_data(d=data) 
         return assembly
 
