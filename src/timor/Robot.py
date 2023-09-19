@@ -179,11 +179,13 @@ class RobotBase(abc.ABC):
 
     # ---------- Abstract Methods ----------
     @abc.abstractmethod
-    def collisions(self, task: 'Task.Task') -> List[Tuple[RobotBase, Obstacle]]:  # noqa: F821
+    def collisions(self, task: 'Task.Task',  # noqa: F821
+                   security_margin: float = 0.) -> List[Tuple[RobotBase, Obstacle]]:
         """
         Returns all collisions that appear between the robot and itself or obstacles in the task.
 
         :param task: The task to check for collisions
+        :param security_margin: The security margin is a padding added to all obstacles to increase needed separation.
         :return: A list of tuples (robot, obstacle) for robot an obstacle in collision
         """
 
@@ -197,13 +199,14 @@ class RobotBase(abc.ABC):
         """
 
     @abc.abstractmethod
-    def has_collisions(self, task: 'Task.Task') -> bool:  # noqa: F821
+    def has_collisions(self, task: 'Task.Task', security_margin: float = 0.) -> bool:  # noqa: F821
         """
         Returns true if there is at least one collision in the task or one self-collision.
 
         Faster than self.collisions in case of collision, as this method breaks as soon as the first one is detected.
 
         :param task: The task the robot is in.
+        :param security_margin: The security margin is a padding added to all obstacles to increase needed separation.
         :return: Boolean indicator whether there are any collisions.
         """
 
@@ -1107,7 +1110,8 @@ class PinRobot(RobotBase):
 
     def __check_collisions(self,
                            task: 'Task.Task',  # noqa: F821
-                           return_at_first: bool
+                           return_at_first: bool,
+                           security_margin: float = 0.0
                            ) -> Union[bool, List[Tuple[RobotBase, Union[RobotBase, Obstacle]]]]:
         """
         Checks all collision pairs or all collisions pairs until the first colliding one is found.
@@ -1115,10 +1119,12 @@ class PinRobot(RobotBase):
         :param task: The task to check for collisions
         :param return_at_first: If true, this function behaves like a "has_collision". If false, it behaves like a
             "get_all_collisions" function.
+        :param security_margin: The security margin is a padding added to all obstacles to increase needed separation.
         :return: Bool if return_at_first is true, otherwise a list of all colliding pairs.
         """
         collisions: List[Tuple[RobotBase, Union[RobotBase, Obstacle]]] = list()
         request = CollisionRequest()
+        request.security_margin = security_margin
         result = CollisionResult()
 
         if self.has_self_collision():
@@ -1142,24 +1148,27 @@ class PinRobot(RobotBase):
         return collisions
 
     def collisions(self,
-                   task: 'Task.Task'  # noqa: F821
+                   task: 'Task.Task',  # noqa: F821
+                   security_margin: float = 0.0
                    ) -> List[Tuple[RobotBase, Union[RobotBase, Obstacle]]]:
         """
         Returns all collisions that appear between the robot and itself or obstacles in the task.
 
         :param task: The task to check for collisions
+        :param security_margin: The security margin is a padding added to all obstacles to increase needed separation.
         :return: A list of tuples (robot, obstacle) for robot an obstacle in collision
         """
-        return self.__check_collisions(task, return_at_first=False)
+        return self.__check_collisions(task, return_at_first=False, security_margin=security_margin)
 
-    def has_collisions(self, task: 'Task.Task') -> bool:  # noqa: F821
+    def has_collisions(self, task: 'Task.Task', securiy_margin: float = 0.0) -> bool:  # noqa: F821
         """
         Returns true if there is at least one collision in the task or one self-collision.
 
         :param task: The task the robot is in.
+        :param security_margin: The security margin is a padding added to all obstacles to increase needed separation.
         :return: Boolean indicator whether there are any collisions.
         """
-        return self.__check_collisions(task, return_at_first=True)
+        return self.__check_collisions(task, return_at_first=True, security_margin=securiy_margin)
 
     def has_self_collision(self, q: np.ndarray = None) -> bool:
         """

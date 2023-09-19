@@ -105,8 +105,9 @@ class TestCollisionUtilities(unittest.TestCase):
         for q, self_collision in zip(random_configurations, collides_self):
             self.robot.update_configuration(q)
             if not self_collision:
-                if self.robot.has_collisions(task):
-                    self.assertEqual(self.robot.collisions(task), [(self.robot, obstacle)])
+                for security_margin in (0, .1, .2, .5):
+                    if self.robot.has_collisions(task, security_margin=security_margin):
+                        self.assertEqual(self.robot.collisions(task), [(self.robot, obstacle)])
             else:
                 self.assertTrue(len(self.robot.collisions(task)) in (1, 2))
 
