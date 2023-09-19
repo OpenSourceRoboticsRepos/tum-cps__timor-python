@@ -1160,7 +1160,7 @@ class PinRobot(RobotBase):
         """
         return self.__check_collisions(task, return_at_first=False, security_margin=security_margin)
 
-    def has_collisions(self, task: 'Task.Task', securiy_margin: float = 0.0) -> bool:  # noqa: F821
+    def has_collisions(self, task: 'Task.Task', security_margin: float = 0.0) -> bool:  # noqa: F821
         """
         Returns true if there is at least one collision in the task or one self-collision.
 
@@ -1168,7 +1168,7 @@ class PinRobot(RobotBase):
         :param security_margin: The security margin is a padding added to all obstacles to increase needed separation.
         :return: Boolean indicator whether there are any collisions.
         """
-        return self.__check_collisions(task, return_at_first=True, security_margin=securiy_margin)
+        return self.__check_collisions(task, return_at_first=True, security_margin=security_margin)
 
     def has_self_collision(self, q: np.ndarray = None) -> bool:
         """
