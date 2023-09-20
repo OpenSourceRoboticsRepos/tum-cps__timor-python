@@ -109,6 +109,13 @@ class TaskBoard(abc.ABC):
         """Creates an array of x,y values that represent a grid of places where objects can be placed at on top of the kit tray."""
         pass
     
+    @abstractmethod 
+    def get_object_tolerance(self, object_id: str) -> Tolerance:
+        """
+        Returns the tolerance for an object used for inserting items. 
+        """        
+        pass
+    
     def create_objects(self, positions: Dict[str, Tuple[float, float, float]] , stl_path, assembly_mode = AssemblyMode.assembly) -> List(Object):
         """
         Creates for each stl file at stl_path an object. 
@@ -392,15 +399,6 @@ class TaskBoard(abc.ABC):
         task = Task(self._generateHeader('TB_all_objects_and_goals'), obstacle_list, goals, objects=self.objects_assembly)
         return task
     
-    def _choose_random_item(self, objects: List[Object], chosen_items: List[Object]) -> Object:
-        """Returns a random object from the list of objects, given all already chosen objects."""
-        available_items = list(set(objects) - set(chosen_items))
-        if len(available_items) == 0:
-            return None
-        random_item = random.choice(available_items)
-        chosen_items.append(random_item)
-        return random_item
-    
     def _assign_kit_tray_positions(self) -> Dict[str, Tuple[float, float, float]]:
         """ For each object (:= for each stl file at stl_path) we assign a free kit tray position."""
         stl_file_names = []
@@ -558,6 +556,32 @@ class TaskBoard_NIST_4(TaskBoard):
         """    
         super().__init__(stl_path, tb_file_name, base_placement)
     
+    def create_tb_obstacle(self, stl_path: str, tb_file_name: str) -> Obstacle:
+        return Obstacle(ID='TaskBoard1', collision=Mesh(dict(package_dir=Path(stl_path), file=tb_file_name, scale=0.001), pose=Transformation.from_translation([0, 0, -0.041]))) 
+    
+    def _create_object_grid(self):
+        x_values = [0.1, 0.2, 0.3, 0.4] 
+        y_values = [0.53, 0.63, 0.73]
+        return [(x, y) for x in x_values for y in y_values]
+    
+    def assign_tb_positions(self) -> Dict[str, Tuple[float, float, float]]:  
+        """Returns dict of all pick and place positions for Task Board4. Key is filename ending with _c-1.stl, value is (x,y,z) in mm. Measured from the top left corner (0,0,0). The NIST AR Tag is bottom middle."""
+        positions = { 
+            "wireharness-at06_6s-1at06_6s_c-1.stl": (0.038500, 0.0335, 0.004),  # "6-pin connector housing left"  
+            "wireharness-at06_6s-3at06_6s_c-1.stl": (0.038500, 0.3488, 0.004),  # "6-pin connector housing right" 
+            "wireharness-at06_2s_led1220-2at06_2s_led1220_c-1.stl": (0.288500, 0.0135,  0.004),  # 2-pin connector housing left top  
+            "wireharness-at06_2s_led1220-3at06_2s_led1220_c-1.stl": (0.332500, 0.0135, 0.004),  # 2-pin connector housing left bottom 
+            "wireharness-at06_2s_led1220-5at06_2s_led1220_c-1.stl": (0.288500, 0.369,  0.004),  # 2-pin connector housing right top 
+            "wireharness-at06_2s_led1220-4at06_2s_led1220_c-1.stl": (0.332500, 0.369, 0.004),  # 2-pin connector housing right bottom  
+            "wireharness-at06_2s_led1220-7at06_2s_led1220_c-1.stl": (0.1874, 0.114000,  0.004),  # 2-pin connector housing middle left 
+            "wireharness-at06_2s_led1220-6at06_2s_led1220_c-1.stl": (0.1874, 0.158000,  0.004)  # 2-pin connector housing middle right 
+        }
+        return positions
+    
+    def get_object_tolerance(self, object_id: str) -> Tolerance: 
+        """For TB4, the tolerance is always the same - CartesianSpheric.default()."""
+        return Tolerance.CartesianSpheric.default()
+    
     def create_follow_goal(self, object:Object, assembly_mode= AssemblyMode.assembly) -> GoalBase:
         """ Creates a follow goal for each object that models "wiring a cable" by following a trajectory as specified by NIST. 
             
@@ -636,28 +660,6 @@ class TaskBoard_NIST_4(TaskBoard):
         
         trajectory = trajectory if assembly_mode else Trajectory(pose=trajectory.pose[::-1])
         return Follow(ID='follow_cable' + object.object_id, trajectory=trajectory)
-       
-    def create_tb_obstacle(self, stl_path: str, tb_file_name: str) -> Obstacle:
-        return Obstacle(ID='TaskBoard1', collision=Mesh(dict(package_dir=Path(stl_path), file=tb_file_name, scale=0.001), pose=Transformation.from_translation([0, 0, -0.041]))) 
-    
-    def _create_object_grid(self):
-        x_values = [0.1, 0.2, 0.3, 0.4] 
-        y_values = [0.53, 0.63, 0.73]
-        return [(x, y) for x in x_values for y in y_values]
-    
-    def assign_tb_positions(self) -> Dict[str, Tuple[float, float, float]]:  
-        """Returns dict of all pick and place positions for Task Board4. Key is filename ending with _c-1.stl, value is (x,y,z) in mm. Measured from the top left corner (0,0,0). The NIST AR Tag is bottom middle."""
-        positions = { 
-            "wireharness-at06_6s-1at06_6s_c-1.stl": (0.038500, 0.0335, 0.004),  # "6-pin connector housing left"  
-            "wireharness-at06_6s-3at06_6s_c-1.stl": (0.038500, 0.3488, 0.004),  # "6-pin connector housing right" 
-            "wireharness-at06_2s_led1220-2at06_2s_led1220_c-1.stl": (0.288500, 0.0135,  0.004),  # 2-pin connector housing left top  
-            "wireharness-at06_2s_led1220-3at06_2s_led1220_c-1.stl": (0.332500, 0.0135, 0.004),  # 2-pin connector housing left bottom 
-            "wireharness-at06_2s_led1220-5at06_2s_led1220_c-1.stl": (0.288500, 0.369,  0.004),  # 2-pin connector housing right top 
-            "wireharness-at06_2s_led1220-4at06_2s_led1220_c-1.stl": (0.332500, 0.369, 0.004),  # 2-pin connector housing right bottom  
-            "wireharness-at06_2s_led1220-7at06_2s_led1220_c-1.stl": (0.1874, 0.114000,  0.004),  # 2-pin connector housing middle left 
-            "wireharness-at06_2s_led1220-6at06_2s_led1220_c-1.stl": (0.1874, 0.158000,  0.004)  # 2-pin connector housing middle right 
-        }
-        return positions
     
     def cable_routes(self):
         """
@@ -679,7 +681,3 @@ class TaskBoard_NIST_4(TaskBoard):
             "ElasticRetainerHorizontalBottomRight": ToleratedPose(Transformation.from_translation([0.258500, 0.236000, 0.035])),
             "ElasticRetainerHorizontalBottomLeft": ToleratedPose(Transformation.from_translation([0.250500, 0.136000, 0.035]))
         }  
-        
-    def get_object_tolerance(self, object_id: str) -> Tolerance: 
-        """For TB4, the tolerance is always the same - CartesianSpheric.default()."""
-        return Tolerance.CartesianSpheric.default()
