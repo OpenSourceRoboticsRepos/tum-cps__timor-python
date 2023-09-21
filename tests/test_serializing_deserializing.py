@@ -266,6 +266,12 @@ class SerializationTests(unittest.TestCase):
                 new_db = ModulesDB.from_json_file(db_file)
                 # self.assertTrue(equivalent_set(db, new_db, equivalent_module))  # Other filepath -> not same geometry
 
+            # Test db caching by name
+            self.assertIs(db, ModulesDB.from_name(db.name))
+            db_tmp = ModulesDB.from_name(db.name, reload=True)
+            self.assertIsNot(db, db_tmp)
+            del db_tmp
+
     def test_assembly_to_serialized(self):
         """Tests both, assembly to pickle and to json"""
         for db_name in ('IMPROV', 'PROMODULAR', 'modrob-gen2'):
@@ -304,6 +310,10 @@ class SerializationTests(unittest.TestCase):
                 pin_geometry_models_structurally_equal(robot.visual, reconstructed_robot.visual)
                 pin_geometry_models_structurally_equal(robot.collision, reconstructed_robot.collision)
                 pin_geometry_models_functionally_equal(robot, reconstructed_robot)
+
+                # Test db caching by name
+                for assembly in {reconstructed_assembly, reconstructed_pickle}:
+                    self.assertIs(db, assembly.db)
 
     def test_assembly_to_urdf(self):
         db = ModulesDB.from_name('IMPROV')
@@ -435,6 +445,7 @@ class SerializationTests(unittest.TestCase):
             self.assertEqual(solution.cost, sol.cost)
             self.assertEqual(solution.trajectory, sol.trajectory)
             self.assertEqual(solution.header, sol.header)
+            self.assertIs(solution.module_assembly.db, sol.module_assembly.db)  # By default dbs should be shared
 
         with tempfile.NamedTemporaryFile(mode="w+") as t:
             json.dump({"test": "json_validator"}, t)
