@@ -123,7 +123,7 @@ class ToleranceBase(abc.ABC):
         if hasattr(geometry, 'material'):
             viz.viewer[name].set_object(geometry)
         else:
-            viz.viewer[name].set_object(geometry, self._visual_material)
+            viz.viewer[name].set_object(geometry, custom_material)
         viz.viewer[name].set_transform(transform @ offset.homogeneous)
 
     def __add__(self, other: ToleranceBase) -> ToleranceBase:
@@ -250,6 +250,11 @@ class Composed(ToleranceBase):
         :param simplify_combinations: If true, compatible tolerances (e.g. 2 of the same type) will be merged
         """
         if isinstance(other, AlwaysValidTolerance):
+            return
+
+        if isinstance(other, Composed):
+            for internal in other._internal:
+                self.add(internal, simplify_combinations=simplify_combinations)
             return
 
         if simplify_combinations:

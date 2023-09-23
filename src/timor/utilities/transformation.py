@@ -162,7 +162,6 @@ class Transformation(JSONable_mixin):
                 err.assert_is_homogeneous_transformation(transformation)
 
         self.homogeneous: np.ndarray = transformation
-        self.homogeneous: np.ndarray = transformation
 
     def distance(self, other: Union[Transformation, TransformationConvertable]) -> Norm:
         """
@@ -269,7 +268,7 @@ class Transformation(JSONable_mixin):
 
     def to_json_data(self):
         """Returns a serialized description if the nominal placement."""
-        return self.homogeneous.tolist()
+        return self.homogeneous.round(10).tolist()
 
     @property
     def serialized(self) -> List[List[float]]:
