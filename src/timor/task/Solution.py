@@ -356,19 +356,19 @@ class SolutionBase(abc.ABC, JSONable_mixin):
             viz.initViewer()
 
         goal_time_prev = self.time_steps[0]
-        for goal_time, ((module_assembly_json, db_json) , (task_json)) in self._robot_task_at_time_t.items():
+        for goal_time, ((module_assembly_json, db_json), (task_json)) in self._robot_task_at_time_t.items():
             # get the assembly and task at time goal_time to visualize
-            module_assembly = ModuleAssembly.from_json_data(module_assembly_json, ModulesDB.from_json_data(db_json)) #TODO is package dir necessary? 
-            task = Task.Task.from_json_data(task_json) #TODO is package dir necessary?
+            module_assembly = ModuleAssembly.from_json_data(module_assembly_json, ModulesDB.from_json_data(db_json)) 
+            task = Task.Task.from_json_data(task_json) 
             
             if isinstance(viz, pin.visualize.MeshcatVisualizer):
                 viz = MeshcatVisualizerWithAnimation.from_MeshcatVisualizer(viz)
 
             # if goal is of type Place, use a new visualizer to bug that the objects module is still visible
-            # TODO maybe there is a better way to do that - clean doesn't work
+            # TODO maybe there is a better way to do that - viz.clean doesn't work
             if isinstance(task.goals_by_id[self.get_goal_id_for_time(goal_time)], Goals.Place):
                 viz.initViewer()
-                
+             
             viz = task.visualize(viz, robots=module_assembly.robot, center_view=center_view)  
 
             # resample to capture statics better and filter so that q_new only has timesteps from goal_prev_t : goal_t 
@@ -386,7 +386,7 @@ class SolutionBase(abc.ABC, JSONable_mixin):
             viz.clean()
 
         return viz
-
+    
     def __getstate__(self):
         """State of solution contains json-able part and the associated task object."""
         return self.to_json_data(), {self.header.taskID: self.task}

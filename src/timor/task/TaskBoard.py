@@ -13,7 +13,6 @@ import statistics
 import scipy.stats as st
 from abc import abstractmethod
 from enum import Enum
-import copy
 
 from timor.task.CostFunctions import CostFunctionBase, CycleTime
 from timor.Geometry import Mesh, Box
@@ -115,38 +114,6 @@ class TaskBoard(abc.ABC):
         Returns the tolerance for an object used for inserting items. 
         """        
         pass
-    
-    def create_objects(self, positions: Dict[str, Tuple[float, float, float]] , stl_path, assembly_mode = AssemblyMode.assembly) -> List(Object):
-        """
-        Creates for each stl file at stl_path an object. 
-        :param positions: a dictionary specifying for each name of an stl file its position.
-        :return a list of objects 
-        """
-        # get all .stl object names for the assembly
-        stl_file_names = []
-        for path in os.listdir(stl_path):
-            if os.path.isfile(os.path.join(stl_path, path)) and not path == self.tb_file_name and (path.endswith('.stl') or path.endswith('.STL')):
-                stl_file_names.append(path)
-
-        # generate and save all other assembly objects
-        objects = []
-        for file_name in stl_file_names:
-            if assembly_mode == AssemblyMode.assembly:
-                # for assembly, the object should be placed at z=0, bc stl files are snapped to the floor
-                (x,y,_) = positions[file_name] 
-                z = 0
-                initial_pose = Transformation.from_translation([x, y, z]) 
-            else:    
-                # for disassembly we have to place the obj at the designated tb z
-                (x,y,z) = positions[file_name] 
-                initial_pose = Transformation.from_translation([x, y, z]) 
-            # grasp pose is defined on top of the object (inital z placement + z_obj) 
-            (_,_,z_obj) = self._get_stl_dimensions(self.stl_path, file_name) 
-            # we rotate 180deg around z so that coordinate sys aligns with robot + the tolerance for picking the object is a default one
-            grasp_pose = ToleratedPose(Transformation.from_translation([x, y, z + z_obj]) @ rotY(np.pi) , Tolerance.CartesianSpheric.default()) 
-            collision = Mesh(dict(package_dir=Path(stl_path), file=file_name, scale=0.001), pose=initial_pose) 
-            objects.append(Object(object_id=file_name, grasp_pose=grasp_pose, collision=collision))  
-        return objects 
     
     def nist_benchmark(self, num_trials = 32, cost_function: CostFunctionBase = CycleTime(),
                            module_assembly_func = get_six_axis_assembly,   
@@ -281,7 +248,6 @@ class TaskBoard(abc.ABC):
             task: Task = None
             # sample one random task
             task = self.create_task_for_object(object, assembly_mode=assembly_mode) if task is None else task
-            logging.debug(f"task choosen: {task.id}")
             
             # add previously placed objects as obstacles to taskboard
             for o in placed_objects:
@@ -323,14 +289,48 @@ class TaskBoard(abc.ABC):
         stop = time.time()    
         return (valid_score_overall, len(self.objects_assembly), cost_overall, (stop-start))
     
+    def create_objects(self, positions: Dict[str, Tuple[float, float, float]] , stl_path, assembly_mode = AssemblyMode.assembly) -> List(Object):
+        """
+        Creates for each stl file at stl_path an object. 
+        :param positions: a dictionary specifying for each name of an stl file its position.
+        :return a list of objects 
+        """
+        # get all .stl object names for the assembly
+        stl_file_names = []
+        for path in os.listdir(stl_path):
+            if os.path.isfile(os.path.join(stl_path, path)) and not path == self.tb_file_name and (path.endswith('.stl') or path.endswith('.STL')):
+                stl_file_names.append(path)
+
+        # generate and save all other assembly objects
+        objects = []
+        for file_name in stl_file_names:
+            (_,_,z_obj) = self._get_stl_dimensions(self.stl_path, file_name) 
+            if assembly_mode == AssemblyMode.assembly:
+                # for assembly, the object should be placed at z=
+                (x,y,_) = positions[file_name] 
+                z = z_obj/2
+            else:    
+                # for disassembly we have to place the obj at the designated tb z
+                (x,y,z) = positions[file_name] 
+                z = z + z_obj/2
+            initial_pose = Transformation.from_translation([x, y, z]) 
+            # the grasp pose is defined on top of the object (inital z placement + z_obj/2); rotate 180deg around Y so that pose points down
+            grasp_pose = ToleratedPose(Transformation.from_roto_translation(initial_pose.rotation, [x, y, z + z_obj/2]) @ rotY(np.pi) , Tolerance.CartesianSpheric.default()) 
+            collision = Mesh(dict(package_dir=Path(stl_path), file=file_name, scale=0.001), pose=initial_pose) 
+            objects.append(Object(object_id=file_name, grasp_pose=grasp_pose, collision=collision))  
+        return objects 
+    
     def create_task_for_object(self, object: Object, assembly_mode = AssemblyMode.assembly) -> Task:
-        """:returns a Task containing goals (dependend on assembly_mode), contraints, ostacles(TB, kittrayy) and object."""
+        """:returns a Task containing goals (dependend on assembly_mode), contraints, ostacles(TB, kit tray), constraints(GoalOrderConstraint, AllGoalsFulfilled, BasePlacement if set) and object."""
+        # we add z_obj/2 to each place pos (it is already included in grasp pose) since positions are for the bottom of the obj, not its body pose in the middle of obj
+        (_,_,z_obj) = self._get_stl_dimensions(self.stl_path, object.object_id) 
         if assembly_mode == AssemblyMode.assembly:
-            goals = self.create_goals_for_object(object, pick_pos=object.grasp_pose.nominal.translation, place_pos=self.tb_positions[object.object_id])
+            (x,y,z) = self.tb_positions[object.object_id]
+            goals = self.create_goals_for_object(object, pick_pose=object.grasp_pose.nominal, place_pose=Transformation.from_translation([x, y, z + z_obj/2]) @ rotY(np.pi) @ rotZ(np.pi) )
         else:    
             # we want to create a goal that picks the object from the correct tb position (grasp pose) and places it at the kit_tray 
-            (x, y, _) = self.kit_tray_positions[object.object_id]
-            goals = self.create_goals_for_object(object, pick_pos=object.grasp_pose.nominal.translation, place_pos=(x,y,0))
+            (x,y,z) = self.kit_tray_positions[object.object_id]
+            goals = self.create_goals_for_object(object, pick_pose=object.grasp_pose.nominal, place_pose=Transformation.from_translation([x, y, z + z_obj/2]) @ rotY(np.pi) @ rotZ(np.pi) )
         # add constraints, BasePlacement only if base_placement is set
         constraints = [GoalOrderConstraint([goal.id for goal in goals]), AllGoalsFulfilled()] 
         if self.base_placement is not None:
@@ -338,20 +338,16 @@ class TaskBoard(abc.ABC):
             
         return Task(self._generateHeader('Task_for_' + object.object_id), [self.obstacle_tb, self.obstacle_kittray], goals, constraints=constraints, objects=[object])
     
-    def create_goals_for_object(self, object: Object, pick_pos, place_pos):
+    def create_goals_for_object(self, object: Object, pick_pose: Transformation, place_pose: Transformation):
         """Creates all goals for this obstacle in order. Pick and Place positions are based on the TaskBoard.
            Does not include Follow Goal as it is not solvable by all Trajectory Planners.  
            Goal Poses are rotated around Y-axis by pi, so that goals are solved from above.
         """
-        (x_pick, y_pick, z_pick) = pick_pos
-        (x_place, y_place, z_place) = place_pos 
-        
-        tol_pose_pick = ToleratedPose(nominal=Transformation.from_translation([x_pick, y_pick, z_pick]) @ rotY(np.pi), tolerance=Tolerance.CartesianSpheric.default()) 
+        tol_pose_pick = ToleratedPose(nominal=pick_pose, tolerance=Tolerance.CartesianSpheric.default()) 
         goal_reach1 = Reach(ID='reach1_' + object.object_id, goalPose=tol_pose_pick) 
         goal_pick = Pick(ID='pick_' + object.object_id, goalPose=goal_reach1.goal_pose, objectID=object.object_id) 
          
-        # TODO the 180deg z rotation is made to keep the objects og rotation - it seems like otherwise the robot moves to the goal with a wrong orientation
-        tol_pose_place = ToleratedPose(nominal=Transformation.from_translation([x_place, y_place, z_place]) @ rotZ(np.pi) @ rotY(np.pi), tolerance=self.get_object_tolerance(object_id=object.object_id))
+        tol_pose_place = ToleratedPose(nominal=place_pose, tolerance=self.get_object_tolerance(object_id=object.object_id))  
         goal_reach2 = Reach(ID='reach2_' + object.object_id, goalPose=tol_pose_place) 
         goal_place = Place(ID='place_' + object.object_id, goalPose=goal_reach2.goal_pose, objectID=object.object_id)  
         
@@ -393,8 +389,9 @@ class TaskBoard(abc.ABC):
         obstacle_list = [self.obstacle_tb, self.obstacle_kittray]
         
         for object in self.objects_assembly:
-            place_pos = self.tb_positions[object.object_id]
-            goals += self.create_goals_for_object(object, pick_pos=object.grasp_pose.nominal.translation, place_pos=place_pos)
+            (_,_,z_obj) = self._get_stl_dimensions(self.stl_path, object.object_id) 
+            (x,y,z) = self.tb_positions[object.object_id]
+            goals += self.create_goals_for_object(object, pick_pose=object.grasp_pose.nominal, place_pose=Transformation.from_translation([x, y, z + z_obj/2]) @ rotY(np.pi))
                        
         task = Task(self._generateHeader('TB_all_objects_and_goals'), obstacle_list, goals, objects=self.objects_assembly)
         return task

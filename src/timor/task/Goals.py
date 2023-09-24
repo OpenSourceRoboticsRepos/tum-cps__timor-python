@@ -599,7 +599,7 @@ class Pick(Reach):
 
     def _achieved(self, solution: task.Solution.SolutionBase, t_goal: float, idx_goal: int) -> bool:
         """
-        Returns true, if reach goal is fulfiled at time t and the robots pose is close to the objects pose grasp pose and has a compatible size, type ('eef'), 
+        Returns true, if reach goal is fulfiled at time t and the robots pose is close to the objects grasp pose and has a compatible size, type ('eef'), 
         and gender to the picked object(:= the eef-connector connects to any obj_con) and the object to be picked up has ObjectState placed.
         """
         reach_achieved = super()._achieved(solution, t_goal, idx_goal)
@@ -635,7 +635,6 @@ class Pick(Reach):
             return NotImplemented
         return super().__eq__(other) and self.objectID == other.objectID
  
-      
     
 class Place(Reach):
     """Goal place moves an object that is attached to the robot to the goalPose and removes it from the robot."""
@@ -699,7 +698,7 @@ class Place(Reach):
         
         # TODO: the check that the robot holds the object doesnt work when the solution's assembly is given with .from_monolithic_robot(robot), as it is only one module in the assembly then
         if solution.module_assembly.nModules > 1:
-            if object.module not in solution.module_assembly.module_instances:
+            if object.module.id not in solution.module_assembly.db.all_module_ids:
                 logging.debug(f"Module: {object.module.id} of object is not in the solutions module_assembly!")
                 return False
         else: 
@@ -712,7 +711,6 @@ class Place(Reach):
         solution.task.set_object_state(object.object_id, task.Object.ObjectState.placed)
         
         # set the obstacles pose to the goal pose, but keep all original rotations 
-        #placement = Transformation.from_roto_translation(object.collision.placement.rotation, self.goal_pose.nominal.translation) 
         placement = Transformation.from_roto_translation(object.collision.placement.rotation, self.goal_pose.nominal.translation) 
         object.update_obstacle_placement(placement) 
         
