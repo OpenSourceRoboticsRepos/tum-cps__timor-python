@@ -790,11 +790,6 @@ class ModuleAssembly(JSONable_mixin):
                 raise err.InvalidAssemblyError("The base connector seems to be occupied")
             self._base_connector = base_connector
             
-        # save initial assembly
-        self._pre_attach_assembly_data = ModuleAssembly.to_json_data(self)
-        self._pre_attach_assembly_data['database'] = ModulesDB.to_json_data(self.db)
-        #self._pre_attach_assembly_data['package_dir'] = self.db._package_dir
-
     @classmethod
     def empty(cls):
         """Creates an empty assembly built from an emtpy database"""
@@ -918,15 +913,6 @@ class ModuleAssembly(JSONable_mixin):
 
         return assembly
 
-    @property
-    def pre_attach_assembly_data(self) -> Dict[str, Any]:
-        """ 
-        Returns the pre attach assembly as json data.
-        Database json data is at key 'database'
-        """
-        return self._pre_attach_assembly_data
-    
-    
     @property
     def adjacency_matrix(self) -> np.ndarray:
         """
@@ -1559,9 +1545,6 @@ class ModuleAssembly(JSONable_mixin):
         :param object: the Object to be attached
         :return the new modules index
         """
-        if self.nModules <= 1:
-            logging.warning(f"While attaching module to robot: module_assembly has only {self.nModules} modules.")
-
         # iterate over this modules connetors and add module to the first free and matching connector   
         for con in object.module.available_connectors.values():
             for free in self.free_connectors.values():
@@ -1574,12 +1557,19 @@ class ModuleAssembly(JSONable_mixin):
     
     def detach_object_from_assembly(self, object) -> ModuleAssembly:
         """
-        Returns the pre attach assembly, which is the the initial assembly state, as only one object can be picked/attached at a time.
-        :return new ModuleAssembly without this objects module attached.
+        Removes objects module from self.db and self.module_instances and removes connection between objects module and second last module.
+        :return updated self
         """
-        data = self.pre_attach_assembly_data
-        assembly = ModuleAssembly.from_json_data(d=data) 
-        return assembly
+        # set new db without obj mod
+        self.db = self.db.filter(lambda mod : mod.id != object.module.id)
+        # remove connection between second last module in new module_instances and our module, which should be last
+        connections = self.connections_between(len(self.module_instances)-1, len(self.module_instances)-2)
+        self.connections.difference_update(connections)
+        # check if last module was really our obj
+        last_mod = self.module_instances.pop()
+        if last_mod.id != object.module.id:
+            raise err.InvalidAssemblyError(f"The module assemblies last module should be the object you want to detach {object.module.id}, but is {last_mod.id}")
+        return self
 
     def __eq__(self, other):
         """
