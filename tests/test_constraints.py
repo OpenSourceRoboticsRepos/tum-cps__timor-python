@@ -258,11 +258,14 @@ class TestConstraints(unittest.TestCase):
                                           ModuleAssembly.from_monolithic_robot(self.robot), CostFunctions.RobotMass(),
                                           Transformation.neutral())
         for c in (eef_constraint_v, eef_constraint_o):
+            self.assertTrue(c.is_valid_at(sol, 0.))
             self.assertTrue(c.is_valid_until(sol, 0.))
-            self.assertTrue(c.is_valid_until(sol, 3.))
-            self.assertFalse(c.is_valid_until(sol, 1.))
-            self.assertFalse(c.is_valid_until(sol, 2.))
-            self.assertFalse(c.is_valid_until(sol, 4.))
+            self.assertFalse(c.is_valid_at(sol, 1.))
+            self.assertFalse(c.is_valid_at(sol, 2.))
+            self.assertTrue(c.is_valid_at(sol, 3.))
+            self.assertFalse(c.is_valid_at(sol, 4.))
+            for t in (1, 2, 3, 4):
+                self.assertFalse(c.is_valid_until(sol, t))
         for t in np.arange(0., 3., 1.):
             self.assertTrue(eef_constraint_allow_any_pose.is_valid_until(sol, t))
             self.assertFalse(eef_constraint_allow_first_pose.is_valid_until(sol, t))
