@@ -33,7 +33,13 @@ class Object(JSONable_mixin):
     A robot is able to interact with an object, by picking and placing it. An object contains an obstacle and a module, representing its two states: picked and placed.
     """
 
-    def __init__(self, object_id: str, grasp_pose: ToleratedPose, collision: Geometry, visual: Geometry = None, connectors: Iterable[Connector] = None, inertia: pin.Inertia = pin.Inertia(0, np.zeros(3), np.zeros((3, 3)))):  
+    def __init__(self,
+                 object_id: str,
+                 grasp_pose: ToleratedPose,
+                 collision: Geometry,
+                 visual: Geometry = None,
+                 connectors: Iterable[Connector] = None,
+                 inertia: pin.Inertia = pin.Inertia(0, np.zeros(3), np.zeros((3, 3)))):  
         """Generate an Object:
 
         :param object_id: Unique identifier.
