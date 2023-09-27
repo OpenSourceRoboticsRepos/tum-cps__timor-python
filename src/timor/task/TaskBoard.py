@@ -16,6 +16,7 @@ from enum import Enum
 
 from timor.task.CostFunctions import CostFunctionBase, CycleTime
 from timor.Geometry import Mesh, Box
+from timor.Bodies import Connector
 from timor.task.Obstacle import Obstacle
 from timor.task.Constraints import *
 from timor.utilities.transformation import Transformation
@@ -42,10 +43,11 @@ class TaskBoard(abc.ABC):
     Abstract Base Class representing a NIST TaskBoard.  
     """
     
-    def __init__(self, stl_path: Path, tb_file_name: str, base_placement):
+    def __init__(self, stl_path: Path, tb_file_name: str, base_placement, connectors: Iterable[Connector] = None):
         self._stl_path = stl_path
         self.tb_file_name = tb_file_name
         self._base_placement = base_placement 
+        self._connectors = connectors
         
         # kit tray positions are a fixed grid based on TB
         self.kit_tray_positions = self._create_object_grid()  
@@ -70,6 +72,10 @@ class TaskBoard(abc.ABC):
     @property
     def stl_path(self):
         return self._stl_path
+    
+    @property
+    def connectors(self):
+        return self._connectors
     
     @property
     def objects_assembly(self):
@@ -136,6 +142,8 @@ class TaskBoard(abc.ABC):
         
         # 32 trials of taskboard assembly, for each iteration: try to assembly tb and save overall socre of valid tasks, numbers of tasks overall, sum of costs for each task, completion time (measured not by cost_func)
         for i in range(num_trials):   
+            random.seed(i)
+            np.random.seed(i)
             (valid_score, num_tasks, sum_cost, completion_time) = self.dis_or_assemble_taskboard(cost_function, AssemblyMode.assembly, module_assembly_func, show_visualization, prevent_initial_self_collision)
             # calc completion according to NIST formula
             assembly_completion.append((valid_score / num_tasks) * 100) 
@@ -151,6 +159,8 @@ class TaskBoard(abc.ABC):
         disassembly_cost = []
         number_of_successful_disassemblies = 0
         for i in range(0,num_trials-1):    
+            random.seed(i)
+            np.random.seed(i)
             (valid_score, num_tasks, sum_cost, completion_time) = self.dis_or_assemble_taskboard(cost_function, AssemblyMode.disassembly, module_assembly_func, show_visualization, prevent_initial_self_collision)
             # calc completion according to NIST formula
             disassembly_completion.append((valid_score / num_tasks) * 100) 
@@ -159,9 +169,10 @@ class TaskBoard(abc.ABC):
             # count number attempted full disassemblies that were completely succesful
             if disassembly_completion[i] == 100:
                 number_of_successful_disassemblies += 1
-                
+
+        tb = "TB1" if isinstance(self, TaskBoard_NIST_1) else "TB4"
         # compute mean, standard deviation, 95% confidence interval of completion times, disassembly completion and assembly completion.
-        print("================ NIST Assembly Results  ================")
+        print(f"================ NIST Assembly Results {tb} ================")
         for i, data in enumerate([assembly_completion, assembly_cost, assembly_completion_time]):
             name = 'assembly_completion' if i == 0 else ('assembly_cost for cost function ' if i == 1 else 'assembly_completion_time')
             print(f">> Results for {name}:")
@@ -176,7 +187,7 @@ class TaskBoard(abc.ABC):
         msg = "Timemout, Reliability took longer than 30s to calculate!" if reliability is None else str(reliability)
         print(f"Reliability for 32 trials of TB Assembly with {number_of_successful_assemblies} successful_assemblies and CL 0.95 is: {msg}")
         
-        print("================ NIST Disassembly Results ================")
+        print(f"================ NIST Disassembly Results {tb} ================")
         for i, data in enumerate([disassembly_completion, disassembly_cost, disassembly_completion_time]):
             name = 'disassembly_completion' if i == 0 else ('disassembly_cost for cost function ' if i == 1 else 'disassembly_completion_time')
             print(f">> Results for {name}:")
@@ -254,7 +265,8 @@ class TaskBoard(abc.ABC):
                 task.add_obstacle(o.obstacle)
            
             # create trajectory with TrajectoryPlanner (is adapted to solve Pick/Place Goals)
-            trajectory = TrajectoryPlanner(task, robot, module_assembly_func(), trajectory_resolution=.01).solve() 
+            assembly = module_assembly_func()
+            trajectory = TrajectoryPlanner(task, robot, assembly, trajectory_resolution=.01).solve() 
             
             # create and validate solution
             solution = Solution.SolutionTrajectory(trajectory, {'taskID': task.id}, task=task, assembly= module_assembly_func(), cost_function=cost_function, base_pose=self.base_placement)
@@ -317,7 +329,8 @@ class TaskBoard(abc.ABC):
             # the grasp pose is defined on top of the object (inital z placement + z_obj/2); rotate 180deg around Y so that pose points down
             grasp_pose = ToleratedPose(Transformation.from_roto_translation(initial_pose.rotation, [x, y, z + z_obj/2]) @ rotY(np.pi) , Tolerance.CartesianSpheric.default()) 
             collision = Mesh(dict(package_dir=Path(stl_path), file=file_name, scale=0.001), pose=initial_pose) 
-            objects.append(Object(object_id=file_name, grasp_pose=grasp_pose, collision=collision))  
+            
+            objects.append(Object(object_id=file_name, grasp_pose=grasp_pose, collision=collision, connectors=self.connectors))  
         return objects 
     
     def create_task_for_object(self, object: Object, assembly_mode = AssemblyMode.assembly) -> Task:
@@ -465,14 +478,15 @@ class TaskBoard_NIST_1(TaskBoard):
     tb_width_length = 0.384 
     tb_height = 0.0052 
     
-    def __init__(self, stl_path: Path, tb_file_name, base_placement = Transformation.from_translation([0.8, .3, 0.025]) @ rotZ(np.pi / 2) @ rotY(np.pi * 1.5)):
+    def __init__(self, stl_path: Path, tb_file_name, base_placement = Transformation.from_translation([0.8, .3, 0.025]) @ rotZ(np.pi / 2) @ rotY(np.pi * 1.5), connectors: Iterable[Connector] = None):
         """
         Set up NIST TaskBoard 1.
         :param stl_path is the Path to the .stl (lowercase!) recources including the TaskBoard and all other Assembly Objects
         :param tb_file_name is the file name of the TaskBoard .stl (lowercase!) file.
         :param base_placement: of robot. Set to None if you dont want to add a BasePLacement Constraint to created Tasks. Defaults to good placement for TB1 and TB4.
+        :param connectors: Optional connectors to be used for the creation of each TB's objects.
         """    
-        super().__init__(stl_path, tb_file_name, base_placement)
+        super().__init__(stl_path, tb_file_name, base_placement, connectors)
         
     def create_tb_obstacle(self, stl_path: str, tb_file_name: str) -> Obstacle:
         """ 
@@ -544,14 +558,15 @@ class TaskBoard_NIST_1(TaskBoard):
     
     
 class TaskBoard_NIST_4(TaskBoard): 
-    def __init__(self, stl_path: Path, tb_file_name, base_placement = Transformation.from_translation([0.8, .3, 0.025]) @ rotZ(np.pi / 2) @ rotY(np.pi * 1.5)):
+    def __init__(self, stl_path: Path, tb_file_name, base_placement = Transformation.from_translation([0.8, .3, 0.025]) @ rotZ(np.pi / 2) @ rotY(np.pi * 1.5), connectors: Iterable[Connector] = None):
         """
         Set up NIST TaskBoard 4.
         :param stl_path is the Path to the .stl (lowercase!) recources including the TaskBoard and all other Assembly Objects
         :param tb_file_name is the file name of the TaskBoard .stl (lowercase!) file.
         :param base_placement: of robot. Set to None if you dont want to add a BasePLacement Constraint to created Tasks. Defaults to good placement for TB1 and TB4.
+        :param connectors: Optional connectors to be used for the creation of each TB's objects.
         """    
-        super().__init__(stl_path, tb_file_name, base_placement)
+        super().__init__(stl_path, tb_file_name, base_placement, connectors)
     
     def create_tb_obstacle(self, stl_path: str, tb_file_name: str) -> Obstacle:
         return Obstacle(ID='TaskBoard1', collision=Mesh(dict(package_dir=Path(stl_path), file=tb_file_name, scale=0.001), pose=Transformation.from_translation([0, 0, -0.041]))) 

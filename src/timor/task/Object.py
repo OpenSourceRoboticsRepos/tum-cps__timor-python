@@ -10,7 +10,7 @@ from enum import Enum
 from copy import deepcopy
 
 from timor.Geometry import Geometry
-from timor.Geometry import ComposedGeometry, Mesh
+from timor.Geometry import ComposedGeometry
 from timor.Geometry import ComposedGeometry, Geometry, _geometry_type2class
 from timor.Module import AtomicModule, ModuleHeader
 from timor.task.Obstacle import Obstacle
@@ -34,10 +34,6 @@ class Object(JSONable_mixin):
     A robot is able to interact with an object, by picking and placing it. An object contains an obstacle and a module, representing its two states: picked and placed.
     """
 
-    # parameters
-    ROT_X = Transformation.from_rotation(rotX(np.pi)[:3, :3])
-    diameter = 80 / 1000  # the diameter of generic_primitive_modules links [m]
-    
     def __init__(self, object_id: str, grasp_pose: ToleratedPose, collision: Geometry, visual: Geometry = None, connectors: Iterable[Connector] = None, inertia: pin.Inertia = pin.Inertia(0, np.zeros(3), np.zeros((3, 3)))):  
         """Generate an Object:
 
@@ -55,12 +51,14 @@ class Object(JSONable_mixin):
         # z_grasp - z_obj is the true z dimension of the object, which is where the female connector should be (at the top of the object)
         # TODO z rotation is used to match rotation of our objects&goals 
         default_connector_f_pose = Transformation.from_translation([0, 0, self.grasp_pose.nominal.translation[2] - self.collision.placement.translation[2]]) @ rotZ(np.pi) 
+        ROT_X = Transformation.from_rotation(rotX(np.pi)[:3, :3])
+        diameter = 80 / 1000  # the diameter of generic_primitive_modules links [m]
         default_connectors = (
             Connector('Connector_for_' + 'ModuleOf' + self.object_id + ('_M' if i == 0 else '_F'),
-                    body2connector=self.ROT_X if i == 0 else default_connector_f_pose, 
+                    body2connector=ROT_X if i == 0 else default_connector_f_pose, 
                     gender=Gender.m if i == 0 else Gender.f,
                     connector_type='default' if i == 0 else 'eef', 
-                    size=[self.diameter])
+                    size=[diameter])
             for i in range(2))
         self.connectors = ConnectorSet(connectors) if connectors is not None else ConnectorSet(default_connectors)
         self.inertia: pin.Inertia = inertia 
@@ -82,12 +80,12 @@ class Object(JSONable_mixin):
                 for composed_geometry in geometry.composing_geometries:
                     # keep the rotation of the composed_geometry 
                     pose = Transformation.from_roto_translation(composed_geometry.placement.rotation, [0, 0, 0]) 
-                    new_geometries.append(_geometry_type2class(composed_geometry.type)(composed_geometry.parameters, pose, composed_geometry.collision_geometry))
+                    new_geometries.append(self.__new_geometry_with_pose__(composed_geometry, pose))
                 collision_and_visual.append(ComposedGeometry(new_geometries))
             else:
                 # keep the rotation of the geometry  
                 pose = Transformation.from_roto_translation(geometry.placement.rotation, [0, 0, 0]) 
-                collision_and_visual.append(_geometry_type2class(geometry.type)(geometry.parameters, pose, geometry.collision_geometry))
+                collision_and_visual.append(self.__new_geometry_with_pose__(geometry, pose)) 
                 
         self._module: AtomicModule = self.to_atomic_module(self.object_id, collision_and_visual[0], collision_and_visual[1], self.connectors, self.inertia) 
         
@@ -140,6 +138,17 @@ class Object(JSONable_mixin):
         module_header = module_header if module_header is not None else default_module_header
         body = Body(object_id, collision, visual, connectors, inertia=inertia)  
         return AtomicModule(module_header, [body])
+
+    def __new_geometry_with_pose__(self, geometry: Geometry, pose: Transformation = Transformation.from_translation([0, 0, 0])) -> Geometry:
+        """ 
+        Helper function used to create a new geometry with given the geomtris parameters, including adding 'package_dir' if geo is of type Mesh.
+        :return new Geometry with the given pose, geometry if it is of type ComposedGeometry.
+        """
+        if isinstance(geometry, ComposedGeometry):
+            logging.warning(f"def set_geometry_pose() cannot be used with Geometry type {type}, returning geometry.")
+            return geometry
+        geometry_class: Type[Geometry] = _geometry_type2class(geometry.type) 
+        return geometry_class(geometry.parameters , pose, geometry.collision_geometry)  
 
     def update_obstacle_placement(self, new_placement: Transformation):  
         """Updates the object with id object_id with a new_placement if the object is present in the task's objects."""
