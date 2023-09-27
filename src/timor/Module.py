@@ -789,7 +789,7 @@ class ModuleAssembly(JSONable_mixin):
             if base_connector.id not in self.free_connectors:
                 raise err.InvalidAssemblyError("The base connector seems to be occupied")
             self._base_connector = base_connector
-            
+                    
     @classmethod
     def empty(cls):
         """Creates an empty assembly built from an emtpy database"""
@@ -1552,8 +1552,9 @@ class ModuleAssembly(JSONable_mixin):
                     self.db.add(object.module) #add new module to db
                     index = self.add(new=object.module, new_connector=con.own_id, 
                                  to=self.module_instances.index(free.parent.in_module), to_connector=free.own_id)  # add new module to assembly
+                    self._robot.reset()
                     return index
-        raise err.InvalidAssemblyError              
+        raise err.InvalidAssemblyError("No matching, free connector of type 'eef' found to connect to.")          
     
     def detach_object_from_assembly(self, object) -> ModuleAssembly:
         """
@@ -1565,10 +1566,11 @@ class ModuleAssembly(JSONable_mixin):
         # remove connection between second last module in new module_instances and our module, which should be last
         connections = self.connections_between(len(self.module_instances)-1, len(self.module_instances)-2)
         self.connections.difference_update(connections)
-        # check if last module was really our obj
-        last_mod = self.module_instances.pop()
-        if last_mod.id != object.module.id:
-            raise err.InvalidAssemblyError(f"The module assemblies last module should be the object you want to detach {object.module.id}, but is {last_mod.id}")
+        # check if last module is really our object
+        if self.module_instances[-1].id != object.module.id:
+            raise err.InvalidAssemblyError(f"The module assemblies last module should be the object you want to detach {object.module.id}, but is {self.module_instances[-1].id.id}")
+        self.module_instances.pop() #remove it
+        self._robot.reset() 
         return self
 
     def __eq__(self, other):

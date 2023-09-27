@@ -1,0 +1,5 @@
+All STL files are from the National Institute of Standards and Technology (NIST) website on Assembly Performance Metrics and Test Methods in Section Task Board #4:
+https://www.nist.gov/el/intelligent-systems-division-73500/robotic-grasping-and-manipulation-assembly/assembly  (Online, accessed September 27, 2023)
+
+Same Assembly Performance Metrics and Test Method is described in K. Kimble, J. Albrecht, M. Zimmerman, and J. Falco,
+ “Performance measures to benchmark the grasping, manipulation, and assembly of deformable objects typical to manufacturing applications”, Frontiers in Robotics and AI, vol. 9, 2022.

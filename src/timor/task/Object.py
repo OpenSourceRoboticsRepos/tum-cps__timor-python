@@ -16,7 +16,6 @@ from timor.Module import AtomicModule, ModuleHeader
 from timor.task.Obstacle import Obstacle
 from timor.task.Constraints import *
 from timor.Bodies import Body, Connector, Gender, ConnectorSet
-
 from timor.utilities.jsonable import JSONable_mixin
 from timor.utilities.transformation import Transformation
 from timor.utilities.tolerated_pose import ToleratedPose
@@ -50,12 +49,10 @@ class Object(JSONable_mixin):
         self.visual: Geometry = visual if visual is not None else collision
         # z_grasp - z_obj is the true z dimension of the object, which is where the female connector should be (at the top of the object)
         # TODO z rotation is used to match rotation of our objects&goals 
-        default_connector_f_pose = Transformation.from_translation([0, 0, self.grasp_pose.nominal.translation[2] - self.collision.placement.translation[2]]) @ rotZ(np.pi) 
-        ROT_X = Transformation.from_rotation(rotX(np.pi)[:3, :3])
         diameter = 80 / 1000  # the diameter of generic_primitive_modules links [m]
         default_connectors = (
             Connector('Connector_for_' + 'ModuleOf' + self.object_id + ('_M' if i == 0 else '_F'),
-                    body2connector=ROT_X if i == 0 else default_connector_f_pose, 
+                    body2connector=Transformation(rotX(np.pi)) if i == 0 else  Transformation.from_translation([0, 0, self.grasp_pose.nominal.translation[2] - self.collision.placement.translation[2]]) @ rotZ(np.pi) , 
                     gender=Gender.m if i == 0 else Gender.f,
                     connector_type='default' if i == 0 else 'eef', 
                     size=[diameter])
@@ -112,29 +109,26 @@ class Object(JSONable_mixin):
         return self.inertia.lever
     
     @property
-    def state(self):
-        return self.object_state
-    
-    @state.setter
-    def state(self, new_state: ObjectState):
-        self.object_state = new_state
-    
-    @property
     def obstacle(self):
         return self._obstacle
     
-    @obstacle.setter
-    def obstacle(self, obstacle):
-        self._obstacle = obstacle
+    @property
+    def state(self):
+        return self.object_state
+    
+    def pick(self):
+        """Sets object state to picked."""
+        self.object_state = ObjectState.picked   
+        
+    def place(self):
+        """Sets object state to placed."""
+        self.object_state = ObjectState.placed   
         
     def to_atomic_module(self, object_id: str, collision: Geometry, visual: Geometry, connectors, inertia, module_header: ModuleHeader = None) -> AtomicModule:
-        """Creates the module for the current object. Module header is optional, if noone specified default one is used."""
+        """Creates the module for the current object. Module header is optional, if not specified default one is used."""
         default_module_header = ModuleHeader(ID='ModuleOf' + object_id,
-                                    name='obstacleToModule',
-                                    date=datetime(self.now.year,self.now.month, self.now.day),
-                                    author=['Dominik Garstenauer'],
-                                    email=['dominik.garstenauer@tum.de'],
-                                    affiliation=['Technical University of Munich'])
+                                    name='module_of_object',
+                                    date=datetime.now())
         module_header = module_header if module_header is not None else default_module_header
         body = Body(object_id, collision, visual, connectors, inertia=inertia)  
         return AtomicModule(module_header, [body])
@@ -157,7 +151,7 @@ class Object(JSONable_mixin):
         
         new_collision = _geometry_type2class(self.obstacle.collision.type)(parameters_collision, new_placement) 
         new_visual = _geometry_type2class(self.obstacle.visual.type)(parameters_visual, new_placement)
-        self.obstacle = Obstacle(self.obstacle.id, new_collision, new_visual, self.obstacle.name) 
+        self._obstacle= Obstacle(self.obstacle.id, new_collision, new_visual, self.obstacle.name) 
 
     def to_json_data(self) -> Dict[str, Union[str, dict]]: 
         """
@@ -165,11 +159,12 @@ class Object(JSONable_mixin):
 
         :return: A dictionary containing all Object info, also inlcuding module and obstacle representation
         """
-        json_data = {}
-        json_data["object_id"] = self.object_id
-        json_data["grasp_pose"] = self.grasp_pose.to_json_data()
-        json_data["collision"] = self.collision.serialized
-        
+        json_data = {
+            'object_id': self.object_id,
+            'grasp_pose': self.grasp_pose.to_json_data(),
+            'collision': self.collision.serialized
+        }
+
         if self.visual: 
             json_data["visual"] = self.visual.serialized
                         
@@ -210,8 +205,11 @@ class Object(JSONable_mixin):
             
         obj = cls(object_id=object_id, grasp_pose=grasp_pose, collision=collision_geometry, visual=visual_geometry, connectors=connectors, inertia=inertia)
        
-        obj.state = ObjectState.placed if d["state"] == "placed" else ObjectState.picked   
-        obj.obstacle = Obstacle.from_json_data(d['obstacle'])
+        if d["state"] == "placed":
+            obj.place()
+        else:
+            obj.pick()
+        obj._obstacle= Obstacle.from_json_data(d['obstacle'])
         return obj
     
     def __str__(self) -> str:
@@ -236,8 +234,8 @@ class Object(JSONable_mixin):
         # further variables
         cpy.object_state = deepcopy(self.object_state)
         cpy.state = deepcopy(self.state)
-        cpy._obstacle = deepcopy(self._obstacle)
-        cpy._module = deepcopy(self._module)
+        cpy._obstacle = deepcopy(self.obstacle)
+        cpy._module = deepcopy(self.module)
         return cpy   
     
     def __eq__(self, other):

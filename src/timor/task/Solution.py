@@ -19,7 +19,6 @@ import scipy.interpolate
 from timor.Module import ModuleAssembly, ModulesDB
 from timor.Robot import RobotBase
 from timor.task import Constraints, CostFunctions, Goals, Task
-from timor.Geometry import Mesh, ComposedGeometry
 from timor.utilities import logging
 from timor.utilities.dtypes import Lazy, TypedHeader, fuzzy_dict_key_matching  # noqa: F401
 from timor.utilities.errors import TimeNotFoundError
@@ -143,11 +142,6 @@ class SolutionBase(abc.ABC, JSONable_mixin):
         """The robot / module assembly set to solve this task."""
         return self._module_assembly
     
-    @module_assembly.setter
-    def module_assembly(self, new_assembly: ModuleAssembly):
-        """Setter method for the robot / module assembly."""
-        self._module_assembly = new_assembly
-
     @property
     def cost(self) -> float:
         """Evaluating lazy variable _cost"""
@@ -236,7 +230,7 @@ class SolutionBase(abc.ABC, JSONable_mixin):
         if len(self.t_goals) < len(self.task.goals):
             logging.warning(f"Only {len(self.t_goals)} out of the {len(self.task.goals)} goals in the task were achieved.")
         
-        global_constraints, local_constraints, goal_order_constraint = Constraints.ConstraintBase.partition(self.task.constraints)
+        global_constraints, local_constraints, goal_order_constraint, all_goals_fulfilled_constraint = Constraints.ConstraintBase.partition(self.task.constraints)
         # check global constraints except AllGoalsFulfilled
         if not all(constraint.fulfilled(self) for constraint in global_constraints):
             logging.warning(f"A global constraint was not fulfilled.")
@@ -253,7 +247,7 @@ class SolutionBase(abc.ABC, JSONable_mixin):
                 achieved = self.task.goals_by_id[goal_id].achieved(self)
                 if not achieved: 
                     logging.warning(f"{goal_id} at time {goal_time} was not achieved.")
-                    if any(isinstance(constraint, Constraints.AllGoalsFulfilled) for constraint in self.task.constraints):
+                    if all_goals_fulfilled_constraint is not None:
                         logging.warning(f"AllGoalsFulfilled constraint is not fulfilled.")
                         return False
                 

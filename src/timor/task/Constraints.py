@@ -69,12 +69,13 @@ class ConstraintBase(ABC, JSONable_mixin):
         return cls(**description)
     
     @staticmethod
-    def partition(constraints: Tuple[ConstraintBase]) -> Tuple[List[ConstraintBase], List[ConstraintBase], GoalOrderConstraint|None]:
+    def partition(constraints: Tuple[ConstraintBase]) -> Tuple[List[ConstraintBase], List[ConstraintBase], GoalOrderConstraint|None, AllGoalsFulfilled|None]:
         """
-        Partitions the given constraints in global_constraints (EXCEPT AllGoalsFulfilled, check manually!) and local_constraints, and optionally, if present, the GoalOrderConstraint."""
+        Partitions the given constraints in global_constraints and local_constraints, and optionally, if present, the GoalOrderConstraint, and AllGoalsFulfilled."""
         global_constraints = []
         local_constraints = []
         goal_order_constraint = None
+        all_goals_fulfilled = None
         
         for constraint in constraints:
             if any(isinstance(constraint, clss) for clss in [CoterminalJointAngles, JointAngles, CollisionFree, SelfCollisionFree, EndEffector, JointLimits]): #should be evaluated over time
@@ -83,8 +84,10 @@ class ConstraintBase(ABC, JSONable_mixin):
                 global_constraints.append(constraint)
             elif isinstance(constraint, GoalOrderConstraint): # should be evaluated at the end
                 goal_order_constraint = constraint   
+            elif isinstance(constraint, AllGoalsFulfilled): # is evaluated extra
+                all_goals_fulfilled = constraint   
                             
-        return global_constraints, local_constraints, goal_order_constraint 
+        return global_constraints, local_constraints, goal_order_constraint, all_goals_fulfilled
     @abstractmethod
     def is_valid_until(self, solution: Solution.SolutionBase, t: float) -> bool:
         """Should be implemented to check a constraint on a subset of a solution until time t."""

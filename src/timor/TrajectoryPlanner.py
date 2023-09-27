@@ -136,15 +136,18 @@ class TrajectoryPlanner:
                 object: Object = self.task.object_by_id[goal.objectID]
                 try:
                     self.module_assembly.attach_object_to_assembly(object) 
-                except err.InvalidAssemblyError:
-                    logging.warning("While solving Goal Pick, the attach to robot failed! Invalid connection provided / connectors do not match.")
-                self.robot = self.module_assembly.to_pin_robot(base_placement=self.robot._base_placement)
+                except err.InvalidAssemblyError as e:
+                    logging.warning(f"TrajectoryPlanner: While solving Goal Pick: {str(e)}")
+                self.robot = self.module_assembly.to_pin_robot(base_placement=self.robot._base_placement, ignore_collisions='rigid_via_joint') 
                 
             # if Place set the robot without object 
             if isinstance(goal, Goals.Place): 
                 object: Object = self.task.object_by_id[goal.objectID]
-                self.module_assembly = self.module_assembly.detach_object_from_assembly(object) 
-                self.robot = self.module_assembly.to_pin_robot(base_placement=self.robot._base_placement)
+                try:
+                    self.module_assembly.detach_object_from_assembly(object) 
+                except err.InvalidAssemblyError as e:
+                    logging.warning(f"TrajectoryPlanner: While solving Goal Place: {str(e)}")
+                self.robot = self.module_assembly.to_pin_robot(base_placement=self.robot._base_placement, ignore_collisions='rigid_via_joint') 
                 
         trajectory = Trajectory(t=np.asarray((0,)), q=q_start) 
 
@@ -199,7 +202,8 @@ class TrajectoryPlanner:
         t_start = time()
         q_init = q_previous[-1]
         while True:
-            q, success = self.robot.ik(goal.goal_pose, q_init)
+            #q, success = improv_robot.ik(task.goals_by_id['reach_kit'].goal_pose, n_iter=1e4, allow_random_restart=True)
+            q, success = self.robot.ik(goal.goal_pose, q_init) #, n_iter=1e4, allow_random_restart=True)
             if success:
                 break
             q_init = self.robot.random_configuration()

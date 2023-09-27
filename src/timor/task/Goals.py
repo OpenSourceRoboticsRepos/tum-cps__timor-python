@@ -609,25 +609,24 @@ class Pick(Reach):
         
         object: task.Object.Object = solution.task.object_by_id[self.objectID]
         
-        # check if robot is close to the grasp pose
+        # check if robot is close to the grasp pose and object is not already picked
         if not object.grasp_pose.valid(solution.tcp_pose_at(t_goal)) or not object.state == task.Object.ObjectState.placed: 
             logging.warning(f"Pick failed.")
             return False
-        else:    
-            try:
-                # the check if any connectors are matching and are of type 'eef' done by this method and caught by InvalidAssemblyError
-                solution.module_assembly.attach_object_to_assembly(object)
-            except err.InvalidAssemblyError:
-                logging.warning("Object could not be attached to assembly, connectors do not match with free connectors of assembly")
-                return False
+          
+        try:
+            # the check if any connectors are matching and are of type 'eef' done by this method and caught by InvalidAssemblyError
+            solution.module_assembly.attach_object_to_assembly(object)
+        except err.InvalidAssemblyError as e:
+            logging.warning(f"Object could not be attached to assembly. {str(e)}")
+            return False
                 
-            # set the object state as picked (is done via task, so the solutions pointers are still correct)
-            solution.task.set_object_state(object.object_id, task.Object.ObjectState.picked)
-            
-            # update the robots configuration to make the assembly changes visible 
-            new_configuration = solution.module_assembly.to_pin_robot(base_placement=solution._base_pose).configuration 
-            solution.robot.update_configuration(new_configuration) 
-            return True
+        # set the object state as picked
+        solution.task.pick_object(object.object_id)
+        # update the robots configuration to make the assembly changes visible 
+        new_configuration = solution.module_assembly.to_pin_robot(base_placement=solution._base_pose).configuration 
+        solution.robot.update_configuration(new_configuration) 
+        return True
 
     def __eq__(self, other):
         """Pick goals are same if they have the same constraints, velocity, desired pose, and objectID."""
@@ -690,12 +689,6 @@ class Place(Reach):
             return False
         
         object: task.Object.Object = solution.task.object_by_id[self.objectID]
-        
-        # check that object is currently picked up
-        if object.state != task.Object.ObjectState.picked:
-            logging.debug(f"Place failed. State is {object.state}, should be picked.")
-            return False
-        
         # TODO: the check that the robot holds the object doesnt work when the solution's assembly is given with .from_monolithic_robot(robot), as it is only one module in the assembly then
         if solution.module_assembly.nModules > 1:
             if object.module.id not in solution.module_assembly.db.all_module_ids:
@@ -704,15 +697,21 @@ class Place(Reach):
         else: 
             logging.warning(f"Check if the robot holds the object will not be perfomed because robot assembly has only {solution.module_assembly.nModules} modules. Are you using ModuleAssembly.from_monolithic_robot() for the solution's assembly?")
         
+        # check that object is currently picked up
+        if object.state != task.Object.ObjectState.picked:
+            logging.debug(f"Place failed. State is {object.state}, should be picked.")
+            return False
+        
         # remove object's module from assembly and update it
-        solution.module_assembly = solution.module_assembly.detach_object_from_assembly(object)
+        try:
+            solution.module_assembly.detach_object_from_assembly(object)
+        except err.InvalidAssemblyError as e:
+            logging.warning(str(e))
+            return False
         
-        # set object as placed (is done via task, so the solutions pointers are still correct)
-        solution.task.set_object_state(object.object_id, task.Object.ObjectState.placed)
-        
-        # set the obstacles pose to the goal pose, but keep all original rotations 
-        placement = Transformation.from_roto_translation(object.collision.placement.rotation, self.goal_pose.nominal.translation) 
-        object.update_obstacle_placement(placement) 
+        # set object as placed and move to goal pose, but keep all original rotations 
+        new_pose = Transformation.from_roto_translation(object.collision.placement.rotation, self.goal_pose.nominal.translation) 
+        solution.task.place_object(object.object_id, new_pose)
         
         # update the robots configuration to make the assembly changes visible 
         new_configuration = solution.module_assembly.to_pin_robot(base_placement=solution._base_pose).configuration 

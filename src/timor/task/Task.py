@@ -22,6 +22,7 @@ from timor.Robot import PinRobot, RobotBase
 from timor.task import Constraints, Goals
 from timor.task.Obstacle import Obstacle
 from timor.task.Object import Object, ObjectState
+from timor.utilities.transformation import Transformation
 from timor.utilities import configurations
 from timor.utilities.dtypes import TypedHeader
 from timor.utilities.file_locations import map2path, schema_dir
@@ -224,12 +225,18 @@ class Task(JSONable_mixin):
             raise ValueError("An object with the ID {} already exists in the Task.".format(object.object_id))
         self._objects.append(object)
         
-    def set_object_state(self, object_id: str, state: ObjectState):  
-        """ Sets the object with id object_id to ObjectState state.""" 
+    def pick_object(self, object_id: str):  
+        """ Sets the object with id object_id to ObjectState picked.""" 
         for obj in self.objects:
             if obj.object_id == object_id:
-                obj.state = state
-    
+                obj.pick()
+                
+    def place_object(self, object_id: str, new_pose: Transformation):  
+        """ Sets the object with id object_id to ObjectState placed, and update the objects obstacle placement to new_pose.""" 
+        for obj in self.objects:
+            if obj.object_id == object_id:
+                obj.place()
+                obj.update_obstacle_placement(new_pose)
         
     def to_json_data(self) -> Dict[str, any]:
         """Returns the serialized task dictionary"""
