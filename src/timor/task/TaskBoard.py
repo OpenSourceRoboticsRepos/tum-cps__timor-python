@@ -36,27 +36,29 @@ from timor.TrajectoryPlanner import TrajectoryPlanner
 
 class AssemblyMode(Enum):
     """Represents possible assembly modes: assembly or disassembly.
-    
+
     Can be either assembly(1) or disassembly(0).
-    """    
+
+    """
+
     assembly = 1
     disassembly = 0
 
 
 class TaskBoard(abc.ABC):
     """Abstract Base Class representing a NIST TaskBoard.
-    
+
     """
 
-    def __init__(self, stl_path: Path, tb_file_name: str, base_placement, default_connector_size: float = None):
+    def __init__(self, stl_path: Path, tb_file_name: str, base_placement: Transformation, default_connector_size: float = None):
         """Abstract TB base class
 
         Args:
-        :param stl_path is the Path to the .stl (lowercase!) recources including the TaskBoard and all other Assembly Objects
-        :param tb_file_name is the file name of the TaskBoard .stl (lowercase!) file.
-        :param base_placement: of robot. Set to None if you dont want to add a BasePLacement Constraint to created Tasks. Defaults to good placement for TB1 and TB4.
-        :param default_connector_size: Optional size that will be used to create connectors with a unique ID, fitting pose and type('default' for male, 'eef' for female), with the specified size to be used for the creation of each TB's objects. Otherwise the obj default connectors will be used.
-        """        
+            stl_path (Path): is the Path to the .stl (lowercase!) recources including the TaskBoard and all other Assembly Objects
+            tb_file_name (str): is the file name of the TaskBoard .stl (lowercase!) file.
+            base_placement (Transformation): of robot. Set to None if you dont want to add a BasePLacement Constraint to created Tasks. Defaults to good placement for TB1 and TB4.
+            default_connector_size (float, optional): size that will be used to create connectors with a unique ID, fitting pose and type('default' for male, 'eef' for female), with the specified size to be used for the creation of each TB's objects. Otherwise the obj default connectors will be used.. Defaults to None.
+        """
         self._stl_path = stl_path
         self.tb_file_name = tb_file_name
         self._base_placement = base_placement
@@ -142,7 +144,7 @@ class TaskBoard(abc.ABC):
                            module_assembly_func = get_six_axis_assembly,
                            show_visualization = False, prevent_initial_self_collision = False):
         """Executes the NIST Benchmark for this taskboard according to instructions from: https://www.nist.gov/el/intelligent-systems-division-73500/robotic-grasping-and-manipulation-assembly/assembly.
-        
+
         Summary: Executes per default 32 trials of each a full assembly and disassembly of the taskboard.
         Then measures/calculates the the mean, standard deviation, and 95% confidence interval of the completion times, completion_time_including_overhead (which additionaly takes task, trajectory and robot creation into account), assembly and disassembly completion scores.
         Also calculates Reliability accoring to NIST as the probability of successfully completing a task or sub-task.
@@ -223,7 +225,7 @@ class TaskBoard(abc.ABC):
     def dis_or_assemble_taskboard(self, cost_function: CostFunctionBase, assembly_mode= AssemblyMode.assembly, module_assembly_func: Callable = get_six_axis_assembly,
                            show_visualization = False, prevent_initial_self_collision = False):
         """Call this function to do a full assembly of the taskboard, meaning for every object a task and solution will be created and validated.
-        
+
         Assembly means that the objects are initially placed on a kittray next to the taskboard and the robot places them on the taskboard, such that afterwards the TB is fully assembled.
         Disassembly means that the objects are initially placed on the taskboard and the robot removes them from the taskboard, such that afterwards it is fully disassembled.
         For TaskBoard_NIST_4 and assembly the first sampled objects are always 'wireharness-at06_6s-1at06_6s_c-1.stl' and 'wireharness-at06_6s-3at06_6s_c-1.stl' as described by NIST instructions.
@@ -324,7 +326,7 @@ class TaskBoard(abc.ABC):
 
     def create_objects(self, positions: Dict[str, Tuple[float, float, float]], stl_path, assembly_mode = AssemblyMode.assembly) -> List(Object):
         """Creates for each stl file at stl_path an object.
-        
+
         :param positions: a dictionary specifying for each name of an stl file its position.
         :param stl_path: stl_path.
         :param assembly_mode: Wheter assembly or disassembly
@@ -385,7 +387,7 @@ class TaskBoard(abc.ABC):
 
     def create_goals_for_object(self, object: Object, pick_pose: Transformation, place_pose: Transformation):
         """Creates all goals for this obstacle in order. Pick and Place positions are based on the TaskBoard.
-        
+
         Does not include Follow Goal as it is not solvable by all Trajectory Planners.
         Goal Poses are rotated around Y-axis by pi, so that goals are solved from above.
         """
@@ -401,7 +403,7 @@ class TaskBoard(abc.ABC):
 
     def calculate_reliability(self, m, n, CL = 0.95) -> float:
         """Calculates the Reliability according to NIST := "the probability of successfully completing a task or sub-task". Formula is F(m-1;n,PS) >= CL.
-        
+
         :param m: is the number of successes.
         :param n: is the number of independent trials.
         :param CL: is the desired confidence level (CL). Defaults to 0.95.
@@ -498,12 +500,16 @@ class TaskBoard(abc.ABC):
 
 
 class TaskBoard_NIST_1(TaskBoard):
+    """NIST TaskBoard 1.
+
+    """
+
     tb_width_length = 0.384
     tb_height = 0.0052
 
     def __init__(self, stl_path: Path, tb_file_name, base_placement = Transformation.from_translation([0.8, .3, 0.025]) @ rotZ(np.pi / 2) @ rotY(np.pi * 1.5), default_connector_size: float = None):
         """Set up NIST TaskBoard 1.
-        
+
         :param stl_path is the Path to the .stl (lowercase!) recources including the TaskBoard and all other Assembly Objects
         :param tb_file_name is the file name of the TaskBoard .stl (lowercase!) file.
         :param base_placement: of robot. Set to None if you dont want to add a BasePLacement Constraint to created Tasks. Defaults to good placement for TB1 and TB4.
@@ -581,9 +587,13 @@ class TaskBoard_NIST_1(TaskBoard):
 
 
 class TaskBoard_NIST_4(TaskBoard):
+    """NIST TaskBoard 4.
+
+    """
+
     def __init__(self, stl_path: Path, tb_file_name, base_placement = Transformation.from_translation([0.8, .3, 0.025]) @ rotZ(np.pi / 2) @ rotY(np.pi * 1.5), default_connector_size: float = None):
         """Set up NIST TaskBoard 4.
-        
+
         :param stl_path is the Path to the .stl (lowercase!) recources including the TaskBoard and all other Assembly Objects
         :param tb_file_name is the file name of the TaskBoard .stl (lowercase!) file.
         :param base_placement: of robot. Set to None if you dont want to add a BasePLacement Constraint to created Tasks. Defaults to good placement for TB1 and TB4.
@@ -625,7 +635,6 @@ class TaskBoard_NIST_4(TaskBoard):
         For the objects "wireharness-at06_6s-3at06_6s_c-1.stl" and "wireharness-at06_6s-1at06_6s_c-1.stl" no follow goal should be created, as they are placed first, thus None is returned.
         :return follow goal | None
         """
-
         # for the initial placement of the 6_pin_objects, we do not wire a cable, so no follow goal
         if object.object_id == "wireharness-at06_6s-3at06_6s_c-1.stl" or object.object_id == "wireharness-at06_6s-1at06_6s_c-1.stl":
             return None

@@ -226,13 +226,13 @@ class Task(JSONable_mixin):
         self._objects.append(object)
 
     def pick_object(self, object_id: str):
-        """ Sets the object with id object_id to ObjectState picked."""
+        """Sets the object with id object_id to ObjectState picked."""
         for obj in self.objects:
             if obj.object_id == object_id:
                 obj.pick()
 
     def place_object(self, object_id: str, new_pose: Transformation):
-        """ Sets the object with id object_id to ObjectState placed, and update the objects obstacle placement to new_pose."""
+        """Sets the object with id object_id to ObjectState placed, and update the objects obstacle placement to new_pose."""
         for obj in self.objects:
             if obj.object_id == object_id:
                 obj.place()
@@ -271,7 +271,7 @@ class Task(JSONable_mixin):
 
     @property
     def obstacles(self) -> List[Obstacle]:
-        """ Returns all obstacles including all obstacle representations of currently placed objects."""
+        """Returns all obstacles including all obstacle representations of currently placed objects."""
         ret = self._obstacles
         obj_obstacles_placed = []
         for obj in self.objects:
@@ -281,7 +281,7 @@ class Task(JSONable_mixin):
 
     @property
     def objects(self) -> List[Object]:
-        """ Returns all objects."""
+        """Returns all objects."""
         return self._objects
 
     @property

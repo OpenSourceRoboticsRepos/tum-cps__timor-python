@@ -226,10 +226,10 @@ class SolutionBase(abc.ABC, JSONable_mixin):
         return self.torques
 
     def _check_valid(self) -> bool:
-        """
-        Returns true if all constraints are fulfilled by this solution. Checks global constraints first, then for each time at which a goal is achieved local constraints.
-        If pick and or place goals should be achieved, the solutions assembly, task.obstacles and objects might be altered.
+        """Returns true if all constraints are fulfilled by this solution.
 
+        Checks global constraints first, then for each time at which a goal is achieved local constraints.
+        If pick and or place goals should be achieved, the solutions assembly, task.obstacles and objects might be altered.
         :note: add allGoalsFulfilled Constraint if you want to ensure all goals and their constraints are fulfilled
         """
         if len(self.t_goals) < len(self.task.goals):
