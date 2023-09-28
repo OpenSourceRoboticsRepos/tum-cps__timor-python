@@ -66,7 +66,7 @@ class ConstraintBase(ABC, JSONable_mixin):
         Can be overwritten by children if more complex unpacking needed.
         """
         return cls(**description)
-    
+
     @staticmethod
     def partition(constraints: Tuple[ConstraintBase]) -> Tuple[List[ConstraintBase], List[ConstraintBase], GoalOrderConstraint|None, AllGoalsFulfilled|None]:
         """
@@ -75,19 +75,19 @@ class ConstraintBase(ABC, JSONable_mixin):
         local_constraints = []
         goal_order_constraint = None
         all_goals_fulfilled = None
-        
+
         for constraint in constraints:
             if any(isinstance(constraint, clss) for clss in [CoterminalJointAngles, JointAngles, CollisionFree, SelfCollisionFree, EndEffector, JointLimits]): #should be evaluated over time
                 local_constraints.append(constraint)
             elif any(isinstance(constraint, clss) for clss in [AlwaysTrueConstraint, GoalsBySameRobot, BasePlacement]):  #can be evaluated in beginning
                 global_constraints.append(constraint)
             elif isinstance(constraint, GoalOrderConstraint): # should be evaluated at the end
-                goal_order_constraint = constraint   
+                goal_order_constraint = constraint
             elif isinstance(constraint, AllGoalsFulfilled): # is evaluated extra
-                all_goals_fulfilled = constraint   
-                            
+                all_goals_fulfilled = constraint
+
         return global_constraints, local_constraints, goal_order_constraint, all_goals_fulfilled
-    
+
     @abstractmethod
     def is_valid_until(self, solution: Solution.SolutionBase, t: float) -> bool:
         """Checks that a constraint is valid on a subset of a solution until time t."""
@@ -142,7 +142,7 @@ class AlwaysTrueConstraint(ConstraintBase):
     def is_valid_until(self, solution: Solution.SolutionBase, t: float) -> bool:
         """As the name says, this constraint is always valid"""
         return True
-    
+
     def fulfilled(self, solution: Solution.SolutionBase, prev_goal_time: float = 0, goal_time: float= None) -> bool:
         """As the name says, this constraint is always valid"""
         return True

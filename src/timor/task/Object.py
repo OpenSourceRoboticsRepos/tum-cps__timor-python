@@ -28,7 +28,7 @@ class ObjectState(Enum):
     placed = 1
 
 
-class Object(JSONable_mixin): 
+class Object(JSONable_mixin):
     """
     A robot is able to interact with an object, by picking and placing it. An object contains an obstacle and a module, representing its two states: picked and placed.
     """
@@ -39,7 +39,7 @@ class Object(JSONable_mixin):
                  collision: Geometry,
                  visual: Geometry = None,
                  connectors: Iterable[Connector] = None,
-                 inertia: pin.Inertia = pin.Inertia(0, np.zeros(3), np.zeros((3, 3)))):  
+                 inertia: pin.Inertia = pin.Inertia(0, np.zeros(3), np.zeros((3, 3)))):
         """Generate an Object:
 
         :param object_id: Unique identifier.
@@ -49,103 +49,103 @@ class Object(JSONable_mixin):
         :param connectors: The connectors used for the Module representation of the object. Default connectors work with six_axis_robot from geometric_primitive_modules.
         :param inertia: optional, given as the matrix in the center of mass of the object in a frame aligned with the axis of the object.
         """
-        self._object_id = object_id 
+        self._object_id = object_id
         self._grasp_pose = grasp_pose
         self.collision: Geometry = collision
         self.visual: Geometry = visual if visual is not None else collision
         # z_grasp - z_obj is the true z dimension of the object, which is where the female connector should be (at the top of the object)
-        # TODO z rotation is used to match rotation of our objects&goals 
+        # TODO z rotation is used to match rotation of our objects&goals
         diameter = 80 / 1000  # the diameter of generic_primitive_modules links [m]
         default_connectors = (
             Connector('Connector_for_' + 'ModuleOf' + self.object_id + ('_M' if i == 0 else '_F'),
-                    body2connector=Transformation(rotX(np.pi)) if i == 0 else  Transformation.from_translation([0, 0, self.grasp_pose.nominal.translation[2] - self.collision.placement.translation[2]]) @ rotZ(np.pi) , 
+                    body2connector=Transformation(rotX(np.pi)) if i == 0 else  Transformation.from_translation([0, 0, self.grasp_pose.nominal.translation[2] - self.collision.placement.translation[2]]) @ rotZ(np.pi) ,
                     gender=Gender.m if i == 0 else Gender.f,
-                    connector_type='default' if i == 0 else 'eef', 
+                    connector_type='default' if i == 0 else 'eef',
                     size=[diameter])
             for i in range(2))
         self.connectors = ConnectorSet(connectors) if connectors is not None else ConnectorSet(default_connectors)
-        self.inertia: pin.Inertia = inertia 
-        
+        self.inertia: pin.Inertia = inertia
+
         #further variables
         self.now = datetime.now()
         self.object_state = ObjectState.placed
-        
-        # create obstacle instance representing this Object
-        self._obstacle = Obstacle(self.object_id, self.collision, self.visual) 
 
-        # for module: copy collision and visual but with pose at x=0,y=0,z=0 
+        # create obstacle instance representing this Object
+        self._obstacle = Obstacle(self.object_id, self.collision, self.visual)
+
+        # for module: copy collision and visual but with pose at x=0,y=0,z=0
         collision_and_visual = []
         for geometry in [self.collision, self.visual]:
             # if it is a ComposedGeometry, set every composing geometries poses new
-            if isinstance(geometry, ComposedGeometry):  
+            if isinstance(geometry, ComposedGeometry):
                 new_geometries = []
                 # set pose for evey composed geometry
                 for composed_geometry in geometry.composing_geometries:
-                    # keep the rotation of the composed_geometry 
-                    pose = Transformation.from_roto_translation(composed_geometry.placement.rotation, [0, 0, 0]) 
+                    # keep the rotation of the composed_geometry
+                    pose = Transformation.from_roto_translation(composed_geometry.placement.rotation, [0, 0, 0])
                     new_geometries.append(self.__new_geometry_with_pose__(composed_geometry, pose))
                 collision_and_visual.append(ComposedGeometry(new_geometries))
             else:
-                # keep the rotation of the geometry  
-                pose = Transformation.from_roto_translation(geometry.placement.rotation, [0, 0, 0]) 
-                collision_and_visual.append(self.__new_geometry_with_pose__(geometry, pose)) 
-                
-        self._module: AtomicModule = self.to_atomic_module(self.object_id, collision_and_visual[0], collision_and_visual[1], self.connectors, self.inertia) 
-        
+                # keep the rotation of the geometry
+                pose = Transformation.from_roto_translation(geometry.placement.rotation, [0, 0, 0])
+                collision_and_visual.append(self.__new_geometry_with_pose__(geometry, pose))
+
+        self._module: AtomicModule = self.to_atomic_module(self.object_id, collision_and_visual[0], collision_and_visual[1], self.connectors, self.inertia)
+
     @property
     def object_id(self) -> str:
         """The unique id of an object."""
         return self._object_id
-    
+
     @property
     def grasp_pose(self) -> ToleratedPose:
         """The pose from where the object can be grasped from."""
         return self._grasp_pose
-    
+
     @property
     def module(self):
         """The module of the object."""
         return self._module
-    
+
     @property
     def mass(self) -> float:
         """The mass of the body in [kg]"""
         return self.inertia.mass
-    
+
     @property
     def r_com(self):
         """The center of mass."""
         return self.inertia.lever
-    
+
     @property
     def obstacle(self) -> Obstacle:
         """The obstacle of the object."""
         return self._obstacle
-    
+
     @property
     def state(self) -> ObjectState:
         """The objects state, either placed or picked."""
         return self.object_state
-    
+
     def pick(self):
         """Sets object state to picked."""
-        self.object_state = ObjectState.picked   
-        
+        self.object_state = ObjectState.picked
+
     def place(self):
         """Sets object state to placed."""
-        self.object_state = ObjectState.placed   
-        
+        self.object_state = ObjectState.placed
+
     def to_atomic_module(self, object_id: str, collision: Geometry, visual: Geometry, connectors, inertia, module_header: ModuleHeader = None) -> AtomicModule:
         """Creates the module for the current object. Module header is optional, if not specified default one is used."""
         default_module_header = ModuleHeader(ID='ModuleOf' + object_id,
                                     name='module_of_object',
                                     date=datetime.now())
         module_header = module_header if module_header is not None else default_module_header
-        body = Body(object_id, collision, visual, connectors, inertia=inertia)  
+        body = Body(object_id, collision, visual, connectors, inertia=inertia)
         return AtomicModule(module_header, [body])
 
     def __new_geometry_with_pose__(self, geometry: Geometry, pose: Transformation = Transformation.from_translation([0, 0, 0])) -> Geometry:
-        """ 
+        """
         Helper function used to create a new geometry with given the geomtris parameters, including adding 'package_dir' if geo is of type Mesh.
 
         :return new Geometry with the given pose, geometry if it is of type ComposedGeometry.
@@ -160,12 +160,12 @@ class Object(JSONable_mixin):
         """Updates the object with id object_id with a new_placement if the object is present in the task's objects."""
         parameters_collision = self.obstacle.collision.parameters
         parameters_visual  = self.obstacle.visual.parameters
-        
-        new_collision = _geometry_type2class(self.obstacle.collision.type)(parameters_collision, new_placement) 
-        new_visual = _geometry_type2class(self.obstacle.visual.type)(parameters_visual, new_placement)
-        self._obstacle= Obstacle(self.obstacle.id, new_collision, new_visual, self.obstacle.name) 
 
-    def to_json_data(self) -> Dict[str, Union[str, dict]]: 
+        new_collision = _geometry_type2class(self.obstacle.collision.type)(parameters_collision, new_placement)
+        new_visual = _geometry_type2class(self.obstacle.visual.type)(parameters_visual, new_placement)
+        self._obstacle= Obstacle(self.obstacle.id, new_collision, new_visual, self.obstacle.name)
+
+    def to_json_data(self) -> Dict[str, Union[str, dict]]:
         """
         Interface to write a list of geometry-dictionaries that is serializable to json.
 
@@ -177,7 +177,7 @@ class Object(JSONable_mixin):
             'collision': self.collision.serialized
         }
 
-        if self.visual: 
+        if self.visual:
             json_data["visual"] = self.visual.serialized
 
         if self.connectors:

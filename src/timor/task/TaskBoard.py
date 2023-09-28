@@ -686,8 +686,8 @@ class TaskBoard_NIST_4(TaskBoard):
     def cable_routes(self):
         """
         Poses on TB4 where cables should to be wired through.
-        
-        Return: Dict: key=pos_name_on_tb(check code), val=Tolerated 
+
+        Return: Dict: key=pos_name_on_tb(check code), val=Tolerated
         """
         return {
             "CornerPostTopLeft": ToleratedPose(Transformation.from_translation([0.02, 0.181750, 0.013])),

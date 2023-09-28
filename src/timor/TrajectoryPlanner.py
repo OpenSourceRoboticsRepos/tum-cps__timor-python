@@ -81,10 +81,10 @@ class TrajectoryPlanner:
         """Sets the maximum velocity in addition to the robot"""
         self.maximum_speed = np.min(new_robot.joint_velocity_limits)
         if self.maximum_speed == 0:  # to avoid infinity error in from_mstraj
-            self.maximum_speed = 1 
+            self.maximum_speed = 1
         self._evaluated = False
         self._robot = new_robot
-        
+
     @property
     def module_assembly(self) -> Optional[ModuleAssembly]:
         """Default getter"""
@@ -123,7 +123,7 @@ class TrajectoryPlanner:
         q_start = np.expand_dims(self.robot.q, 0)
         q_previous = q_start
         goal_traj = {-1: q_start}
-        
+
         for goal_id in goal_order:  # Find places where goals are fulfilled
             goal = self.task.goals_by_id[goal_id]
             if not isinstance(goal, Goals.At):
@@ -131,26 +131,26 @@ class TrajectoryPlanner:
             time_limit_per_goal = min(self.timeout - (time() - t0), self.time_limit_per_goal)
             q_previous = self._solve_reach_goal(goal_id, q_previous, time_limit_per_goal)
             goal_traj[goal_id] = q_previous.copy()
-            
-            # if Pick set the robot with picked up object 
+
+            # if Pick set the robot with picked up object
             if isinstance(goal, Goals.Pick):
                 object: Object = self.task.object_by_id[goal.objectID]
                 try:
-                    self.module_assembly.attach_object_to_assembly(object) 
+                    self.module_assembly.attach_object_to_assembly(object)
                 except err.InvalidAssemblyError as e:
                     logging.warning(f"TrajectoryPlanner: While solving Goal Pick: {str(e)}")
-                self.robot = self.module_assembly.to_pin_robot(base_placement=self.robot._base_placement, ignore_collisions='rigid_via_joint') 
-                
-            # if Place set the robot without object 
-            if isinstance(goal, Goals.Place): 
+                self.robot = self.module_assembly.to_pin_robot(base_placement=self.robot._base_placement, ignore_collisions='rigid_via_joint')
+
+            # if Place set the robot without object
+            if isinstance(goal, Goals.Place):
                 object: Object = self.task.object_by_id[goal.objectID]
                 try:
-                    self.module_assembly.detach_object_from_assembly(object) 
+                    self.module_assembly.detach_object_from_assembly(object)
                 except err.InvalidAssemblyError as e:
                     logging.warning(f"TrajectoryPlanner: While solving Goal Place: {str(e)}")
-                self.robot = self.module_assembly.to_pin_robot(base_placement=self.robot._base_placement, ignore_collisions='rigid_via_joint') 
-                
-        trajectory = Trajectory(t=np.asarray((0,)), q=q_start) 
+                self.robot = self.module_assembly.to_pin_robot(base_placement=self.robot._base_placement, ignore_collisions='rigid_via_joint')
+
+        trajectory = Trajectory(t=np.asarray((0,)), q=q_start)
 
         for goal_id in goal_order:
             q_previous = np.expand_dims(trajectory.q[-1], 0)
@@ -175,7 +175,7 @@ class TrajectoryPlanner:
                                               qd_max=self.maximum_speed,
                                               qdf=dq_end)
 
-            if isinstance(goal, (Goals.Reach, Goals.Place, Goals.Pick)):  
+            if isinstance(goal, (Goals.Reach, Goals.Place, Goals.Pick)):
                 traj = traj + Trajectory.stationary(time=0.1, q=traj.q[-1, :])
             traj.goal2time[goal_id] = traj.t[-1]
 

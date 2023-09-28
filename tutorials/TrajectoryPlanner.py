@@ -83,7 +83,7 @@ class TrajectoryPlanner:
         self.maximum_speed = np.min(new_robot.joint_velocity_limits)
         self._evaluated = False
         self._robot = new_robot
-        
+
     @property
     def module_assembly(self) -> Optional[ModuleAssembly]:
         """Default getter"""
@@ -122,7 +122,7 @@ class TrajectoryPlanner:
         q_start = np.expand_dims(self.robot.q, 0)
         q_previous = q_start
         goal_traj = {-1: q_start}
-        
+
         for goal_id in goal_order:  # Find places where goals are fulfilled
             goal = self.task.goals_by_id[goal_id]
             if not isinstance(goal, Goals.At):
@@ -130,23 +130,23 @@ class TrajectoryPlanner:
             time_limit_per_goal = min(self.timeout - (time() - t0), self.time_limit_per_goal)
             q_previous = self._solve_reach_goal(goal_id, q_previous, time_limit_per_goal)
             goal_traj[goal_id] = q_previous.copy()
-            
-            # if Pick set the robot with picked up object 
+
+            # if Pick set the robot with picked up object
             if isinstance(goal, Goals.Pick):
                 object: Object = self.task.object_by_id[goal.objectID]
                 try:
-                    self.module_assembly.attach_object_to_assembly(object) 
+                    self.module_assembly.attach_object_to_assembly(object)
                 except err.InvalidAssemblyError:
                     logging.warning("While solving Goal Pick, the attach to robot failed! Invalid connection provided / connectors do not match.")
                 self.robot = self.module_assembly.to_pin_robot(base_placement=self.robot._base_placement)
-                
-            # if Place set the robot without object 
-            if isinstance(goal, Goals.Place): 
+
+            # if Place set the robot without object
+            if isinstance(goal, Goals.Place):
                 object: Object = self.task.object_by_id[goal.objectID]
-                self.module_assembly = self.module_assembly.detach_object_from_assembly(object) 
+                self.module_assembly = self.module_assembly.detach_object_from_assembly(object)
                 self.robot = self.module_assembly.to_pin_robot(base_placement=self.robot._base_placement)
-                
-        trajectory = Trajectory(t=np.asarray((0,)), q=q_start) 
+
+        trajectory = Trajectory(t=np.asarray((0,)), q=q_start)
 
         for goal_id in goal_order:
             q_previous = np.expand_dims(trajectory.q[-1], 0)
@@ -171,7 +171,7 @@ class TrajectoryPlanner:
                                               qd_max=self.maximum_speed,
                                               qdf=dq_end)
 
-            if isinstance(goal, (Goals.Reach, Goals.Place, Goals.Pick)):  
+            if isinstance(goal, (Goals.Reach, Goals.Place, Goals.Pick)):
                 traj = traj + Trajectory.stationary(time=0.1, q=traj.q[-1, :])
             traj.goal2time[goal_id] = traj.t[-1]
 

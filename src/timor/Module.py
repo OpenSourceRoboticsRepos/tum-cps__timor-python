@@ -795,7 +795,7 @@ class ModuleAssembly(JSONable_mixin):
             if base_connector.id not in self.free_connectors:
                 raise err.InvalidAssemblyError("The base connector seems to be occupied")
             self._base_connector = base_connector
-                    
+
     @classmethod
     def empty(cls):
         """Creates an empty assembly built from an emtpy database"""
@@ -1552,17 +1552,17 @@ class ModuleAssembly(JSONable_mixin):
         :param object: the Object to be attached
         :return the new modules index
         """
-        # iterate over this modules connetors and add module to the first free and matching connector   
+        # iterate over this modules connetors and add module to the first free and matching connector
         for con in object.module.available_connectors.values():
             for free in self.free_connectors.values():
                 if con.type == 'eef' and con.connects(free):
                     self.db.add(object.module) #add new module to db
-                    index = self.add(new=object.module, new_connector=con.own_id, 
+                    index = self.add(new=object.module, new_connector=con.own_id,
                                  to=self.module_instances.index(free.parent.in_module), to_connector=free.own_id)  # add new module to assembly
                     self._robot.reset()
                     return index
-        raise err.InvalidAssemblyError("No matching, free connector of type 'eef' found to connect to.")          
-    
+        raise err.InvalidAssemblyError("No matching, free connector of type 'eef' found to connect to.")
+
     def detach_object_from_assembly(self, object) -> ModuleAssembly:
         """
         Removes objects module from self.db and self.module_instances and removes connection between objects module and second last module.
@@ -1577,7 +1577,7 @@ class ModuleAssembly(JSONable_mixin):
         if self.module_instances[-1].id != object.module.id:
             raise err.InvalidAssemblyError(f"The module assemblies last module should be the object you want to detach {object.module.id}, but is {self.module_instances[-1].id}")
         self.module_instances.pop() #remove it
-        self._robot.reset() 
+        self._robot.reset()
         return self
 
     def __eq__(self, other):
