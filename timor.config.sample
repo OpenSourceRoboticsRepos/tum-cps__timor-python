@@ -26,7 +26,7 @@ task_assets_copy_behavior = "error"
 db_assets_copy_behavior = "error"
 
 # Settings for robot simulation
-[ROBOT]
+[COLLISION]
 safety_margin = 0.01  # Safety margin in meters for collision checking
 
 # Here, you can specify hyperparameters preferences for optimizers used in Timor.

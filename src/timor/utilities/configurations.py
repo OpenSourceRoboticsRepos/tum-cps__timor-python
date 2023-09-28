@@ -39,5 +39,5 @@ if db_assets_copy_behavior not in possible_copy_behaviors:
     raise ValueError("Invalid DB assets copy behavior: {}".format(db_assets_copy_behavior))
 FILE_LOCATION_CONF = TIMOR_CONFIG['FILE_LOCATIONS'] if TIMOR_CONFIG.has_section('FILE_LOCATIONS') else dict()
 
-ROBOT_CONFIG = TIMOR_CONFIG['ROBOT'] if TIMOR_CONFIG.has_section('ROBOT') else dict()
-SAFETY_MARGIN_COLLISION = float(ROBOT_CONFIG.get('safety_margin', 0.01))
+COLLISION_CONFIG = TIMOR_CONFIG['COLLISION'] if TIMOR_CONFIG.has_section('COLLISION') else dict()
+SAFETY_MARGIN_COLLISION = float(COLLISION_CONFIG.get('safety_margin', 0.01))
