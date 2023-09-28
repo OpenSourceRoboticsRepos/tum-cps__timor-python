@@ -430,10 +430,11 @@ class ModulesDB(SingleSet, JSONable_mixin):
         return new_db
 
     @classmethod
-    def from_name(cls, module_db_name, reload: bool = False) -> ModulesDB:
+    def from_name(cls, module_db_name: str, reload: bool = True) -> ModulesDB:
         """
         Create module DB from name of a module DB configured as loadable robot in timor.config
 
+        :param module_db_name: Name of the module DB to load
         :param reload: If True, the DB will be reloaded from file, even if it was already loaded
         """
         if module_db_name not in cls._db_cache or reload:
@@ -1143,8 +1144,9 @@ class ModuleAssembly(JSONable_mixin):
           - default: moduleOrder + moduleConnection + baseConnection
 
         :param module_db: Optional db if generated adhoc or to recycle already loaded
+        :param kwargs: * reload_DB: reload DB from file if already loaded (default), otherwise use existing in cache
         """
-        db = module_db if module_db else ModulesDB.from_name(d["moduleSet"])
+        db = module_db if module_db else ModulesDB.from_name(d["moduleSet"], reload=kwargs.get("reload_DB", True))
 
         if 'moduleConnection' not in d:
             warnings.warn("Module Order should be replaced by proper module arrangement definition",
