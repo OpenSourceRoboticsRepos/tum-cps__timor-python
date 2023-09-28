@@ -176,6 +176,7 @@ class TestConstraints(unittest.TestCase):
         solution.task.goals = solution.task.goals + (Goals.At('error', ToleratedPose(Transformation.neutral())),)
         self.assertFalse(Constraints.AllGoalsFulfilled().fulfilled(solution))
         self.assertFalse(Constraints.AllGoalsFulfilled().is_valid_until(solution, t_final))
+        self.assertTrue(Constraints.AlwaysTrueConstraint().fulfilled(solution))
 
     def test_eef_constraint(self):
         """Test the functionality of the EEF constraint"""

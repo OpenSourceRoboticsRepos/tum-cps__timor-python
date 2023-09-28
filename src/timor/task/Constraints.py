@@ -3,7 +3,6 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 import math
 from typing import Any, Dict, Iterable, Optional, Tuple, Union
-from warnings import warn
 
 import numpy as np
 import pinocchio
@@ -55,7 +54,7 @@ class ConstraintBase(ABC, JSONable_mixin):
         try:
             class_ref = type2class[constraint_type]
         except KeyError as e:
-            raise NotImplementedError(f"Unknown constraint of type {constraint_type}!") from e
+            raise AttributeError(f"Unknown constraint of type {constraint_type}!") from e
 
         return class_ref._from_json_data(d)
 
@@ -70,20 +69,15 @@ class ConstraintBase(ABC, JSONable_mixin):
 
     def is_valid_until(self, solution: Solution.SolutionBase, t: float) -> bool:
         """Checks that a constraint is valid on a subset of a solution until time t."""
-        valid = True
-        for t_i in solution.time_steps[:solution.get_time_id(t) + 1]:
-            valid = valid and self.is_valid_at(solution, t_i)
-            if not valid:
-                break
-        return valid
+        return all(self.is_valid_at(solution, t_i) for t_i in solution.time_steps[:solution.get_time_id(t) + 1])
+
+    def fulfilled(self, solution: Solution.SolutionBase) -> bool:
+        """Returns True iff a constraint is held over the whole solution"""
+        return self.is_valid_until(solution, solution.time_steps[-1])
 
     @abstractmethod
     def is_valid_at(self, solution: Solution.SolutionBase, t: float) -> bool:
         """Checks that a constraint is not hurt at a specific time t"""
-
-    @abstractmethod
-    def fulfilled(self, solution: Solution.SolutionBase) -> bool:
-        """Main access point to check constraints"""
 
     @abstractmethod
     def to_json_data(self) -> Dict[str, any]:
@@ -156,7 +150,7 @@ class GoalsBySameRobot(ConstraintBase):
 
     def is_valid_at(self, solution: Solution.SolutionBase, t: float) -> bool:
         """This constraint inherently needs access to more than one point in time"""
-        raise NotImplementedError("Goals by same robot constraint cannot be checked at one specific time")
+        raise AttributeError("Goals by same robot constraint cannot be checked at one specific time")
 
     def is_valid_until(self, solution: Solution.SolutionBase, t: float) -> bool:
         """Evaluates the solution up to time t"""
@@ -164,15 +158,7 @@ class GoalsBySameRobot(ConstraintBase):
         # goals = [solution.task.goals_by_id[gid] for gid in goal_ids]
         # check_for = tuple(goal for i, goal in enumerate(goals) if goal.id in self.goals and times[t] <= t)
         # TODO: Check that all goals in check_for were done by the same robot
-        warn("Multi-Robot-Tasks not yet implemented", UserWarning)
-        return True
-
-    def fulfilled(self, solution: Solution.SolutionBase) -> bool:
-        """Checks the whole solution for all goals specified by this constraint"""
-        # goals = [goal for goal in solution.task.goals if goal.id in self.goals]
-        # TODO: Check that all goals with ID in self.goals were done by the same robot
-        warn("Multi-Robot-Tasks not yet implemented", UserWarning)
-        return True
+        raise NotImplementedError()
 
     def to_json_data(self) -> Dict[str, any]:
         """Dumps this constraint to a dictionary"""
@@ -200,7 +186,7 @@ class GoalOrderConstraint(ConstraintBase):
 
     def is_valid_at(self, solution: Solution.SolutionBase, t: float) -> bool:
         """This constraint inherently needs access to more than one point in time"""
-        raise NotImplementedError("Goal order constraint cannot be checked at one specific time")
+        raise AttributeError("Goal order constraint cannot be checked at one specific time")
 
     def is_valid_until(self, solution: Solution.SolutionBase, t: float) -> bool:
         """Evaluates the solution up to time t"""
@@ -233,7 +219,9 @@ class AllGoalsFulfilled(ConstraintBase):
 
     def is_valid_at(self, solution: Solution.SolutionBase, t: float) -> bool:
         """This constraint inherently needs access to more than one point in time"""
-        raise NotImplementedError("All goals fulfilled constraint cannot be checked at one specific time")
+        if t >= solution.time_steps[-1]:
+            return self.fulfilled(solution)
+        raise AttributeError("All goals fulfilled constraint cannot be checked at one specific time")
 
     def is_valid_until(self, solution: Solution.SolutionBase, t: float) -> bool:
         """Test if all goals can still be fulfilled up to time t."""
@@ -303,10 +291,6 @@ class JointLimits(ConstraintBase):
                     valid = valid and np.all(np.abs(in_solution) <= limits)
         return valid
 
-    def fulfilled(self, solution: Solution.SolutionBase) -> bool:
-        """Checks the whole solution for all applied joint constraints"""
-        return self.is_valid_until(solution, float(solution.time_steps[-1]))
-
     def to_json_data(self) -> Dict[str, any]:
         """Dumps this constraint to a dictionary"""
         return {
@@ -373,10 +357,6 @@ class BasePlacement(ConstraintBase):
         """We assume the base placement does not change, so this method makes no sense."""
         raise NotImplementedError("Assuming fixed base for now - use fulfilled method.")
 
-    def is_valid_until(self, solution: Solution.SolutionBase, t: float) -> bool:
-        """We assume the base placement does not change, so this method makes no sense."""
-        raise NotImplementedError("Assuming fixed base for now - use fulfilled method.")
-
     def fulfilled(self, solution: Solution.SolutionBase) -> bool:
         """Checks whether the center of the base is within the defined tolerance."""
         base_placement = solution.robot.placement
@@ -437,10 +417,6 @@ class CoterminalJointAngles(ConstraintBase):
         q = solution.q[solution.get_time_id(t)]
         return self._validate(q)
 
-    def fulfilled(self, solution: Solution.SolutionBase) -> bool:
-        """Checks whether the given joint angles are within the defined limits in the solution."""
-        return all(self._validate(q) for q in solution.q)
-
     def to_json_data(self) -> Dict[str, any]:
         """Dumps this constraint to a dictionary"""
         raise NotImplementedError("Coterminal Joint Angles not yet available.")
@@ -478,10 +454,6 @@ class CollisionFree(ConstraintBase):
         q = solution.q[solution.get_time_id(t)]
         solution.robot.update_configuration(q)
         return not solution.robot.has_collisions(solution.task)
-
-    def fulfilled(self, solution: Solution.SolutionBase) -> bool:
-        """Evaluates the whole solution for collision-freeness."""
-        return all(self.is_valid_until(solution, t) for t in solution.time_steps)
 
     def to_json_data(self) -> Dict:
         """Dumps this constraint to a dictionary"""
@@ -558,10 +530,6 @@ class EndEffector(ConstraintBase):
         if self.pose is None:
             return True
         return self.pose.valid(solution.robot.fk())
-
-    def fulfilled(self, solution: Solution.SolutionBase) -> bool:
-        """Evaluates the whole solution for obeying the eef constraint."""
-        return all(self.is_valid_until(solution, t) for t in solution.time_steps)
 
     def to_json_data(self) -> Dict[str, any]:
         """Dumps this constraint to a dictionary."""
