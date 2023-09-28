@@ -35,17 +35,28 @@ from timor.TrajectoryPlanner import TrajectoryPlanner
 
 
 class AssemblyMode(Enum):
-    """Represents possible assembly modes: assembly or disassembly."""
+    """Represents possible assembly modes: assembly or disassembly.
+    
+    Can be either assembly(1) or disassembly(0).
+    """    
     assembly = 1
     disassembly = 0
 
 
 class TaskBoard(abc.ABC):
-    """
-    Abstract Base Class representing a NIST TaskBoard.
+    """Abstract Base Class representing a NIST TaskBoard.
+    
     """
 
     def __init__(self, stl_path: Path, tb_file_name: str, base_placement, default_connector_size: float = None):
+        """Abstract TB base class
+
+        Args:
+        :param stl_path is the Path to the .stl (lowercase!) recources including the TaskBoard and all other Assembly Objects
+        :param tb_file_name is the file name of the TaskBoard .stl (lowercase!) file.
+        :param base_placement: of robot. Set to None if you dont want to add a BasePLacement Constraint to created Tasks. Defaults to good placement for TB1 and TB4.
+        :param default_connector_size: Optional size that will be used to create connectors with a unique ID, fitting pose and type('default' for male, 'eef' for female), with the specified size to be used for the creation of each TB's objects. Otherwise the obj default connectors will be used.
+        """        
         self._stl_path = stl_path
         self.tb_file_name = tb_file_name
         self._base_placement = base_placement
@@ -73,24 +84,22 @@ class TaskBoard(abc.ABC):
 
     @property
     def stl_path(self):
+        """Path to the stl files used."""
         return self._stl_path
 
     @property
-    def connectors_func(self):
-        return self._connectors_func
-
-    @property
     def objects_assembly(self):
-        """returns all objects, ready for assembly"""
+        """Returns all objects, ready for assembly"""
         return self._objects_assembly
 
     @property
     def objects_disassembly(self):
-        """returns all objects, ready for disassembly"""
+        """Returns all objects, ready for disassembly"""
         return self._objects_disassembly
 
     @property
     def taskboard_obstacle(self):
+        """Returns the taskboard obstacle"""
         return self.obstacle_tb
 
     @property
@@ -100,6 +109,7 @@ class TaskBoard(abc.ABC):
 
     @property
     def base_placement(self):
+        """Returns the base placement"""
         return self._base_placement
 
     @base_placement.setter
@@ -115,6 +125,7 @@ class TaskBoard(abc.ABC):
 
     @abstractmethod
     def create_tb_obstacle(self, stl_path, tb_file_name) -> Obstacle:
+        """Creates the tb obstacle"""
         pass
 
     @abstractmethod
@@ -124,21 +135,20 @@ class TaskBoard(abc.ABC):
 
     @abstractmethod
     def get_object_tolerance(self, object_id: str) -> Tolerance:
-        """
-        Returns the tolerance for an object used for inserting items.
-        """
+        """Returns the tolerance for an object used for inserting items."""
         pass
 
     def nist_benchmark(self, num_trials = 32, cost_function: CostFunctionBase = CycleTime(),
                            module_assembly_func = get_six_axis_assembly,
                            show_visualization = False, prevent_initial_self_collision = False):
-        """ Executes the NIST Benchmark for this taskboard according to instructions from: https://www.nist.gov/el/intelligent-systems-division-73500/robotic-grasping-and-manipulation-assembly/assembly.
-            Summary: Executes per default 32 trials of each a full assembly and disassembly of the taskboard.
-            Then measures/calculates the the mean, standard deviation, and 95% confidence interval of the completion times, completion_time_including_overhead (which additionaly takes task, trajectory and robot creation into account), assembly and disassembly completion scores.
-            Also calculates Reliability accoring to NIST as the probability of successfully completing a task or sub-task.
+        """Executes the NIST Benchmark for this taskboard according to instructions from: https://www.nist.gov/el/intelligent-systems-division-73500/robotic-grasping-and-manipulation-assembly/assembly.
+        
+        Summary: Executes per default 32 trials of each a full assembly and disassembly of the taskboard.
+        Then measures/calculates the the mean, standard deviation, and 95% confidence interval of the completion times, completion_time_including_overhead (which additionaly takes task, trajectory and robot creation into account), assembly and disassembly completion scores.
+        Also calculates Reliability accoring to NIST as the probability of successfully completing a task or sub-task.
         Args:
-            num_trials are per default 32 each of a full assembly and disassembly of the taskboard.
-            cost_function (CostFunctionBase, optional) Defaults to CycleTime() to measure exactly how long each task took.
+            num_trials (int, optional): are per default 32 each of a full assembly and disassembly of the taskboard.
+            cost_function (CostFunctionBase, optional): Defaults to CycleTime() to measure exactly how long each task took.
             module_assembly_func (callable, optional): Function that takes no arguments and returns ModuleAssembly, used for TrajectoryPlanner and Solution. Defaults to get_six_axis_assembly.
             show_visualization (bool, optional): Activate this to enable the solutions visualization for every trial. Defaults to False as this will affect the measured completion_time!
             prevent_initial_self_collision (bool, optional): Activate this to prevent the robot from initially being in self collision. Defaults to False.
@@ -213,13 +223,13 @@ class TaskBoard(abc.ABC):
     def dis_or_assemble_taskboard(self, cost_function: CostFunctionBase, assembly_mode= AssemblyMode.assembly, module_assembly_func: Callable = get_six_axis_assembly,
                            show_visualization = False, prevent_initial_self_collision = False):
         """Call this function to do a full assembly of the taskboard, meaning for every object a task and solution will be created and validated.
-            Assembly means that the objects are initially placed on a kittray next to the taskboard and the robot places them on the taskboard, such that afterwards the TB is fully assembled.
-            Disassembly means that the objects are initially placed on the taskboard and the robot removes them from the taskboard, such that afterwards it is fully disassembled.
-
-            For TaskBoard_NIST_4 and assembly the first sampled objects are always 'wireharness-at06_6s-1at06_6s_c-1.stl' and 'wireharness-at06_6s-3at06_6s_c-1.stl' as described by NIST instructions.
+        
+        Assembly means that the objects are initially placed on a kittray next to the taskboard and the robot places them on the taskboard, such that afterwards the TB is fully assembled.
+        Disassembly means that the objects are initially placed on the taskboard and the robot removes them from the taskboard, such that afterwards it is fully disassembled.
+        For TaskBoard_NIST_4 and assembly the first sampled objects are always 'wireharness-at06_6s-1at06_6s_c-1.stl' and 'wireharness-at06_6s-3at06_6s_c-1.stl' as described by NIST instructions.
         Args:
-            cost_function (CostFunctionBase) used for creating the Task.
-            assembly_mode (AssemblyMode) if set to AssemblyMode.assembly (default), this function performs a full assembly, if set to AssemblyMode.disassembly this func performs a full disassembly.
+            cost_function (CostFunctionBase): used for creating the Task.
+            assembly_mode (AssemblyMode): if set to AssemblyMode.assembly (default), this function performs a full assembly, if set to AssemblyMode.disassembly this func performs a full disassembly.
             module_assembly_func (callable, optional): Function that takes no arguments and returns ModuleAssembly, used for TrajectoryPlanner and Solution. Defaults to get_six_axis_assembly.
             show_visualization (bool, optional): Activate this to visualize the solution if it is valid. For TB4 it also visualizes the trajectory for the goal Follow. Defaults to False.
             prevent_initial_self_collision (bool, optional): Activate this to prevent the robot from initially being in self collision. Defaults to False.
@@ -312,10 +322,12 @@ class TaskBoard(abc.ABC):
         stop = time.time()
         return (valid_score_overall, len(self.objects_assembly), cost_overall, (stop-start))
 
-    def create_objects(self, positions: Dict[str, Tuple[float, float, float]] , stl_path, assembly_mode = AssemblyMode.assembly) -> List(Object):
-        """
-        Creates for each stl file at stl_path an object.
+    def create_objects(self, positions: Dict[str, Tuple[float, float, float]], stl_path, assembly_mode = AssemblyMode.assembly) -> List(Object):
+        """Creates for each stl file at stl_path an object.
+        
         :param positions: a dictionary specifying for each name of an stl file its position.
+        :param stl_path: stl_path.
+        :param assembly_mode: Wheter assembly or disassembly
         :return a list of objects
         """
         # get all .stl object names for the assembly
@@ -373,8 +385,9 @@ class TaskBoard(abc.ABC):
 
     def create_goals_for_object(self, object: Object, pick_pose: Transformation, place_pose: Transformation):
         """Creates all goals for this obstacle in order. Pick and Place positions are based on the TaskBoard.
-           Does not include Follow Goal as it is not solvable by all Trajectory Planners.
-           Goal Poses are rotated around Y-axis by pi, so that goals are solved from above.
+        
+        Does not include Follow Goal as it is not solvable by all Trajectory Planners.
+        Goal Poses are rotated around Y-axis by pi, so that goals are solved from above.
         """
         tol_pose_pick = ToleratedPose(nominal=pick_pose, tolerance=Tolerance.CartesianSpheric.default())
         goal_reach1 = Reach(ID='reach1_' + object.object_id, goalPose=tol_pose_pick)
@@ -387,8 +400,8 @@ class TaskBoard(abc.ABC):
         return [goal_reach1, goal_pick, goal_reach2, goal_place]
 
     def calculate_reliability(self, m, n, CL = 0.95) -> float:
-        """
-        Calculates the Reliability according to NIST := "the probability of successfully completing a task or sub-task". Formula is F(m-1;n,PS) >= CL.
+        """Calculates the Reliability according to NIST := "the probability of successfully completing a task or sub-task". Formula is F(m-1;n,PS) >= CL.
+        
         :param m: is the number of successes.
         :param n: is the number of independent trials.
         :param CL: is the desired confidence level (CL). Defaults to 0.95.
@@ -407,7 +420,7 @@ class TaskBoard(abc.ABC):
         return reliability
 
     def task_with_all_objects_and_goals(self) -> Task:
-        """ :returns a Task containing all objects and goals from this TB."""
+        """returns a Task containing all objects and goals from this TB."""
         goals = []
         obstacle_list = [self.obstacle_tb, self.obstacle_kittray]
 
@@ -420,7 +433,7 @@ class TaskBoard(abc.ABC):
         return task
 
     def _assign_kit_tray_positions(self) -> Dict[str, Tuple[float, float, float]]:
-        """ For each object (:= for each stl file at stl_path) we assign a free kit tray position."""
+        """For each object (:= for each stl file at stl_path) we assign a free kit tray position."""
         stl_file_names = []
         for path in os.listdir(self.stl_path):
             if os.path.isfile(os.path.join(self.stl_path, path)) and not path == self.tb_file_name and (path.endswith('.stl') or path.endswith('.STL')):
@@ -450,7 +463,7 @@ class TaskBoard(abc.ABC):
         return None
 
     def _get_stl_dimensions(self, stl_path, file_name) -> Tuple:
-        '''Returns the X, Y and Z dimensions of an STL file in mm.'''
+        """Returns the X, Y and Z dimensions of an STL file in mm."""
         stl_file = stl_path + "/" + file_name
         body = mesh.Mesh.from_file(stl_file)
         minx = maxx = miny = maxy = minz = maxz = None
@@ -472,7 +485,7 @@ class TaskBoard(abc.ABC):
         return (maxx - minx) * 0.001, (maxy - miny) * 0.001, (maxz - minz) * 0.001
 
     def _generateHeader(self, taskID='NIST_Assembly_Benchmark') -> TaskHeader:
-        """ Create a task header."""
+        """Create a task header."""
         now = datetime.now()
         return TaskHeader(
             ID=taskID,
@@ -489,8 +502,8 @@ class TaskBoard_NIST_1(TaskBoard):
     tb_height = 0.0052
 
     def __init__(self, stl_path: Path, tb_file_name, base_placement = Transformation.from_translation([0.8, .3, 0.025]) @ rotZ(np.pi / 2) @ rotY(np.pi * 1.5), default_connector_size: float = None):
-        """
-        Set up NIST TaskBoard 1.
+        """Set up NIST TaskBoard 1.
+        
         :param stl_path is the Path to the .stl (lowercase!) recources including the TaskBoard and all other Assembly Objects
         :param tb_file_name is the file name of the TaskBoard .stl (lowercase!) file.
         :param base_placement: of robot. Set to None if you dont want to add a BasePLacement Constraint to created Tasks. Defaults to good placement for TB1 and TB4.
@@ -513,7 +526,7 @@ class TaskBoard_NIST_1(TaskBoard):
         return [(x, y) for x in x_values for y in y_values]
 
     def assign_tb_positions(self) -> Dict[str, Tuple[float, float, float]]:
-        """Returns all place positions based on the Task Board for all assembly objects. Format is a dict, with the key being the filename, and the value being a tuple of (X, Y, Z) values. """
+        """Returns all place positions based on the Task Board for all assembly objects. Format is a dict, with the key being the filename, and the value being a tuple of (X, Y, Z) values."""
         return {
                 "gear_small.stl": (0.221449, 0.336824, 0.0051),
                 "gear_medium.stl": (0.191449, 0.336824,0.0051),
@@ -569,8 +582,8 @@ class TaskBoard_NIST_1(TaskBoard):
 
 class TaskBoard_NIST_4(TaskBoard):
     def __init__(self, stl_path: Path, tb_file_name, base_placement = Transformation.from_translation([0.8, .3, 0.025]) @ rotZ(np.pi / 2) @ rotY(np.pi * 1.5), default_connector_size: float = None):
-        """
-        Set up NIST TaskBoard 4.
+        """Set up NIST TaskBoard 4.
+        
         :param stl_path is the Path to the .stl (lowercase!) recources including the TaskBoard and all other Assembly Objects
         :param tb_file_name is the file name of the TaskBoard .stl (lowercase!) file.
         :param base_placement: of robot. Set to None if you dont want to add a BasePLacement Constraint to created Tasks. Defaults to good placement for TB1 and TB4.
@@ -579,9 +592,11 @@ class TaskBoard_NIST_4(TaskBoard):
         super().__init__(stl_path, tb_file_name, base_placement, default_connector_size)
 
     def create_tb_obstacle(self, stl_path: str, tb_file_name: str) -> Obstacle:
+        """Create TB4 Obstacle at (0, 0, -0.041).  Is positioned such that its upper left corner is at 0,0,0."""
         return Obstacle(ID='TaskBoard1', collision=Mesh(dict(package_dir=Path(stl_path), file=tb_file_name, scale=0.001), pose=Transformation.from_translation([0, 0, -0.041])))
 
     def _create_object_grid(self):
+        """Creates grid over kit tray with positions for objects to be placed on."""
         x_values = [0.1, 0.2, 0.3, 0.4]
         y_values = [0.53, 0.63, 0.73]
         return [(x, y) for x in x_values for y in y_values]
@@ -605,10 +620,10 @@ class TaskBoard_NIST_4(TaskBoard):
         return Tolerance.CartesianSpheric.default()
 
     def create_follow_goal(self, object:Object, assembly_mode= AssemblyMode.assembly) -> GoalBase:
-        """ Creates a follow goal for each object that models "wiring a cable" by following a trajectory as specified by NIST.
+        """Creates a follow goal for each object that models "wiring a cable" by following a trajectory as specified by NIST.
 
-            For the objects "wireharness-at06_6s-3at06_6s_c-1.stl" and "wireharness-at06_6s-1at06_6s_c-1.stl" no follow goal should be created, as they are placed first, thus None is returned.
-            :return follow goal | None
+        For the objects "wireharness-at06_6s-3at06_6s_c-1.stl" and "wireharness-at06_6s-1at06_6s_c-1.stl" no follow goal should be created, as they are placed first, thus None is returned.
+        :return follow goal | None
         """
 
         # for the initial placement of the 6_pin_objects, we do not wire a cable, so no follow goal
@@ -684,8 +699,7 @@ class TaskBoard_NIST_4(TaskBoard):
         return Follow(ID='follow_cable' + object.object_id, trajectory=trajectory)
 
     def cable_routes(self):
-        """
-        Poses on TB4 where cables should to be wired through.
+        """Poses on TB4 where cables should to be wired through.
 
         Return: Dict: key=pos_name_on_tb(check code), val=Tolerated
         """

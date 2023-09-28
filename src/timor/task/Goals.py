@@ -564,8 +564,8 @@ class Pick(Reach):
                  constraints: List[Constraints.ConstraintBase] = None,
                  objectID: str = None
                  ):
-        """
-
+        """Create a Pick goal.
+        
         :param ID: The id of the goal. This is used to identify the goal in the solution.
         :param goal_pose: The goal pose, in this case it should be the object's pose, to be reached.
         :param velocity_tolerance: Defines the velocity tolerance for v_desired.
@@ -599,10 +599,7 @@ class Pick(Reach):
         }
 
     def _achieved(self, solution: task.Solution.SolutionBase, t_goal: float, idx_goal: int) -> bool:
-        """
-        Returns true, if reach goal is fulfiled at time t and the robots pose is close to the objects grasp pose and has a compatible size, type ('eef'),
-        and gender to the picked object(:= the eef-connector connects to any obj_con) and the object to be picked up has ObjectState placed.
-        """
+        """ Returns true, if reach goal is fulfiled at time t and the robots pose is close to the objects grasp pose and has a compatible size, type ('eef'), and gender to the picked object(:= the eef-connector connects to any obj_con) and the object to be picked up has ObjectState placed. """
         reach_achieved = super()._achieved(solution, t_goal, idx_goal)
         if not reach_achieved:
             logging.debug("Reach Goal was not achieved.")
@@ -646,7 +643,8 @@ class Place(Reach):
                  constraints: List[Constraints.ConstraintBase] = None,
                  objectID: str = None
                  ):
-        """
+        """Create a Place goal.
+        
         :param ID: The id of the goal. This is used to identify the goal in the solution.
         :param goalPose: The goal pose to be reached, in this case the pose of where you want to place the object.
         :param velocity_tolerance: Defines the velocity tolerance for v_desired.
@@ -680,10 +678,7 @@ class Place(Reach):
         }
 
     def _achieved(self, solution: task.Solution.SolutionBase, t_goal: float, idx_goal: int) -> bool:
-        """
-        Returns true, iff the robot holds the object, reach(goalPose, x) is fulfilled and the object is successfully detached from the robot and the object to be placed has ObjectState picked.
-        (The check if the robot holds the object can currently not be performed if the assembly is created with ModuleAssembly.from_monolithic_robot(), as it results in one module for the whole assembly.)
-        """
+        """Returns true, iff the robot holds the object, reach(goalPose, x) is fulfilled and the object is successfully detached from the robot and the object to be placed has ObjectState picked. (The check if the robot holds the object can currently not be performed if the assembly is created with ModuleAssembly.from_monolithic_robot(), as it results in one module for the whole assembly.)"""
         reach_achieved = super()._achieved(solution, t_goal, idx_goal)
         if not reach_achieved:
             logging.debug("Reach of Place goal not achieved!")
