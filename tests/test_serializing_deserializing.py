@@ -270,7 +270,6 @@ class SerializationTests(unittest.TestCase):
             self.assertIs(db, ModulesDB.from_name(db.name, reload=False))
             db_tmp = ModulesDB.from_name(db.name)
             self.assertIsNot(db, db_tmp)
-            # del db_tmp
 
     def test_assembly_to_serialized(self):
         """Tests both, assembly to pickle and to json"""
