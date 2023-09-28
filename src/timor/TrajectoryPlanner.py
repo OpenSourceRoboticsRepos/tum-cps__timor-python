@@ -14,8 +14,7 @@ from timor.task.Object import Object
 
 class TrajectoryPlanner:
     """
-    Takes a task to solve and a robot and returns a motion trajectory. 
-    Adapted to also solve goals Pick and Place.
+    Takes a task to solve and a robot and returns a motion trajectory. Adapted to also solve goals Pick and Place.
     """
 
     timeout: float  # Global timeout in seconds, maximum time spent for solving a task
@@ -81,6 +80,8 @@ class TrajectoryPlanner:
     def robot(self, new_robot: RobotBase):
         """Sets the maximum velocity in addition to the robot"""
         self.maximum_speed = np.min(new_robot.joint_velocity_limits)
+        if self.maximum_speed == 0:  # to avoid infinity error in from_mstraj
+            self.maximum_speed = 1 
         self._evaluated = False
         self._robot = new_robot
         

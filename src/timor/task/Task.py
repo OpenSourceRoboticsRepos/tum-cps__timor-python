@@ -90,15 +90,15 @@ class Task(JSONable_mixin):
         self.goals: Tuple['Goals.GoalBase'] = tuple() if goals is None else tuple(goals)
         self.constraints: Tuple['Constraints.ConstraintBase'] = tuple() if constraints is None \
             else tuple(constraints)
-        self._objects: List[Object] = list()  
+        self._objects: List[Object] = list()
 
         if obstacles is not None:
             for obstacle in obstacles:
                 self.add_obstacle(obstacle)
-                
+
         if objects is not None:
             for object in objects:
-                self.add_object(object) 
+                self.add_object(object)
 
     @classmethod
     def from_id(cls, id: str, package_dir: Path) -> Task:
@@ -214,7 +214,7 @@ class Task(JSONable_mixin):
         if obstacle.id in self.obstacle_names:
             raise ValueError("An obstacle with the ID {} already exists in the Task.".format(obstacle.id))
         self._obstacles.append(obstacle)
-        
+
     def add_object(self, object: Object):
         """
         Adds an object to the existing task.
@@ -224,20 +224,20 @@ class Task(JSONable_mixin):
         if any(object.object_id == obj.object_id for obj in self._objects):
             raise ValueError("An object with the ID {} already exists in the Task.".format(object.object_id))
         self._objects.append(object)
-        
-    def pick_object(self, object_id: str):  
-        """ Sets the object with id object_id to ObjectState picked.""" 
+
+    def pick_object(self, object_id: str):
+        """ Sets the object with id object_id to ObjectState picked."""
         for obj in self.objects:
             if obj.object_id == object_id:
                 obj.pick()
-                
-    def place_object(self, object_id: str, new_pose: Transformation):  
-        """ Sets the object with id object_id to ObjectState placed, and update the objects obstacle placement to new_pose.""" 
+
+    def place_object(self, object_id: str, new_pose: Transformation):
+        """ Sets the object with id object_id to ObjectState placed, and update the objects obstacle placement to new_pose."""
         for obj in self.objects:
             if obj.object_id == object_id:
                 obj.place()
                 obj.update_obstacle_placement(new_pose)
-        
+
     def to_json_data(self) -> Dict[str, any]:
         """Returns the serialized task dictionary"""
         content = dict()
@@ -268,8 +268,8 @@ class Task(JSONable_mixin):
         # Goals
         content['goals'] = [goal.to_json_data() for goal in self.goals]
         return content
-    
-    @property  
+
+    @property
     def obstacles(self) -> List[Obstacle]:
         """ Returns all obstacles including all obstacle representations of currently placed objects."""
         ret = self._obstacles
@@ -278,18 +278,17 @@ class Task(JSONable_mixin):
             if obj.state == ObjectState.placed and obj.obstacle.id not in [o.id for o in ret]:
                 obj_obstacles_placed.append(obj.obstacle)
         return ret + obj_obstacles_placed
-    
-    @property  
+
+    @property
     def objects(self) -> List[Object]:
         """ Returns all objects."""
         return self._objects
-    
+
     @property
     def object_by_id(self)-> Dict[str, Object]:
         """Return a mapping from all object ID's to their python instances"""
         return {o.object_id: o for o in self.objects}
-    
-    
+
     @property
     def collision_objects(self) -> Tuple[hppfcl.CollisionObject, ...]:
         """All hppfcl collision objects by obstacles in the task"""

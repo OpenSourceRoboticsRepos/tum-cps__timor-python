@@ -80,7 +80,7 @@ class SolutionBase(abc.ABC, JSONable_mixin):
         self._task: Task.Task = task
         self.robot.set_base_placement(base_pose)
         self._robot_task_at_time_t: Dict[float, Tuple[Tuple[ModuleAssembly, ModulesDB], Tuple[Task.Task, Path|None]]] = {} # saves the moduleAssembly and task at time t where a goal is achieved
-        
+
 
     def __str__(self):
         """String representation of the solution"""
@@ -141,7 +141,7 @@ class SolutionBase(abc.ABC, JSONable_mixin):
     def module_assembly(self) -> ModuleAssembly:
         """The robot / module assembly set to solve this task."""
         return self._module_assembly
-    
+
     @property
     def cost(self) -> float:
         """Evaluating lazy variable _cost"""
@@ -229,41 +229,41 @@ class SolutionBase(abc.ABC, JSONable_mixin):
         """
         if len(self.t_goals) < len(self.task.goals):
             logging.warning(f"Only {len(self.t_goals)} out of the {len(self.task.goals)} goals in the task were achieved.")
-        
+
         global_constraints, local_constraints, goal_order_constraint, all_goals_fulfilled_constraint = Constraints.ConstraintBase.partition(self.task.constraints)
         # check global constraints except AllGoalsFulfilled
         if not all(constraint.fulfilled(self) for constraint in global_constraints):
             logging.warning(f"A global constraint was not fulfilled.")
             return False
-        
+
         prev_goal_time = 0
         for goal_id, goal_time in sorted(self.t_goals.items(), key=lambda x: x[1]):  # Order by value increasing
-            # check local constraints for each goal_time 
+            # check local constraints for each goal_time
             if not all(constraint.fulfilled(self, prev_goal_time, goal_time) for constraint in local_constraints):
                     logging.warning(f"A local constraint for {goal_id} at time {goal_time} was not fulfilled.")
                     return False
-            try: 
-                # call achieved on every goal - this might alter sol.assembly, sol.task.obstacles, sol.task.objects 
+            try:
+                # call achieved on every goal - this might alter sol.assembly, sol.task.obstacles, sol.task.objects
                 achieved = self.task.goals_by_id[goal_id].achieved(self)
-                if not achieved: 
+                if not achieved:
                     logging.warning(f"{goal_id} at time {goal_time} was not achieved.")
                     if all_goals_fulfilled_constraint is not None:
                         logging.warning(f"AllGoalsFulfilled constraint is not fulfilled.")
                         return False
-                
-                # save assembly and task at time t  - used for visualization 
+
+                # save assembly and task at time t  - used for visualization
                 self._robot_task_at_time_t[goal_time] = ((self.module_assembly.to_json_data(), self.module_assembly.db.to_json_data()), (self.task.to_json_data()))
-               
+
             except KeyError:
                 logging.warning(f"KeyError occured while checking local constraints and goals. Goal_id {goal_id} at time {goal_time}.")
                 return False
             prev_goal_time = goal_time
-        
-        # check goal order constraint at the end if present 
-        if goal_order_constraint is not None: 
+
+        # check goal order constraint at the end if present
+        if goal_order_constraint is not None:
             return goal_order_constraint.fulfilled(self)
-            
-        return True 
+
+        return True
     def _evaluate_cost(self) -> float:
         """Evaluates the cost function - without checking validity though"""
         return self.cost_function.evaluate(self)
@@ -311,14 +311,14 @@ class SolutionBase(abc.ABC, JSONable_mixin):
         ddq = self.ddq[self.get_time_id(t)]
         self.robot.update_configuration(q=q, dq=dq, ddq=ddq)
         return self.robot.tcp_acceleration
-    
+
     def get_goal_id_for_time(self, goal_time: float):
         """:returns the goal ID for any goal that was achieved at time goal_time, otherwise None."""
         for goal_id, achieved_time in self.t_goals.items():
             if achieved_time == goal_time:
                 return goal_id
         return None
-    
+
     def visualize(self,
                   viz: Union[pin.visualize.MeshcatVisualizer, MeshcatVisualizerWithAnimation] = None,
                   fps: float = 30.,
@@ -332,12 +332,12 @@ class SolutionBase(abc.ABC, JSONable_mixin):
         :param center_view: Whether to try to set camera such that robot / base pose constraint visible
         """
         # initialize _robot_task_at_time_t dict if not already done
-        if len(self.task.goals) >= 1 and not self._robot_task_at_time_t: 
+        if len(self.task.goals) >= 1 and not self._robot_task_at_time_t:
             logging.debug(f"robot_task_at_time_t dict is None, calling _check_valid() to initialize...")
             valid = self._check_valid()
             if not valid:
                 logging.warning("Solution is not valid: not all constraints/goals were fullfilled!")
-        
+
         if self.robot.njoints == 0:
             logging.warning("You tried to visualize a solution for a robot with no joints. Aborting.")
             return viz
@@ -352,9 +352,9 @@ class SolutionBase(abc.ABC, JSONable_mixin):
         goal_time_prev = self.time_steps[0]
         for goal_time, ((module_assembly_json, db_json), (task_json)) in self._robot_task_at_time_t.items():
             # get the assembly and task at time goal_time to visualize
-            module_assembly = ModuleAssembly.from_json_data(module_assembly_json, ModulesDB.from_json_data(db_json)) 
-            task = Task.Task.from_json_data(task_json) 
-            
+            module_assembly = ModuleAssembly.from_json_data(module_assembly_json, ModulesDB.from_json_data(db_json))
+            task = Task.Task.from_json_data(task_json)
+
             if isinstance(viz, pin.visualize.MeshcatVisualizer):
                 viz = MeshcatVisualizerWithAnimation.from_MeshcatVisualizer(viz)
 
@@ -362,25 +362,25 @@ class SolutionBase(abc.ABC, JSONable_mixin):
             # TODO maybe there is a better way to do that - viz.clean doesn't work
             if isinstance(task.goals_by_id[self.get_goal_id_for_time(goal_time)], Goals.Place):
                 viz.initViewer()
-             
-            viz = task.visualize(viz, robots=module_assembly.robot, center_view=center_view)  
 
-            # resample to capture statics better and filter so that q_new only has timesteps from goal_prev_t : goal_t 
+            viz = task.visualize(viz, robots=module_assembly.robot, center_view=center_view)
+
+            # resample to capture statics better and filter so that q_new only has timesteps from goal_prev_t : goal_t
             if (self.time_steps is not None) and (self.time_steps.size > 1) and (self.q.size > 1):
-                # we want to show the trajectory for each goal inclusive of its goal time 
-                goal_time_inclusive = self.time_steps[self.get_time_id(goal_time) + 1] if self.get_time_id(goal_time) + 1 < len(self.time_steps) else goal_time 
-                q_new = scipy.interpolate.interp1d(self.time_steps, self.q, axis=0)(np.arange(goal_time_prev, goal_time_inclusive, 1 / fps)) 
+                # we want to show the trajectory for each goal inclusive of its goal time
+                goal_time_inclusive = self.time_steps[self.get_time_id(goal_time) + 1] if self.get_time_id(goal_time) + 1 < len(self.time_steps) else goal_time
+                q_new = scipy.interpolate.interp1d(self.time_steps, self.q, axis=0)(np.arange(goal_time_prev, goal_time_inclusive, 1 / fps))
             else:
-                q_new = self.q 
-                
-            animation(module_assembly.robot, q_new, 1 / fps, visualizer=viz)  
-            
+                q_new = self.q
+
+            animation(module_assembly.robot, q_new, 1 / fps, visualizer=viz)
+
             input(f"Currently showing visualization of goal '{self.get_goal_id_for_time(goal_time)}' until {goal_time_inclusive}s. Press any key to continue...")
-            goal_time_prev = goal_time_inclusive 
+            goal_time_prev = goal_time_inclusive
             viz.clean()
 
         return viz
-    
+
     def __getstate__(self):
         """State of solution contains json-able part and the associated task object."""
         return self.to_json_data(), {self.header.taskID: self.task}

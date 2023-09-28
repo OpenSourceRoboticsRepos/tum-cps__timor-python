@@ -556,7 +556,7 @@ class Follow(GoalWithDuration):
 
 class Pick(Reach):
     """Goal Pick moves to an object at goalPose and picks it up by adding it to the robot and removing the objects obstacle representation from the task."""
-    
+
     def __init__(self,
                  ID: str,
                  goalPose: ToleratedPose,
@@ -565,8 +565,9 @@ class Pick(Reach):
                  objectID: str = None
                  ):
         """
+
         :param ID: The id of the goal. This is used to identify the goal in the solution.
-        :param goal_pose: The goal pose, in this case it should be the object's pose, to be reached. 
+        :param goal_pose: The goal pose, in this case it should be the object's pose, to be reached.
         :param velocity_tolerance: Defines the velocity tolerance for v_desired.
         :param constraints: A list of constraints that need to be satisfied for the goal to be achieved.
         :param objectID: The id of the object to be picked up.
@@ -599,33 +600,33 @@ class Pick(Reach):
 
     def _achieved(self, solution: task.Solution.SolutionBase, t_goal: float, idx_goal: int) -> bool:
         """
-        Returns true, if reach goal is fulfiled at time t and the robots pose is close to the objects grasp pose and has a compatible size, type ('eef'), 
+        Returns true, if reach goal is fulfiled at time t and the robots pose is close to the objects grasp pose and has a compatible size, type ('eef'),
         and gender to the picked object(:= the eef-connector connects to any obj_con) and the object to be picked up has ObjectState placed.
         """
         reach_achieved = super()._achieved(solution, t_goal, idx_goal)
         if not reach_achieved:
             logging.debug("Reach Goal was not achieved.")
             return False
-        
+
         object: task.Object.Object = solution.task.object_by_id[self.objectID]
-        
+
         # check if robot is close to the grasp pose and object is not already picked
-        if not object.grasp_pose.valid(solution.tcp_pose_at(t_goal)) or not object.state == task.Object.ObjectState.placed: 
+        if not object.grasp_pose.valid(solution.tcp_pose_at(t_goal)) or not object.state == task.Object.ObjectState.placed:
             logging.warning(f"Pick failed.")
             return False
-          
+
         try:
             # the check if any connectors are matching and are of type 'eef' done by this method and caught by InvalidAssemblyError
             solution.module_assembly.attach_object_to_assembly(object)
         except err.InvalidAssemblyError as e:
             logging.warning(f"Object could not be attached to assembly. {str(e)}")
             return False
-                
+
         # set the object state as picked
         solution.task.pick_object(object.object_id)
-        # update the robots configuration to make the assembly changes visible 
-        new_configuration = solution.module_assembly.to_pin_robot(base_placement=solution._base_pose).configuration 
-        solution.robot.update_configuration(new_configuration) 
+        # update the robots configuration to make the assembly changes visible
+        new_configuration = solution.module_assembly.to_pin_robot(base_placement=solution._base_pose).configuration
+        solution.robot.update_configuration(new_configuration)
         return True
 
     def __eq__(self, other):
@@ -633,11 +634,11 @@ class Pick(Reach):
         if not isinstance(other, Pick):
             return NotImplemented
         return super().__eq__(other) and self.objectID == other.objectID
- 
-    
+
+
 class Place(Reach):
     """Goal place moves an object that is attached to the robot to the goalPose and removes it from the robot."""
-   
+
     def __init__(self,
                  ID: str,
                  goalPose: ToleratedPose,
@@ -687,38 +688,38 @@ class Place(Reach):
         if not reach_achieved:
             logging.debug("Reach of Place goal not achieved!")
             return False
-        
+
         object: task.Object.Object = solution.task.object_by_id[self.objectID]
         # TODO: the check that the robot holds the object doesnt work when the solution's assembly is given with .from_monolithic_robot(robot), as it is only one module in the assembly then
         if solution.module_assembly.nModules > 1:
             if object.module.id not in solution.module_assembly.db.all_module_ids:
                 logging.debug(f"Module: {object.module.id} of object is not in the solutions module_assembly!")
                 return False
-        else: 
+        else:
             logging.warning(f"Check if the robot holds the object will not be perfomed because robot assembly has only {solution.module_assembly.nModules} modules. Are you using ModuleAssembly.from_monolithic_robot() for the solution's assembly?")
-        
+
         # check that object is currently picked up
         if object.state != task.Object.ObjectState.picked:
             logging.debug(f"Place failed. State is {object.state}, should be picked.")
             return False
-        
+
         # remove object's module from assembly and update it
         try:
             solution.module_assembly.detach_object_from_assembly(object)
         except err.InvalidAssemblyError as e:
             logging.warning(str(e))
             return False
-        
-        # set object as placed and move to goal pose, but keep all original rotations 
-        new_pose = Transformation.from_roto_translation(object.collision.placement.rotation, self.goal_pose.nominal.translation) 
+
+        # set object as placed and move to goal pose, but keep all original rotations
+        new_pose = Transformation.from_roto_translation(object.collision.placement.rotation, self.goal_pose.nominal.translation)
         solution.task.place_object(object.object_id, new_pose)
-        
-        # update the robots configuration to make the assembly changes visible 
-        new_configuration = solution.module_assembly.to_pin_robot(base_placement=solution._base_pose).configuration 
-        solution.robot.update_configuration(new_configuration) 
-        
-        return True 
-    
+
+        # update the robots configuration to make the assembly changes visible
+        new_configuration = solution.module_assembly.to_pin_robot(base_placement=solution._base_pose).configuration
+        solution.robot.update_configuration(new_configuration)
+
+        return True
+
     def __eq__(self, other):
         """Place goals are same if they have the same constraints, velocity, desired pose, and objectID."""
         if not isinstance(other, Place):

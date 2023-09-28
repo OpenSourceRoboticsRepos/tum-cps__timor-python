@@ -4,7 +4,6 @@ import numpy as np
 import pinocchio as pin
 import timor.utilities.logging as logging
 from datetime import datetime
-from pathlib import Path
 from typing import List, Type
 from enum import Enum
 from copy import deepcopy
@@ -24,6 +23,7 @@ from timor.utilities.spatial import rotX, rotZ
 
 class ObjectState(Enum):
     """Represent possible object states: picked and placed."""
+
     picked = 0
     placed = 1
 
@@ -93,15 +93,18 @@ class Object(JSONable_mixin):
         self._module: AtomicModule = self.to_atomic_module(self.object_id, collision_and_visual[0], collision_and_visual[1], self.connectors, self.inertia) 
         
     @property
-    def object_id(self):
+    def object_id(self) -> str:
+        """The unique id of an object."""
         return self._object_id
     
     @property
-    def grasp_pose(self):
+    def grasp_pose(self) -> ToleratedPose:
+        """The pose from where the object can be grasped from."""
         return self._grasp_pose
     
     @property
     def module(self):
+        """The module of the object."""
         return self._module
     
     @property
@@ -115,11 +118,13 @@ class Object(JSONable_mixin):
         return self.inertia.lever
     
     @property
-    def obstacle(self):
+    def obstacle(self) -> Obstacle:
+        """The obstacle of the object."""
         return self._obstacle
     
     @property
-    def state(self):
+    def state(self) -> ObjectState:
+        """The objects state, either placed or picked."""
         return self.object_state
     
     def pick(self):
@@ -142,15 +147,16 @@ class Object(JSONable_mixin):
     def __new_geometry_with_pose__(self, geometry: Geometry, pose: Transformation = Transformation.from_translation([0, 0, 0])) -> Geometry:
         """ 
         Helper function used to create a new geometry with given the geomtris parameters, including adding 'package_dir' if geo is of type Mesh.
+
         :return new Geometry with the given pose, geometry if it is of type ComposedGeometry.
         """
         if isinstance(geometry, ComposedGeometry):
             logging.warning(f"def set_geometry_pose() cannot be used with Geometry type {type}, returning geometry.")
             return geometry
-        geometry_class: Type[Geometry] = _geometry_type2class(geometry.type) 
-        return geometry_class(geometry.parameters , pose, geometry.collision_geometry)  
+        geometry_class: Type[Geometry] = _geometry_type2class(geometry.type)
+        return geometry_class(geometry.parameters , pose, geometry.collision_geometry)
 
-    def update_obstacle_placement(self, new_placement: Transformation):  
+    def update_obstacle_placement(self, new_placement: Transformation):
         """Updates the object with id object_id with a new_placement if the object is present in the task's objects."""
         parameters_collision = self.obstacle.collision.parameters
         parameters_visual  = self.obstacle.visual.parameters
@@ -173,29 +179,29 @@ class Object(JSONable_mixin):
 
         if self.visual: 
             json_data["visual"] = self.visual.serialized
-                        
-        if self.connectors: 
+
+        if self.connectors:
             json_data["connectors"] = [con.to_json_data() for con in sorted(self.connectors, key=lambda con: con.id)]
-            
+
         if self.mass is not None:
             json_data["mass"] = self.mass
-             
+
         if self.inertia is not None:
             json_data["inertia"] = self.inertia.inertia.tolist()
-             
+
         if self.r_com is not None:
             json_data["r_com"] = self.inertia.lever.tolist()
-             
+
         json_data["obstacle"] = self.obstacle.to_json_data()
         json_data["state"] = "placed" if self.object_state == ObjectState.placed else "picked"
-        
+
         return json_data
-    
+
     @classmethod
     def from_json_data(cls, d: Dict[str, Union[str, dict]], *args, **kwargs) -> Object:
         """
         Takes a json geometry specification and returns the according Object.
-        
+
         The dictionary will be modified in-place until empty (everything was parsed).
         :param d: A dictionary with relevant meta-information
         :return: An instantiated object
@@ -208,23 +214,23 @@ class Object(JSONable_mixin):
         inertia = pin.Inertia(float(d.pop('mass')),
                               np.array(d.pop('r_com'), dtype=float),
                               np.asarray(d.pop('inertia'), dtype=float))
-            
+
         obj = cls(object_id=object_id, grasp_pose=grasp_pose, collision=collision_geometry, visual=visual_geometry, connectors=connectors, inertia=inertia)
-       
+
         if d["state"] == "placed":
             obj.place()
         else:
             obj.pick()
         obj._obstacle= Obstacle.from_json_data(d['obstacle'])
         return obj
-    
+
     def __str__(self) -> str:
         """The string representation of a object"""
         return f"Object: {self.object_id}"
-    
+
     def __getstate__(self):
         """Return objects which will be pickled and saved."""
-        return self.to_json_data() 
+        return self.to_json_data()
 
     def __setstate__(self, state):
         """Take object from parameter and use it to retrieve class state."""
@@ -242,8 +248,8 @@ class Object(JSONable_mixin):
         cpy.state = deepcopy(self.state)
         cpy._obstacle = deepcopy(self.obstacle)
         cpy._module = deepcopy(self.module)
-        return cpy   
-    
+        return cpy
+
     def __eq__(self, other):
         """Compare two objects by their ID, geometry, module, connectors, and grasppose"""
         if not isinstance(other, Object):
