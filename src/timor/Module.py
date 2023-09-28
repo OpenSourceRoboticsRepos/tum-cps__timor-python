@@ -1568,7 +1568,7 @@ class ModuleAssembly(JSONable_mixin):
         self.connections.difference_update(connections)
         # check if last module is really our object
         if self.module_instances[-1].id != object.module.id:
-            raise err.InvalidAssemblyError(f"The module assemblies last module should be the object you want to detach {object.module.id}, but is {self.module_instances[-1].id.id}")
+            raise err.InvalidAssemblyError(f"The module assemblies last module should be the object you want to detach {object.module.id}, but is {self.module_instances[-1].id}")
         self.module_instances.pop() #remove it
         self._robot.reset() 
         return self

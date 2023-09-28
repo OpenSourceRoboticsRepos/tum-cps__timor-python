@@ -13,15 +13,17 @@ import statistics
 import scipy.stats as st
 from abc import abstractmethod
 from enum import Enum
+from typing import Callable
 
 from timor.task.CostFunctions import CostFunctionBase, CycleTime
+from timor.Robot import PinRobot
 from timor.Geometry import Mesh, Box
-from timor.Bodies import Connector
+from timor.Bodies import Connector, Gender
 from timor.task.Obstacle import Obstacle
 from timor.task.Constraints import *
 from timor.utilities.transformation import Transformation
 from timor.utilities.tolerated_pose import ToleratedPose
-from timor.utilities.spatial import rotZ, rotY
+from timor.utilities.spatial import rotZ, rotY, rotX
 from timor.task.Task import Task, TaskHeader
 from timor.task.Goals import *
 from timor.task.Obstacle import Obstacle
@@ -43,11 +45,11 @@ class TaskBoard(abc.ABC):
     Abstract Base Class representing a NIST TaskBoard.  
     """
     
-    def __init__(self, stl_path: Path, tb_file_name: str, base_placement, connectors: Iterable[Connector] = None):
+    def __init__(self, stl_path: Path, tb_file_name: str, base_placement, default_connector_size: float = None):
         self._stl_path = stl_path
         self.tb_file_name = tb_file_name
         self._base_placement = base_placement 
-        self._connectors = connectors
+        self._default_connector_size = default_connector_size
         
         # kit tray positions are a fixed grid based on TB
         self.kit_tray_positions = self._create_object_grid()  
@@ -74,8 +76,8 @@ class TaskBoard(abc.ABC):
         return self._stl_path
     
     @property
-    def connectors(self):
-        return self._connectors
+    def connectors_func(self):
+        return self._connectors_func
     
     @property
     def objects_assembly(self):
@@ -92,6 +94,11 @@ class TaskBoard(abc.ABC):
         return self.obstacle_tb
     
     @property
+    def default_connector_size(self):
+        """The size used to create default connectors for objects. If None, no default connector is used."""
+        return self._default_connector_size
+    
+    @property
     def base_placement(self):
         return self._base_placement
     
@@ -100,6 +107,7 @@ class TaskBoard(abc.ABC):
         """If base_placement is set (as ToleratedPose, != None), a BasePlacement constraint to every returned Task."""
         self._base_placement = base_placement
     
+        
     @abstractmethod
     def assign_tb_positions(self) -> Dict[str, Tuple[float, float, float]]:  
         """:return A dict, for each object contains the position where it can be placed based on the Task Board. Format is key: the name of the object, and value: a tuple of (X, Y, Z) positional values."""
@@ -202,7 +210,7 @@ class TaskBoard(abc.ABC):
         msg = "Timemout, Reliability took longer than 30s to calculate!" if reliability is None else str(reliability)
         print(f"Reliability for 32 trials of TB Disassembly with {number_of_successful_disassemblies} successful_assemblies and CL 0.95 is: {msg}")
     
-    def dis_or_assemble_taskboard(self, cost_function: CostFunctionBase, assembly_mode= AssemblyMode.assembly, module_assembly_func = get_six_axis_assembly,   
+    def dis_or_assemble_taskboard(self, cost_function: CostFunctionBase, assembly_mode= AssemblyMode.assembly, module_assembly_func: Callable = get_six_axis_assembly,   
                            show_visualization = False, prevent_initial_self_collision = False):
         """Call this function to do a full assembly of the taskboard, meaning for every object a task and solution will be created and validated.
             Assembly means that the objects are initially placed on a kittray next to the taskboard and the robot places them on the taskboard, such that afterwards the TB is fully assembled.
@@ -252,9 +260,9 @@ class TaskBoard(abc.ABC):
         *_, last_object = objects   # get last item for visualization of final task
         for object in objects:
             module_assembly = module_assembly_func()
-            robot = module_assembly.to_pin_robot(base_placement=self.base_placement) 
+            robot: PinRobot = module_assembly.to_pin_robot(base_placement=self.base_placement, ignore_collisions='rigid_via_joint')
             if prevent_initial_self_collision:
-                robot.update_configuration(np.array([np.pi / 2] * 6)) # to prevent the robot from initially being in self collision
+                robot.update_configuration(np.array([np.pi / 2] * robot.configuration.size)) # to prevent the robot from initially being in self collision
             
             task: Task = None
             # sample one random task
@@ -263,10 +271,13 @@ class TaskBoard(abc.ABC):
             # add previously placed objects as obstacles to taskboard
             for o in placed_objects:
                 task.add_obstacle(o.obstacle)
-           
+
             # create trajectory with TrajectoryPlanner (is adapted to solve Pick/Place Goals)
-            assembly = module_assembly_func()
-            trajectory = TrajectoryPlanner(task, robot, assembly, trajectory_resolution=.01).solve() 
+            try:
+                trajectory = TrajectoryPlanner(task, robot, module_assembly_func(), trajectory_resolution=.01).solve() 
+            except TimeoutError as e:
+                logging.warning(f"Trajectory Planner: {str(e)}. Skipping object.")
+                continue
             
             # create and validate solution
             solution = Solution.SolutionTrajectory(trajectory, {'taskID': task.id}, task=task, assembly= module_assembly_func(), cost_function=cost_function, base_pose=self.base_placement)
@@ -330,7 +341,16 @@ class TaskBoard(abc.ABC):
             grasp_pose = ToleratedPose(Transformation.from_roto_translation(initial_pose.rotation, [x, y, z + z_obj/2]) @ rotY(np.pi) , Tolerance.CartesianSpheric.default()) 
             collision = Mesh(dict(package_dir=Path(stl_path), file=file_name, scale=0.001), pose=initial_pose) 
             
-            objects.append(Object(object_id=file_name, grasp_pose=grasp_pose, collision=collision, connectors=self.connectors))  
+            if self.default_connector_size is not None:
+                default_connectors = (Connector('Connector_' + ('_M_' if i == 0 else '_F_') + file_name,
+                                    body2connector=Transformation.from_rotation(rotX(np.pi)[:3, :3]) if i == 0 else  Transformation.from_translation([0, 0, z_obj/2]) @ rotZ(np.pi) , 
+                                    gender=Gender.m if i == 0 else Gender.f,
+                                    connector_type='default' if i == 0 else 'eef', 
+                                    size=[self.default_connector_size])
+                            for i in range(2))
+                objects.append(Object(object_id=file_name, grasp_pose=grasp_pose, collision=collision, connectors=default_connectors))  
+            else:
+                objects.append(Object(object_id=file_name, grasp_pose=grasp_pose, collision=collision))
         return objects 
     
     def create_task_for_object(self, object: Object, assembly_mode = AssemblyMode.assembly) -> Task:
@@ -478,15 +498,15 @@ class TaskBoard_NIST_1(TaskBoard):
     tb_width_length = 0.384 
     tb_height = 0.0052 
     
-    def __init__(self, stl_path: Path, tb_file_name, base_placement = Transformation.from_translation([0.8, .3, 0.025]) @ rotZ(np.pi / 2) @ rotY(np.pi * 1.5), connectors: Iterable[Connector] = None):
+    def __init__(self, stl_path: Path, tb_file_name, base_placement = Transformation.from_translation([0.8, .3, 0.025]) @ rotZ(np.pi / 2) @ rotY(np.pi * 1.5), default_connector_size: float = None):
         """
         Set up NIST TaskBoard 1.
         :param stl_path is the Path to the .stl (lowercase!) recources including the TaskBoard and all other Assembly Objects
         :param tb_file_name is the file name of the TaskBoard .stl (lowercase!) file.
         :param base_placement: of robot. Set to None if you dont want to add a BasePLacement Constraint to created Tasks. Defaults to good placement for TB1 and TB4.
-        :param connectors: Optional connectors to be used for the creation of each TB's objects.
+        :param default_connector_size: Optional size that will be used to create connectors with a unique ID, fitting pose and type('default' for male, 'eef' for female), with the specified size to be used for the creation of each TB's objects. Otherwise the obj default connectors will be used. 
         """    
-        super().__init__(stl_path, tb_file_name, base_placement, connectors)
+        super().__init__(stl_path, tb_file_name, base_placement, default_connector_size)
         
     def create_tb_obstacle(self, stl_path: str, tb_file_name: str) -> Obstacle:
         """ 
@@ -558,15 +578,15 @@ class TaskBoard_NIST_1(TaskBoard):
     
     
 class TaskBoard_NIST_4(TaskBoard): 
-    def __init__(self, stl_path: Path, tb_file_name, base_placement = Transformation.from_translation([0.8, .3, 0.025]) @ rotZ(np.pi / 2) @ rotY(np.pi * 1.5), connectors: Iterable[Connector] = None):
+    def __init__(self, stl_path: Path, tb_file_name, base_placement = Transformation.from_translation([0.8, .3, 0.025]) @ rotZ(np.pi / 2) @ rotY(np.pi * 1.5), default_connector_size: float = None):
         """
         Set up NIST TaskBoard 4.
         :param stl_path is the Path to the .stl (lowercase!) recources including the TaskBoard and all other Assembly Objects
         :param tb_file_name is the file name of the TaskBoard .stl (lowercase!) file.
         :param base_placement: of robot. Set to None if you dont want to add a BasePLacement Constraint to created Tasks. Defaults to good placement for TB1 and TB4.
-        :param connectors: Optional connectors to be used for the creation of each TB's objects.
+        :param default_connector_size: Optional size that will be used to create connectors with a unique ID, fitting pose and type('default' for male, 'eef' for female), with the specified size to be used for the creation of each TB's objects. Otherwise the obj default connectors will be used. 
         """    
-        super().__init__(stl_path, tb_file_name, base_placement, connectors)
+        super().__init__(stl_path, tb_file_name, base_placement, default_connector_size)
     
     def create_tb_obstacle(self, stl_path: str, tb_file_name: str) -> Obstacle:
         return Obstacle(ID='TaskBoard1', collision=Mesh(dict(package_dir=Path(stl_path), file=tb_file_name, scale=0.001), pose=Transformation.from_translation([0, 0, -0.041]))) 
