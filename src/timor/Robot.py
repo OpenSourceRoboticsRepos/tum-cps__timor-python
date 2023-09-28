@@ -181,7 +181,7 @@ class RobotBase(abc.ABC):
     # ---------- Abstract Methods ----------
     @abc.abstractmethod
     def collisions(self, task: 'Task.Task',  # noqa: F821
-                   safety_margin: float = 0.) -> List[Tuple[RobotBase, Obstacle]]:
+                   safety_margin: float = SAFETY_MARGIN_COLLISION) -> List[Tuple[RobotBase, Obstacle]]:
         """
         Returns all collisions that appear between the robot and itself or obstacles in the task.
 
@@ -200,7 +200,7 @@ class RobotBase(abc.ABC):
         """
 
     @abc.abstractmethod
-    def has_collisions(self, task: 'Task.Task', safety_margin: float = 0.) -> bool:  # noqa: F821
+    def has_collisions(self, task: 'Task.Task', safety_margin: float = SAFETY_MARGIN_COLLISION) -> bool:  # noqa: F821
         """
         Returns true if there is at least one collision in the task or one self-collision.
 
