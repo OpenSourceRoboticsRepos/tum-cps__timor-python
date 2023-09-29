@@ -1548,7 +1548,7 @@ class ModuleAssembly(JSONable_mixin):
     def attach_object_to_assembly(self, object) -> int:
         """Adds the objects module representation to db and assembly to the module with a free connector of type: 'eef'.
 
-        :note Raises InvalidAssemblyError incase any of the objects connectors can not be connected to any of the assemblies free connectors.
+        Raises InvalidAssemblyError incase any of the obj con can not be connected to any of the self free connectors.
         :param object: the Object to be attached
         :return the new modules index
         """
@@ -1556,27 +1556,28 @@ class ModuleAssembly(JSONable_mixin):
         for con in object.module.available_connectors.values():
             for free in self.free_connectors.values():
                 if con.type == 'eef' and con.connects(free):
-                    self.db.add(object.module) #add new module to db
+                    self.db.add(object.module)  # add new module to db
+                    # add new module to assembly
                     index = self.add(new=object.module, new_connector=con.own_id,
-                                 to=self.module_instances.index(free.parent.in_module), to_connector=free.own_id)  # add new module to assembly
+                                to=self.module_instances.index(free.parent.in_module), to_connector=free.own_id)
                     self._robot.reset()
                     return index
         raise err.InvalidAssemblyError("No matching, free connector of type 'eef' found to connect to.")
 
     def detach_object_from_assembly(self, object):
-        """Removes objects module from self.db and self.module_instances and removes connection between objects module and second last module.
+        """Removes objects module from db and module_instances and connection betw obj mod and second last module.
 
         :note Raises InvalidAssemblyError incase the module assemblies last module is not the object to be detached.
         """
         # set new db without obj mod
-        self.db = self.db.filter(lambda mod : mod.id != object.module.id)
+        self.db = self.db.filter(lambda mod: mod.id != object.module.id)
         # remove connection between second last module in new module_instances and our module, which should be last
-        connections = self.connections_between(len(self.module_instances)-1, len(self.module_instances)-2)
+        connections = self.connections_between(len(self.module_instances) - 1, len(self.module_instances) - 2)
         self.connections.difference_update(connections)
         # check if last module is really our object
         if self.module_instances[-1].id != object.module.id:
-            raise err.InvalidAssemblyError(f"The module assemblies last module should be the object you want to detach {object.module.id}, but is {self.module_instances[-1].id}")
-        self.module_instances.pop() #remove it
+            raise err.InvalidAssemblyError(f"Last mod should be {object.module.id} is {self.module_instances[-1].id}")
+        self.module_instances.pop()  # remove it
         self._robot.reset()
 
     def __eq__(self, other):

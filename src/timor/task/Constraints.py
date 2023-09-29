@@ -68,22 +68,28 @@ class ConstraintBase(ABC, JSONable_mixin):
         return cls(**description)
 
     @staticmethod
-    def partition(constraints: Tuple[ConstraintBase]) -> Tuple[List[ConstraintBase], List[ConstraintBase], GoalOrderConstraint|None, AllGoalsFulfilled|None]:
+    def partition(constraints: Tuple[ConstraintBase]):
         """
-        Partitions the given constraints in global_constraints and local_constraints, and optionally, if present, the GoalOrderConstraint, and AllGoalsFulfilled."""
+        Partitions the given constraints in global_constraints and local_constraints.
+        And optionally, if present, the GoalOrderConstraint, and AllGoalsFulfilled.
+        """
         global_constraints = []
         local_constraints = []
         goal_order_constraint = None
         all_goals_fulfilled = None
 
         for constraint in constraints:
-            if any(isinstance(constraint, clss) for clss in [CoterminalJointAngles, JointAngles, CollisionFree, SelfCollisionFree, EndEffector, JointLimits]): #should be evaluated over time
+            # should be evaluated over time
+            if any(isinstance(constraint, clss) for clss in [CoterminalJointAngles, JointAngles, CollisionFree, SelfCollisionFree, EndEffector, JointLimits]): 
                 local_constraints.append(constraint)
-            elif any(isinstance(constraint, clss) for clss in [AlwaysTrueConstraint, GoalsBySameRobot, BasePlacement]):  #can be evaluated in beginning
+            # can be evaluated in beginning
+            elif any(isinstance(constraint, clss) for clss in [AlwaysTrueConstraint, GoalsBySameRobot, BasePlacement]):  
                 global_constraints.append(constraint)
-            elif isinstance(constraint, GoalOrderConstraint): # should be evaluated at the end
+            # should be evaluated at the end    
+            elif isinstance(constraint, GoalOrderConstraint):  
                 goal_order_constraint = constraint
-            elif isinstance(constraint, AllGoalsFulfilled): # is evaluated extra
+            # should be evaluated extra     
+            elif isinstance(constraint, AllGoalsFulfilled):  
                 all_goals_fulfilled = constraint
 
         return global_constraints, local_constraints, goal_order_constraint, all_goals_fulfilled
