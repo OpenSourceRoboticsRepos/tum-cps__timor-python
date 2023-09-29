@@ -94,7 +94,6 @@ class ConstraintBase(ABC, JSONable_mixin):
 
         return global_constraints, local_constraints, goal_order_constraint, all_goals_fulfilled
 
-    @abstractmethod
     def is_valid_until(self, solution: Solution.SolutionBase, t: float) -> bool:
         """Checks that a constraint is valid on a subset of a solution until time t."""
         return all(self.is_valid_at(solution, t_i) for t_i in solution.time_steps[:solution.get_time_id(t) + 1])
@@ -149,7 +148,7 @@ class AlwaysTrueConstraint(ConstraintBase):
         """As the name says, this constraint is always valid"""
         return True
 
-    def fulfilled(self, solution: Solution.SolutionBase, prev_goal_time: float = 0, goal_time: float= None) -> bool:
+    def fulfilled(self, solution: Solution.SolutionBase) -> bool:
         """As the name says, this constraint is always valid"""
         return True
 
@@ -222,7 +221,7 @@ class GoalOrderConstraint(ConstraintBase):
         check_for = tuple(gid for i, gid in enumerate(goal_ids) if gid in self.order and times[t] <= t)
         return check_for == self.order[:len(check_for)]  # Only check until time t
 
-    def fulfilled(self, solution: Solution.SolutionBase, prev_goal_time: float = 0, goal_time: float= None) -> bool:
+    def fulfilled(self, solution: Solution.SolutionBase) -> bool:
         """Every goal specified by this constraint must be fulfilled in the right order"""
         goal_ids, times = map(tuple, zip(*sorted(solution.t_goals.items(), key=lambda x: x[1])))
         return tuple(gid for gid in goal_ids if gid in self.order) == self.order
@@ -257,7 +256,7 @@ class AllGoalsFulfilled(ConstraintBase):
             return self.fulfilled(solution)
         return True
 
-    def fulfilled(self, solution: Solution.SolutionBase, prev_goal_time: float = 0, goal_time: float= None) -> bool:
+    def fulfilled(self, solution: Solution.SolutionBase) -> bool:
         """Check if all goals are fulfilled by this solution."""
         return all(g.achieved(solution) for g in solution.task.goals)
 

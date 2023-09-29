@@ -241,10 +241,9 @@ class SolutionBase(abc.ABC, JSONable_mixin):
             logging.warning(f"A global constraint was not fulfilled.")
             return False
 
-        prev_goal_time = 0
         for goal_id, goal_time in sorted(self.t_goals.items(), key=lambda x: x[1]):  # Order by value increasing
             # check local constraints for each goal_time
-            if not all(constraint.fulfilled(self, prev_goal_time, goal_time) for constraint in local_constraints):
+            if not all(constraint.is_valid_until(self, goal_time) for constraint in local_constraints):
                     logging.warning(f"A local constraint for {goal_id} at time {goal_time} was not fulfilled.")
                     return False
             try:
@@ -255,14 +254,12 @@ class SolutionBase(abc.ABC, JSONable_mixin):
                     if all_goals_fulfilled_constraint is not None:
                         logging.warning(f"AllGoalsFulfilled constraint is not fulfilled.")
                         return False
-
                 # save assembly and task at time t  - used for visualization
                 self._robot_task_at_time_t[goal_time] = ((self.module_assembly.to_json_data(), self.module_assembly.db.to_json_data()), (self.task.to_json_data()))
 
             except KeyError:
                 logging.warning(f"KeyError occured while checking local constraints and goals. Goal_id {goal_id} at time {goal_time}.")
                 return False
-            prev_goal_time = goal_time
 
         # check goal order constraint at the end if present
         if goal_order_constraint is not None:
