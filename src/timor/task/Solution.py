@@ -29,6 +29,7 @@ from timor.utilities.schema import DEFAULT_DATE_FORMAT, get_schema_validator
 from timor.utilities.trajectory import Trajectory
 from timor.utilities.transformation import Transformation, TransformationLike
 from timor.utilities.visualization import MeshcatVisualizerWithAnimation, animation, plot_time_series
+from timor.utilities.visualization import clear_visualizer
 
 
 @dataclass
@@ -360,10 +361,9 @@ class SolutionBase(abc.ABC, JSONable_mixin):
             if isinstance(viz, pin.visualize.MeshcatVisualizer):
                 viz = MeshcatVisualizerWithAnimation.from_MeshcatVisualizer(viz)
 
-            # if goal is of type Place, use a new visualizer to bug that the objects module is still visible
-            # TODO maybe there is a better way to do that - viz.clean doesn't work
+            # clear bc otherwise after place the objects module is still in viz 
             if isinstance(task.goals_by_id[self.get_goal_id_for_time(goal_time)], Goals.Place):
-                viz.initViewer()
+                clear_visualizer(viz) 
 
             viz = task.visualize(viz, robots=module_assembly.robot, center_view=center_view)
 
