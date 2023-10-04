@@ -17,7 +17,7 @@ from pathlib import Path
 from enum import Enum
 from typing import Callable
 
-from timor import Solution
+from timor.task.Solution import SolutionTrajectory
 from timor.Geometry import Mesh, Box
 from timor.Bodies import Connector
 from timor.task.CostFunctions import CostFunctionBase, CycleTime
@@ -335,10 +335,10 @@ class TaskBoard(abc.ABC):
                 continue
 
             # create and validate solution
-            solution = Solution.SolutionTrajectory(trajectory, {'taskID': task.id}, task=task,
-                                                   assembly=module_assembly_func(),
-                                                   cost_function=cost_function,
-                                                   base_pose=self.base_placement)
+            solution = SolutionTrajectory(trajectory, {'taskID': task.id}, task=task,
+                                          assembly=module_assembly_func(),
+                                          cost_function=cost_function,
+                                          base_pose=self.base_placement)
             valid = solution.valid
             logging.debug(f">> Solution for task {task.id} is {'valid' if valid else 'NOT valid'}.")
 
