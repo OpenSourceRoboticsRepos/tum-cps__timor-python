@@ -80,8 +80,9 @@ class SolutionBase(abc.ABC, JSONable_mixin):
         self._valid: Union[Lazy, bool] = Lazy(self._check_valid)  # Will be evaluated when needed only
         self._task: Task.Task = task
         self.robot.set_base_placement(base_pose)
-        self._robot_task_at_time_t: Dict[float, Tuple[Tuple[ModuleAssembly, ModulesDB], Tuple[Task.Task, Path|None]]] = {} # saves the moduleAssembly and task at time t where a goal is achieved
-
+        # saves the moduleAssembly and task at time t where a goal is achieved
+        self._robot_task_at_time_t: Dict[float, Tuple[Tuple[ModuleAssembly, ModulesDB],
+                                                      Tuple[Task.Task, Path | None]]] = {}
 
     def __str__(self):
         """String representation of the solution"""
@@ -230,43 +231,44 @@ class SolutionBase(abc.ABC, JSONable_mixin):
         """Returns true if all constraints are fulfilled by this solution.
 
         Checks global constraints first, then for each time at which a goal is achieved local constraints.
-        If pick and or place goals should be achieved, the solutions assembly, task.obstacles and objects might be altered.
+        :note: If pick/place goals should be achieved, the sol assembly, task.obstacles and obj might be altered.
         :note: add allGoalsFulfilled Constraint if you want to ensure all goals and their constraints are fulfilled
         """
         if len(self.t_goals) < len(self.task.goals):
-            logging.warning(f"Only {len(self.t_goals)} out of the {len(self.task.goals)} goals in the task were achieved.")
+            logging.debug(f"Only {len(self.t_goals)} of {len(self.task.goals)} goals in the task were achieved.")
 
-        global_constraints, local_constraints, goal_order_constraint, all_goals_fulfilled_constraint = Constraints.ConstraintBase.partition(self.task.constraints)
+        global_con, local_con, goal_order, allgoals = Constraints.ConstraintBase.partition(self.task.constraints)
         # check global constraints except AllGoalsFulfilled
-        if not all(constraint.fulfilled(self) for constraint in global_constraints):
-            logging.warning(f"A global constraint was not fulfilled.")
+        if not all(constraint.fulfilled(self) for constraint in global_con):
+            logging.warning("A global constraint was not fulfilled.")
             return False
 
         for goal_id, goal_time in sorted(self.t_goals.items(), key=lambda x: x[1]):  # Order by value increasing
             # check local constraints for each goal_time
-            if not all(constraint.is_valid_until(self, goal_time) for constraint in local_constraints):
-                    logging.warning(f"A local constraint for {goal_id} at time {goal_time} was not fulfilled.")
-                    return False
+            if not all(constraint.is_valid_until(self, goal_time) for constraint in local_con):
+                logging.warning(f"A local constraint for {goal_id} at time {goal_time} was not fulfilled.")
+                return False
             try:
                 # call achieved on every goal - this might alter sol.assembly, sol.task.obstacles, sol.task.objects
                 achieved = self.task.goals_by_id[goal_id].achieved(self)
                 if not achieved:
                     logging.warning(f"{goal_id} at time {goal_time} was not achieved.")
-                    if all_goals_fulfilled_constraint is not None:
-                        logging.warning(f"AllGoalsFulfilled constraint is not fulfilled.")
+                    if allgoals is not None:
+                        logging.warning("AllGoalsFulfilled constraint is not fulfilled.")
                         return False
                 # save assembly and task at time t  - used for visualization
-                self._robot_task_at_time_t[goal_time] = ((self.module_assembly.to_json_data(), self.module_assembly.db.to_json_data()), (self.task.to_json_data()))
-
-            except KeyError:
-                logging.warning(f"KeyError occured while checking local constraints and goals. Goal_id {goal_id} at time {goal_time}.")
+                self._robot_task_at_time_t[goal_time] = ((self.module_assembly.to_json_data(),
+                                                          self.module_assembly.db.to_json_data()),
+                                                         (self.task.to_json_data()))
+            except KeyError as e:
+                logging.warning(f"While checking constraints for goal {goal_id} at time {goal_time}: {e}")
                 return False
 
         # check goal order constraint at the end if present
-        if goal_order_constraint is not None:
-            return goal_order_constraint.fulfilled(self)
-
+        if goal_order is not None:
+            return goal_order.fulfilled(self)
         return True
+
     def _evaluate_cost(self) -> float:
         """Evaluates the cost function - without checking validity though"""
         return self.cost_function.evaluate(self)
@@ -336,7 +338,7 @@ class SolutionBase(abc.ABC, JSONable_mixin):
         """
         # initialize _robot_task_at_time_t dict if not already done
         if len(self.task.goals) >= 1 and not self._robot_task_at_time_t:
-            logging.debug(f"robot_task_at_time_t dict is None, calling _check_valid() to initialize...")
+            logging.debug("robot_task_at_time_t dict is None, calling _check_valid() to initialize.")
             valid = self._check_valid()
             if not valid:
                 logging.warning("Solution is not valid: not all constraints/goals were fullfilled!")
@@ -370,15 +372,20 @@ class SolutionBase(abc.ABC, JSONable_mixin):
             # resample to capture statics better and filter so that q_new only has timesteps from goal_prev_t : goal_t
             if (self.time_steps is not None) and (self.time_steps.size > 1) and (self.q.size > 1):
                 # we want to show the trajectory for each goal inclusive of its goal time
-                goal_time_inclusive = self.time_steps[self.get_time_id(goal_time) + 1] if self.get_time_id(goal_time) + 1 < len(self.time_steps) else goal_time
-                q_new = scipy.interpolate.interp1d(self.time_steps, self.q, axis=0)(np.arange(goal_time_prev, goal_time_inclusive, 1 / fps))
+                if self.get_time_id(goal_time) + 1 < len(self.time_steps):
+                    goal_time_incl = self.time_steps[self.get_time_id(goal_time) + 1]
+                else:
+                    goal_time_incl = goal_time
+                times = np.arange(goal_time_prev, goal_time_incl, 1 / fps)
+                q_new = scipy.interpolate.interp1d(self.time_steps, self.q, axis=0)(times)
             else:
                 q_new = self.q
 
             animation(module_assembly.robot, q_new, 1 / fps, visualizer=viz)
 
-            input(f"Currently showing visualization of goal '{self.get_goal_id_for_time(goal_time)}' until {goal_time_inclusive}s. Press any key to continue...")
-            goal_time_prev = goal_time_inclusive
+            id = self.get_goal_id_for_time(goal_time)
+            input(f"Showing visualization of goal '{id}' until {goal_time_incl}s. Press any key to continue...")
+            goal_time_prev = goal_time_incl
             viz.clean()
 
         return viz

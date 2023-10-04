@@ -148,7 +148,7 @@ class Task(JSONable_mixin):
         if not valid:
             logging.debug(f"Errors: {tuple(validator.iter_errors(d))}")
             # TODO mcs/tests/data/schmas/TaskSchema.json needs to be adapted to accept Objects
-            #raise ValueError("task.json invalid.")
+            # raise ValueError("task.json invalid.")
         content = deepcopy(d)  # Make sure we don't modify the original data while popping items
         header = TaskHeader(**{key: arg for key, arg in content.pop('header').items()})
         obstacles = [Obstacle.from_json_data(specs) for specs in content.pop('obstacles')]
@@ -235,7 +235,7 @@ class Task(JSONable_mixin):
                 obj.pick()
 
     def place_object(self, object_id: str, new_pose: Transformation):
-        """Sets the object with id object_id to ObjectState placed, and update the objects obstacle placement to new_pose."""
+        """Sets the object with id object_id to state placed, and update the objects obstacle placement to new_pose."""
         for obj in self.objects:
             if obj.object_id == object_id:
                 obj.place()
@@ -288,7 +288,7 @@ class Task(JSONable_mixin):
         return self._objects
 
     @property
-    def object_by_id(self)-> Dict[str, Object]:
+    def object_by_id(self) -> Dict[str, Object]:
         """Return a mapping from all object ID's to their python instances"""
         return {o.object_id: o for o in self.objects}
 

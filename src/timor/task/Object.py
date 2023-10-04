@@ -8,7 +8,6 @@ from typing import Type, Iterable, Union, Dict
 from enum import Enum
 from copy import deepcopy
 
-from timor.Geometry import Geometry
 from timor.Geometry import ComposedGeometry, Geometry, _geometry_type2class
 from timor.Module import AtomicModule, ModuleHeader
 from timor.task.Obstacle import Obstacle
@@ -51,15 +50,15 @@ class Object(JSONable_mixin):
         self._grasp_pose = grasp_pose
         self.collision: Geometry = collision
         self.visual: Geometry = visual if visual is not None else collision
-        
-        # TODO z rotation is used to match rotation of objects & goals 
-        # z_grasp - z_obj is the true z dim of the obj, which is where the fem con should be 
+
+        # TODO z rotation is used to match rotation of objects & goals
+        # z_grasp - z_obj is the true z dim of the obj, which is where the fem con should be
         z = self.grasp_pose.nominal.translation[2] - self.collision.placement.translation[2]
         fem_body2con = Transformation.from_translation([0, 0, z]) @ rotZ(np.pi)
         diameter = 80 / 1000  # the diameter of generic_primitive_modules links [m]
         default_connectors = (
-            Connector('Con_for_Mod_of_' + self.object_id + ('_M' if i == 0 else '_F'), 
-                      body2connector=Transformation(rotX(np.pi)) if i == 0 else fem_body2con, 
+            Connector('Con_for_Mod_of_' + self.object_id + ('_M' if i == 0 else '_F'),
+                      body2connector=Transformation(rotX(np.pi)) if i == 0 else fem_body2con,
                       gender=Gender.m if i == 0 else Gender.f,
                       connector_type='default' if i == 0 else 'eef',
                       size=[diameter])
@@ -67,7 +66,7 @@ class Object(JSONable_mixin):
         self.connectors = ConnectorSet(connectors) if connectors is not None else ConnectorSet(default_connectors)
         self.inertia: pin.Inertia = inertia
 
-        #further variables
+        # further variables
         self.now = datetime.now()
         self.object_state = ObjectState.placed
 
@@ -84,14 +83,15 @@ class Object(JSONable_mixin):
                 for composed_geometry in geometry.composing_geometries:
                     # keep the rotation of the composed_geometry
                     pose = Transformation.from_roto_translation(composed_geometry.placement.rotation, [0, 0, 0])
-                    new_geometries.append(self.__new_geometry_with_pose__(composed_geometry, pose))
+                    new_geometries.append(self._new_geometry_with_pose(composed_geometry, pose))
                 collision_and_visual.append(ComposedGeometry(new_geometries))
             else:
                 # keep the rotation of the geometry
                 pose = Transformation.from_roto_translation(geometry.placement.rotation, [0, 0, 0])
-                collision_and_visual.append(self.__new_geometry_with_pose__(geometry, pose))
-
-        self._module: AtomicModule = self.to_atomic_module(self.object_id, collision_and_visual[0], collision_and_visual[1], self.connectors, self.inertia)
+                collision_and_visual.append(self._new_geometry_with_pose(geometry, pose))
+        collision = collision_and_visual[0]
+        visual = collision_and_visual[1]
+        self._module = self._to_atomic_module(self.object_id, collision, visual, self.connectors, self.inertia)
 
     @property
     def object_id(self) -> str:
@@ -136,35 +136,39 @@ class Object(JSONable_mixin):
         """Sets object state to placed."""
         self.object_state = ObjectState.placed
 
-    def to_atomic_module(self, id: str, collision: Geometry, visual: Geometry, connectors, inertia, module_header: ModuleHeader = None) -> AtomicModule:
-        """Creates the module for the current object. Module header is optional, if not specified default one is used."""
-        default_module_header = ModuleHeader(ID='ModuleOf' + id,
-                                    name='module_of_object',
-                                    date=datetime.now())
+    def _to_atomic_module(self, id: str, collision: Geometry, visual: Geometry, connectors,
+                          inertia: pin.Inertia, module_header: ModuleHeader = None) -> AtomicModule:
+        """Creates an atomic module with one body that contains collision, visual, connectors, inertia.
+
+        :note: module_header is optional, if not specified default one is used.
+        """
+        default_module_header = ModuleHeader(ID='ModuleOf' + id, name='module_of_object',
+                                             date=datetime.now())
         module_header = module_header if module_header is not None else default_module_header
         body = Body(id, collision, visual, connectors, inertia=inertia)
         return AtomicModule(module_header, [body])
 
-    def __new_geometry_with_pose__(self, geometry: Geometry, pose: Transformation = Transformation.from_translation([0, 0, 0])) -> Geometry:
+    def _new_geometry_with_pose(self, geometry: Geometry,
+                                pose: Transformation = Transformation.neutral()) -> Geometry:
         """
-        Helper function used to create a new geometry with given the geomtris parameters, including adding 'package_dir' if geo is of type Mesh.
+        Helper function used to create a new geometry with given the geometries parameters.
 
-        :return new Geometry with the given pose, geometry if it is of type ComposedGeometry.
+        :note: Returns the given 'geometry' if it is of type ComposedGeometry
+        :return: new Geometry with the given pose
         """
         if isinstance(geometry, ComposedGeometry):
             logging.warning(f"def set_geometry_pose() cannot be used with Geometry type {type}, returning geometry.")
             return geometry
         geometry_class: Type[Geometry] = _geometry_type2class(geometry.type)
-        return geometry_class(geometry.parameters , pose, geometry.collision_geometry)
+        return geometry_class(geometry.parameters, pose, geometry.collision_geometry)
 
     def update_obstacle_placement(self, new_placement: Transformation):
         """Updates the object with id object_id with a new_placement if the object is present in the task's objects."""
         parameters_collision = self.obstacle.collision.parameters
-        parameters_visual  = self.obstacle.visual.parameters
-
+        parameters_visual = self.obstacle.visual.parameters
         new_collision = _geometry_type2class(self.obstacle.collision.type)(parameters_collision, new_placement)
         new_visual = _geometry_type2class(self.obstacle.visual.type)(parameters_visual, new_placement)
-        self._obstacle= Obstacle(self.obstacle.id, new_collision, new_visual, self.obstacle.name)
+        self._obstacle = Obstacle(self.obstacle.id, new_collision, new_visual, self.obstacle.name)
 
     def to_json_data(self) -> Dict[str, Union[str, dict]]:
         """
@@ -216,13 +220,14 @@ class Object(JSONable_mixin):
                               np.array(d.pop('r_com'), dtype=float),
                               np.asarray(d.pop('inertia'), dtype=float))
 
-        obj = cls(object_id=object_id, grasp_pose=grasp_pose, collision=collision_geometry, visual=visual_geometry, connectors=connectors, inertia=inertia)
+        obj = cls(object_id=object_id, grasp_pose=grasp_pose, collision=collision_geometry,
+                  visual=visual_geometry, connectors=connectors, inertia=inertia)
 
         if d["state"] == "placed":
             obj.place()
         else:
             obj.pick()
-        obj._obstacle= Obstacle.from_json_data(d['obstacle'])
+        obj._obstacle = Obstacle.from_json_data(d['obstacle'])
         return obj
 
     def __str__(self) -> str:
@@ -240,7 +245,8 @@ class Object(JSONable_mixin):
 
     def __deepcopy__(self, memodict={}):
         """Custom deepcopy for object class. Experimental, not tested!"""
-        cpy = self.__class__(object_id= deepcopy(self._object_id), grasp_pose=deepcopy(self.grasp_pose), collision= deepcopy(self.collision))
+        cpy = self.__class__(object_id=deepcopy(self._object_id), grasp_pose=deepcopy(self.grasp_pose),
+                             collision=deepcopy(self.collision))
         cpy.visual = deepcopy(self.visual)
         cpy.connectors = [deepcopy(c) for c in self.connectors]
         cpy.inertia = deepcopy(self.inertia)
@@ -255,7 +261,9 @@ class Object(JSONable_mixin):
         """Compare two objects by their ID, geometry, module, connectors, grasppose and state."""
         if not isinstance(other, Object):
             return NotImplemented
-        return self.object_id == other.object_id and self.collision == other.collision and self.connectors == other.connectors and self.grasp_pose == other.grasp_pose and self.module == other.module and self.state == other.state
+        return (self.object_id == other.object_id and self.collision == other.collision
+                and self.connectors == other.connectors and self.grasp_pose == other.grasp_pose
+                and self.module == other.module and self.state == other.state)
 
     def __hash__(self):
         """The ID is sufficient to hash an object"""

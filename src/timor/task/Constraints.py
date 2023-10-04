@@ -69,7 +69,7 @@ class ConstraintBase(ABC, JSONable_mixin):
     @staticmethod
     def partition(constraints: Tuple[ConstraintBase]):
         """Partitions the given constraints in global_constraints and local_constraints.
-        
+
         :note: GoalOrderCon and AllGoalsFulfilled are given seperate if in constraints
         :returns: (List of global_con, List of local_con, goalorder_con, allgoals_con)
         """
