@@ -28,7 +28,7 @@ class ObjectState(Enum):
 
 class Object(JSONable_mixin):
     """
-    A robot is able to interact with an object, by picking and placing it. An object contains an obstacle and a module, representing its two states: picked and placed.
+    A robot is able to interact with an object by picking and placing it.
     """
 
     def __init__(self,
@@ -41,25 +41,28 @@ class Object(JSONable_mixin):
         """Generate an Object:
 
         :param object_id: Unique identifier.
-        :param grasp_pose: Pose defining where the object can be picked up / grasped from. Should be defined on top surface of the collision. ToleratedPose includes tolerance, which describes how the object can be picked up.
+        :param grasp_pose: Defines where the obj can be grasped from incl tolerance.
         :param collision: The collision geometry of the object.
         :param visual: The visual geometry of the object. Defaults to the collision geometry.
-        :param connectors: The connectors used for the Module representation of the object. Default connectors work with six_axis_robot from geometric_primitive_modules.
-        :param inertia: optional, given as the matrix in the center of mass of the object in a frame aligned with the axis of the object.
+        :param connectors: Used for the module of the obj. Default con for six_axis_rob (geo_primitives).
+        :param inertia: Optional, matrix in the center of mass r_com of the obj incl mass, r_com, inertia.
         """
         self._object_id = object_id
         self._grasp_pose = grasp_pose
         self.collision: Geometry = collision
         self.visual: Geometry = visual if visual is not None else collision
-        # z_grasp - z_obj is the true z dimension of the object, which is where the female connector should be (at the top of the object)
-        # TODO z rotation is used to match rotation of our objects&goals
+        
+        # TODO z rotation is used to match rotation of objects & goals 
+        # z_grasp - z_obj is the true z dim of the obj, which is where the fem con should be 
+        z = self.grasp_pose.nominal.translation[2] - self.collision.placement.translation[2]
+        fem_body2con = Transformation.from_translation([0, 0, z]) @ rotZ(np.pi)
         diameter = 80 / 1000  # the diameter of generic_primitive_modules links [m]
         default_connectors = (
-            Connector('Con_for_Mod_of_' + self.object_id + ('_M' if i == 0 else '_F'),
-                    body2connector=Transformation(rotX(np.pi)) if i == 0 else  Transformation.from_translation([0, 0, self.grasp_pose.nominal.translation[2] - self.collision.placement.translation[2]]) @ rotZ(np.pi) ,
-                    gender=Gender.m if i == 0 else Gender.f,
-                    connector_type='default' if i == 0 else 'eef',
-                    size=[diameter])
+            Connector('Con_for_Mod_of_' + self.object_id + ('_M' if i == 0 else '_F'), 
+                      body2connector=Transformation(rotX(np.pi)) if i == 0 else fem_body2con, 
+                      gender=Gender.m if i == 0 else Gender.f,
+                      connector_type='default' if i == 0 else 'eef',
+                      size=[diameter])
             for i in range(2))
         self.connectors = ConnectorSet(connectors) if connectors is not None else ConnectorSet(default_connectors)
         self.inertia: pin.Inertia = inertia

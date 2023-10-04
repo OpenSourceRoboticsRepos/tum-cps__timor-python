@@ -601,9 +601,9 @@ class Pick(Reach):
 
     def _achieved(self, solution: task.Solution.SolutionBase, t_goal: float, idx_goal: int) -> bool:
         """Implements check if goal achieved at claimed time
-        
+
         :note: Returns true, if reach is fulfiled at time t and the robots pose is close to the objects grasp pose
-        and has a compatible size, type ('eef'), and gender to the picked object(:= the eef-connector connects to any obj_con)
+        and has a compatible size, type ('eef'), and gender to the picked object (:= connects)
         and the object to be picked up has ObjectState placed.
         """
         reach_achieved = super()._achieved(solution, t_goal, idx_goal)
@@ -685,8 +685,8 @@ class Place(Reach):
 
     def _achieved(self, solution: task.Solution.SolutionBase, t_goal: float, idx_goal: int) -> bool:
         """Implements check if goal achieved at claimed time
-        
-        :note: Returns true, iff the robot holds the object, reach(goalPose, x) is fulfilled and  
+
+        :note: Returns true, iff the robot holds the object, reach(goalPose, x) is fulfilled and
         the obj is successfully detached from assembly and the obj to be placed has state picked.
         :note: The check if the robot holds the obj cannot be performed if the assembly is created with
         ModuleAssembly.from_monolithic_robot(), as it results in one module for the whole assembly.
@@ -697,7 +697,7 @@ class Place(Reach):
             return False
 
         object: Object.Object = solution.task.object_by_id[self.objectID]
-        # TODO: the check that the robot holds the object doesnt work when the solution's assembly 
+        # TODO: the check that the robot holds the object doesnt work when the solution's assembly
         # is given with .from_monolithic_robot(robot), as there is only one module in the assembly
         if solution.module_assembly.nModules > 1:
             if object.module.id not in solution.module_assembly.db.all_module_ids:
@@ -705,10 +705,10 @@ class Place(Reach):
                 return False
         else:
             n = solution.module_assembly.nModules
-            str = f"Check if the robot holds the obj will not be perfomed because robot assembly has only {n} modules." 
+            str = f"Check if the robot holds the obj will not be perfomed because robot assembly has only {n} modules."
             str2 = "Are you using ModuleAssembly.from_monolithic_robot() for the solution's assembly?"
             logging.warning(str + str2)
-            
+
         # check that object is currently picked up
         if object.state != Object.ObjectState.picked:
             logging.debug(f"Place failed. State is {object.state}, should be picked.")

@@ -68,9 +68,10 @@ class ConstraintBase(ABC, JSONable_mixin):
 
     @staticmethod
     def partition(constraints: Tuple[ConstraintBase]):
-        """
-        Partitions the given constraints in global_constraints and local_constraints.
-        And optionally, if present, the GoalOrderConstraint, and AllGoalsFulfilled.
+        """Partitions the given constraints in global_constraints and local_constraints.
+        
+        :note: GoalOrderCon and AllGoalsFulfilled are given seperate if in constraints
+        :returns: (List of global_con, List of local_con, goalorder_con, allgoals_con)
         """
         global_constraints = []
         local_constraints = []
@@ -79,7 +80,7 @@ class ConstraintBase(ABC, JSONable_mixin):
 
         for constraint in constraints:
             # should be evaluated over time
-            if any(isinstance(constraint, clss) for clss in 
+            if any(isinstance(constraint, clss) for clss in
                    [CoterminalJointAngles, JointAngles, CollisionFree, SelfCollisionFree, EndEffector, JointLimits]):
                 local_constraints.append(constraint)
             # can be evaluated in beginning
