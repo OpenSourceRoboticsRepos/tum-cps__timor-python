@@ -222,28 +222,28 @@ class SerializationTests(unittest.TestCase):
         # Set up some Goals
         self.goal_pick = Pick('dummy_pick',
                               goalPose=ToleratedPose(Transformation.random()),
-                              velocity_tolerance = Tolerance.Abs6dPoseTolerance.default(),
-                              constraints = [joint_constraints],
+                              velocity_tolerance=Tolerance.Abs6dPoseTolerance.default(),
+                              constraints=[joint_constraints],
                               objectID='dummy_object_ID1')
         self.goal_place = Place('dummy_place',
                                 goalPose=ToleratedPose(Transformation.random()),
-                                velocity_tolerance = Tolerance.VectorDistance.default(),
-                                constraints = [collision],
+                                velocity_tolerance=Tolerance.VectorDistance.default(),
+                                constraints=[collision],
                                 objectID='dummy_object_ID2')
 
         # set up Connectors
         connectors = (
             Connector('con' + ('_m' if i == 0 else '_f'),
-                    body2connector=Transformation.random() if i == 0 else Transformation.random(),
-                    gender=Gender.m if i == 0 else Gender.f,
-                    connector_type='default' if i == 0 else 'eef',
-                    size=[random.randint(1,99)])
+                      body2connector=Transformation.random() if i == 0 else Transformation.random(),
+                      gender=Gender.m if i == 0 else Gender.f,
+                      connector_type='default' if i == 0 else 'eef',
+                      size=[random.randint(1, 99)])
             for i in range(2))
 
         # set up an Object
         self.object = Task.Object(object_id='obj_id', grasp_pose=ToleratedPose(Transformation.random()),
-                                  collision=Geometry.Box({'x': 1, 'y': 1, 'z': -1}, Transformation.random()), connectors=connectors)
-
+                                  collision=Geometry.Box({'x': 1, 'y': 1, 'z': -1}, Transformation.random()),
+                                  connectors=connectors)
 
     def test_modules_db_serialized(self):
         """Tests if all modules dbs can be serialized and deserialized"""
@@ -649,6 +649,7 @@ class SerializationTests(unittest.TestCase):
         object_json = self.object.to_json_data()
         object_from_json = Task.Object.from_json_data(object_json)
         self.assertEqual(self.object, object_from_json)
+
 
 if __name__ == '__main__':
     unittest.main()
