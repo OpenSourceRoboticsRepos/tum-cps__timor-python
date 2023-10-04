@@ -10,12 +10,14 @@ from timor import ModuleAssembly
 from timor.task.Task import Task
 from timor.utilities.trajectory import Trajectory
 import timor.utilities.errors as err
-
 from timor.task.Object import Object
+
 
 class TrajectoryPlanner:
     """
     Takes a task to solve and a robot and returns a motion trajectory.
+
+    Adapted to also solve goals Pick and Place.
     """
 
     timeout: float  # Global timeout in seconds, maximum time spent for solving a task
@@ -81,6 +83,8 @@ class TrajectoryPlanner:
     def robot(self, new_robot: RobotBase):
         """Sets the maximum velocity in addition to the robot"""
         self.maximum_speed = np.min(new_robot.joint_velocity_limits)
+        if self.maximum_speed == 0:  # to avoid infinity error in from_mstraj
+            self.maximum_speed = 1
         self._evaluated = False
         self._robot = new_robot
 
@@ -136,8 +140,8 @@ class TrajectoryPlanner:
                 object: Object = self.task.object_by_id[goal.objectID]
                 try:
                     self.module_assembly.attach_object_to_assembly(object)
-                except err.InvalidAssemblyError:
-                    logging.warning("While solving Goal Pick, the attach to robot failed! Invalid connection provided / connectors do not match.")
+                except err.InvalidAssemblyError as e:
+                    logging.warning(f"While solving Goal Pick, the attach to robot failed. {e}")
                 self.robot = self.module_assembly.to_pin_robot(base_placement=self.robot._base_placement)
 
             # if Place set the robot without object

@@ -14,8 +14,9 @@ from timor.task.Object import Object
 
 
 class TrajectoryPlanner:
-    """
-    Takes a task to solve and a robot and returns a motion trajectory. Adapted to also solve goals Pick and Place.
+    """Takes a task to solve and a robot and returns a motion trajectory.
+
+    Adapted to also solve goals Pick and Place.
     """
 
     timeout: float  # Global timeout in seconds, maximum time spent for solving a task
