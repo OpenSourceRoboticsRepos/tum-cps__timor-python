@@ -160,7 +160,7 @@ class Task(JSONable_mixin):
         if 'objects' in content:
             objects = [Object.from_json_data(specs) for specs in content.pop('objects')]
         else:
-            objects = []    
+            objects = []
         if len(content) > 0:
             raise ValueError("Unresolved keys: {}".format(', '.join(content)))
         task = cls(header, obstacles, goals=goals, constraints=constraints, objects=objects)

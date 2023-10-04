@@ -80,16 +80,16 @@ class ConstraintBase(ABC, JSONable_mixin):
 
         for constraint in constraints:
             # should be evaluated over time
-            if any(isinstance(constraint, clss) for clss in [CoterminalJointAngles, JointAngles, CollisionFree, SelfCollisionFree, EndEffector, JointLimits]): 
+            if any(isinstance(constraint, clss) for clss in [CoterminalJointAngles, JointAngles, CollisionFree, SelfCollisionFree, EndEffector, JointLimits]):
                 local_constraints.append(constraint)
             # can be evaluated in beginning
-            elif any(isinstance(constraint, clss) for clss in [AlwaysTrueConstraint, GoalsBySameRobot, BasePlacement]):  
+            elif any(isinstance(constraint, clss) for clss in [AlwaysTrueConstraint, GoalsBySameRobot, BasePlacement]):
                 global_constraints.append(constraint)
-            # should be evaluated at the end    
-            elif isinstance(constraint, GoalOrderConstraint):  
+            # should be evaluated at the end
+            elif isinstance(constraint, GoalOrderConstraint):
                 goal_order_constraint = constraint
-            # should be evaluated extra     
-            elif isinstance(constraint, AllGoalsFulfilled):  
+            # should be evaluated extra
+            elif isinstance(constraint, AllGoalsFulfilled):
                 all_goals_fulfilled = constraint
 
         return global_constraints, local_constraints, goal_order_constraint, all_goals_fulfilled

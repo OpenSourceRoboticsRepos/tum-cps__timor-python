@@ -361,9 +361,9 @@ class SolutionBase(abc.ABC, JSONable_mixin):
             if isinstance(viz, pin.visualize.MeshcatVisualizer):
                 viz = MeshcatVisualizerWithAnimation.from_MeshcatVisualizer(viz)
 
-            # clear bc otherwise after place the objects module is still in viz 
+            # clear bc otherwise after place the objects module is still in viz
             if isinstance(task.goals_by_id[self.get_goal_id_for_time(goal_time)], Goals.Place):
-                clear_visualizer(viz) 
+                clear_visualizer(viz)
 
             viz = task.visualize(viz, robots=module_assembly.robot, center_view=center_view)
 
