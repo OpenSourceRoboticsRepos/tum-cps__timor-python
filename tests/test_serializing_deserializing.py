@@ -15,7 +15,9 @@ import pinocchio as pin
 
 from timor import Geometry, Transformation
 from timor import Robot
+from timor.Bodies import Connector, Gender
 from timor.Geometry import Mesh
+from timor.task.Goals import Pick, Place
 from timor.Module import ModuleAssembly, ModulesDB
 from timor.task import Constraints, CostFunctions, Obstacle, Solution, Task, Tolerance
 from timor.utilities import file_locations, json_serialization_formatting, prebuilt_robots, logging
@@ -216,7 +218,33 @@ class SerializationTests(unittest.TestCase):
                                                                                        random.random())))
         self.constraints = [goal_order, joint_constraints, base_placement, collision, eef_constraint_pose,
                             eef_constraint_v, eef_constraint_all, Constraints.AlwaysTrueConstraint()]
-
+        
+        # Set up some Goals
+        self.goal_pick = Pick('dummy_pick',
+                              goalPose=ToleratedPose(Transformation.random()), 
+                              velocity_tolerance = Tolerance.Abs6dPoseTolerance.default(),
+                              constraints = [joint_constraints],
+                              objectID='dummy_object_ID1')
+        self.goal_place = Place('dummy_place',
+                                goalPose=ToleratedPose(Transformation.random()), 
+                                velocity_tolerance = Tolerance.VectorDistance.default(),
+                                constraints = [collision],
+                                objectID='dummy_object_ID2')
+       
+        # set up Connectors 
+        connectors = (
+            Connector('con' + ('_m' if i == 0 else '_f'),
+                    body2connector=Transformation.random() if i == 0 else Transformation.random(),
+                    gender=Gender.m if i == 0 else Gender.f,
+                    connector_type='default' if i == 0 else 'eef',
+                    size=[random.randint(1,99)])
+            for i in range(2))
+        
+        # set up an Object 
+        self.object = Task.Object(object_id='obj_id', grasp_pose=ToleratedPose(Transformation.random()),
+                                  collision=Geometry.Box({'x': 1, 'y': 1, 'z': -1}, Transformation.random()), connectors=connectors)                                                                               
+        
+          
     def test_modules_db_serialized(self):
         """Tests if all modules dbs can be serialized and deserialized"""
         for db_name in ('IMPROV', 'PROMODULAR', 'modrob-gen2'):
@@ -609,6 +637,18 @@ class SerializationTests(unittest.TestCase):
             self.assertTrue(pin_geometry_models_structurally_equal(self.robot.visual, recreated_assembly.robot.visual))
             self.assertLess(pin_geometry_models_functionally_equal(self.robot, recreated_assembly.robot, 1000), 0.01)
 
+    def test_pick_place_goals_to_from_json(self):
+        pick_json = self.goal_pick.to_json_data()
+        place_json = self.goal_place.to_json_data()
+        pick_from_json = Pick.from_json_data(pick_json)
+        place_from_json = Place.from_json_data(place_json)
+        self.assertEqual(self.goal_pick, pick_from_json)
+        self.assertEqual(self.goal_place, place_from_json)
+
+    def test_object_to_from_json(self):
+        object_json = self.object.to_json_data()
+        object_from_json = Task.Object.from_json_data(object_json)
+        self.assertEqual(self.object, object_from_json)
 
 if __name__ == '__main__':
     unittest.main()

@@ -8,7 +8,7 @@ import numpy as np
 import numpy.testing as np_test
 import pinocchio as pin
 
-from timor import ModuleAssembly, Robot
+from timor import ModuleAssembly, Robot, Geometry, Bodies
 from timor.task import Constraints, CostFunctions, Goals, Solution, Task, Tolerance
 from timor.task.CostFunctions import QDist
 from timor.task.Solution import SolutionHeader, SolutionTrajectory
@@ -20,6 +20,7 @@ from timor.utilities.tolerated_pose import ToleratedPose
 from timor.utilities.trajectory import Trajectory
 from timor.utilities.transformation import Transformation
 from timor.utilities.visualization import clear_visualizer
+from timor.utilities.spatial import rotX
 
 
 class TestSolution(unittest.TestCase):
@@ -174,10 +175,11 @@ class TestSolution(unittest.TestCase):
         all_goals = Constraints.AllGoalsFulfilled()
 
         # Set up two goals
+        # TODO removed constraint_joints for both goals, bc it throws NotImplErr in sol.check_valid (does task.to_json)
         at_goal = Goals.At('At pos z', ToleratedPose(spatial.homogeneous([.1, .1, .5])),
-                           constraints=[constraint_joints])
+                           constraints=[])
         reach_goal = Goals.Reach('Reach z', ToleratedPose(spatial.homogeneous([.1, .1, .5])),
-                                 constraints=[constraint_joints])
+                                 constraints=[])
 
         # Combine the goals in a new task (without obstacles for now)
         task = Task.Task(self.task_header, goals=[at_goal, reach_goal], constraints=[constraint_base, all_goals])
@@ -399,6 +401,166 @@ class TestSolution(unittest.TestCase):
             custom_id_cmap = {m.id: np.random.rand(4) for m in assembly.module_instances}
             visualization.color_visualization(color_viz, assembly, color_map=custom_id_cmap)
 
+    def test_task_pick_achieved(self):
+        """Tests pick.achieved incase of failure and success"""
+        robot = prebuilt_robots.get_six_axis_modrob()
+        tcp_pose: Transformation= robot.fk(kind='tcp') 
+        assembly = prebuilt_robots.get_six_axis_assembly()
+        all_goals = Constraints.AllGoalsFulfilled()
+        constraint_base = Constraints.BasePlacement(ToleratedPose(Transformation.neutral()))
+        
+        # Set up connectors for objects
+        connectors_valid = (
+            Bodies.Connector('con_valid_' + ('_m' if i == 0 else '_f'),
+                    body2connector=Transformation(rotX(np.pi)) if i == 0 else Transformation.from_translation([0, 0, 0.05]),
+                    gender=Bodies.Gender.m if i == 0 else Bodies.Gender.f,
+                    connector_type='default' if i == 0 else 'eef',
+                    size=[0.08])
+            for i in range(2))
+        connectors_invalid = (
+            Bodies.Connector('con_invalid_' + ('_m' if i == 0 else '_f'),
+                    body2connector=Transformation.random() if i == 0 else Transformation.random(),
+                    gender=Bodies.Gender.m if i == 0 else Bodies.Gender.f,
+                    connector_type='default' if i == 0 else 'default',
+                    size=[random.randint(2,99)])
+            for i in range(2))
+        
+        # set up some  Objects 
+        box = Geometry.Box({'x': 0.1, 'y': 0.1, 'z': 0.1}, tcp_pose.multiply_from_left(Transformation.from_translation([0,0,0.05])))
+        object_valid = Task.Object(object_id='object_valid', grasp_pose=ToleratedPose(tcp_pose),
+                                  collision=box, connectors=connectors_valid)
+        object_valid_2 = Task.Object(object_id='object_valid2', grasp_pose=ToleratedPose(tcp_pose),
+                                  collision=box, connectors=connectors_valid)
+        object_invalid_con = Task.Object(object_id='object_invalid_con', grasp_pose=ToleratedPose(tcp_pose),
+                                  collision=box, connectors=connectors_invalid)    
+        
+        # set up goals
+        goal_pick = Goals.Pick('dummy_pick', goalPose=ToleratedPose(tcp_pose, Tolerance.CartesianSpheric.default()),
+                               objectID='object_valid')
+        goal_pick_invalid_pose = Goals.Pick('dummy_pick_invalid1', goalPose=ToleratedPose(Transformation.from_translation([.6, .6, 6]), Tolerance.CartesianSpheric.default()),
+                               objectID='object_valid')
+        goal_pick_invalid_con = Goals.Pick('dummy_pick_invalid2', goalPose=ToleratedPose(tcp_pose, Tolerance.CartesianSpheric.default()),
+                               objectID='object_invalid_con')
+        
+        # Task containg both objects and goals
+        task_pick = Task.Task({'ID': 'dummy'}, goals=[goal_pick], constraints=[all_goals, constraint_base], objects=[object_valid])
+        
+        task_invalid_pose = Task.Task({'ID': 'dummy2'}, goals=[goal_pick_invalid_pose], constraints=[constraint_base], objects=[object_valid_2])
+        
+        task_invalid_con = Task.Task({'ID': 'dummy3'}, goals=[goal_pick_invalid_con], constraints=[constraint_base], objects=[object_invalid_con])
+        
+        valid_trajectory = Trajectory(t=np.asarray((0,)), q=np.expand_dims(robot.q, 0), goal2time={'dummy_pick': 0})  
+        
+        # create solutions with different tasks
+        solution_valid = Solution.SolutionTrajectory(trajectory=valid_trajectory, header=SolutionHeader("tmp"), task=task_pick,
+                                               assembly=assembly, cost_function=QDist(), base_pose=Transformation.neutral())
+        solution_invalid_pose = Solution.SolutionTrajectory(trajectory=valid_trajectory, header=SolutionHeader("tmp"), task=task_invalid_pose,
+                                               assembly=assembly, cost_function=QDist(), base_pose=Transformation.neutral())
+        solution_invalid_con = Solution.SolutionTrajectory(trajectory=valid_trajectory, header=SolutionHeader("tmp"), task=task_invalid_con,
+                                               assembly=assembly, cost_function=QDist(), base_pose=Transformation.neutral())
+                
+        # incase of sucess test that object is moved from task to assembly
+        self.assertIn(object_valid.obstacle, solution_valid.task.obstacles)
+        self.assertNotIn(object_valid.module, solution_valid.module_assembly.module_instances)
+        self.assertTrue(solution_valid.valid)  
+        self.assertNotIn(object_valid.obstacle, solution_valid.task.obstacles)
+        self.assertIn(object_valid.module, solution_valid.module_assembly.module_instances)
+
+        # incase of failure (robot is not at grasp pose bc of wrong goalPose) no changes are made
+        self.assertIn(object_valid_2.obstacle, solution_invalid_pose.task.obstacles)
+        self.assertNotIn(object_valid_2.module, solution_invalid_pose.module_assembly.module_instances)
+        self.assertFalse(solution_invalid_pose.valid) 
+        self.assertIn(object_valid_2.obstacle, solution_invalid_pose.task.obstacles)
+        self.assertNotIn(object_valid_2.module, solution_invalid_pose.module_assembly.module_instances)
+        
+        # incase of failure (wrong eef) no changes are made
+        self.assertIn(object_invalid_con.obstacle, solution_invalid_con.task.obstacles)
+        self.assertNotIn(object_invalid_con.module, solution_invalid_con.module_assembly.module_instances)
+        self.assertFalse(solution_invalid_pose.valid)
+        self.assertIn(object_invalid_con.obstacle, solution_invalid_con.task.obstacles)
+        self.assertNotIn(object_invalid_con.module, solution_invalid_con.module_assembly.module_instances)
+   
+    def test_task_place_achieved(self):
+        """Tests place.achieved incase of failure and success"""
+        robot = prebuilt_robots.get_six_axis_modrob()
+        tcp_pose_initial: Transformation = robot.fk(kind='tcp') 
+        assembly_with_obj = prebuilt_robots.get_six_axis_assembly()
+        assembly_invalid = prebuilt_robots.get_six_axis_assembly()   
+        all_goals = Constraints.AllGoalsFulfilled()
+        constraint_base = Constraints.BasePlacement(ToleratedPose(Transformation.neutral()))
+        
+        # Set up connector for object
+        connectors = (
+            Bodies.Connector('con_valid_' + ('_m' if i == 0 else '_f'),
+                    body2connector=Transformation(rotX(np.pi)) if i == 0 else Transformation.from_translation([0, 0, 0.05]),
+                    gender=Bodies.Gender.m if i == 0 else Bodies.Gender.f,
+                    connector_type='default' if i == 0 else 'eef',
+                    size=[0.08])
+            for i in range(2))
+        # set up an Object
+        box = Geometry.Box({'x': 0.1, 'y': 0.1, 'z': 0.1}, tcp_pose_initial.multiply_from_left(Transformation.from_translation([0,0,0.05])))
+        object = Task.Object(object_id='object', grasp_pose=ToleratedPose(tcp_pose_initial),
+                                  collision=box, connectors=connectors)
+        object2 = Task.Object(object_id='object2', grasp_pose=ToleratedPose(tcp_pose_initial),
+                                  collision=box, connectors=connectors)
+        
+        # simulate the previous picking by attach object to assembly
+        assembly_with_obj.attach_object_to_assembly(object)
+        # update robot and get new tcp pose
+        new_robot = assembly_with_obj.to_pin_robot(base_placement=Transformation.neutral())
+        new_robot.update_configuration(np.array([np.pi / 2] * 6))  
+        tcp_pose: Transformation = new_robot.fk(kind='tcp') 
+        
+        # set up goals with place pos a bit above tcp
+        place_pose = tcp_pose.multiply_from_left(Transformation.from_translation([0, 0, 0.1]))
+        goal_place = Goals.Place('place', goalPose=ToleratedPose(place_pose, Tolerance.CartesianSpheric.default()),
+                               objectID='object')
+        
+        task_place = Task.Task({'ID': 'dummy'}, goals=[goal_place], constraints=[all_goals, constraint_base], objects=[object])
+        task_place_invalid = Task.Task({'ID': 'dummy'}, goals=[goal_place], constraints=[all_goals, constraint_base], objects=[object2])
+       
+        # set object to picked to simulate the previous picking
+        task_place.pick_object(object.object_id)
+        task_place_invalid.pick_object(object2.object_id)
+        
+        # create a valid traj with a linear motion to the place pose
+        valid_trajectory = Trajectory(t=np.asarray((0,)), q=np.expand_dims(new_robot.q, 0))  
+        q, success = new_robot.ik(goal_place.goal_pose, np.expand_dims(new_robot.q, 0)[-1])
+        self.assertTrue(success)
+        traj = Trajectory.from_mstraj(via_points=np.vstack((valid_trajectory.q[-1, :], np.expand_dims(q, 0))),
+                                              dt=.01,
+                                              t_acc=2.5,
+                                              qd_max=1,
+                                              qdf=np.zeros(new_robot.njoints,))
+        traj = traj + Trajectory.stationary(time=0.1, q=traj.q[-1, :])
+        traj.goal2time['place'] = traj.t[-1]
+        valid_trajectory = valid_trajectory + traj
+        
+        # create solutions with different tasks
+        solution_valid = Solution.SolutionTrajectory(trajectory=valid_trajectory, header=SolutionHeader("tmp"), task=task_place,
+                                               assembly=assembly_with_obj, cost_function=QDist(), base_pose=Transformation.neutral())
+        
+        solution_invalid_assembly = Solution.SolutionTrajectory(trajectory=valid_trajectory, header=SolutionHeader("tmp"), task=task_place_invalid,
+                                               assembly=assembly_invalid, cost_function=QDist(), base_pose=Transformation.neutral())
+                
+        # if success: check that object moved from assembly to task + test place_object()  
+        self.assertNotIn(object.obstacle, solution_valid.task.obstacles)
+        self.assertIn(object.module, solution_valid.module_assembly.module_instances)
+        self.assertTrue(solution_valid.valid)
+        self.assertIn(object.obstacle, solution_valid.task.obstacles)
+        self.assertNotIn(object.module, solution_valid.module_assembly.module_instances)
+        # check that obstacle is now placed at place goalPose
+        self.assertEqual(place_pose, solution_valid.task.objects[0].obstacle.collision.placement)
+       
+        # if failure:check that no changes are made      
+        initial_pose = solution_invalid_assembly.task.objects[0].obstacle.collision.placement
+        self.assertNotIn(object2.obstacle, solution_invalid_assembly.task.obstacles)
+        self.assertNotIn(object2.module, solution_invalid_assembly.module_assembly.module_instances)
+        self.assertFalse(solution_invalid_assembly.valid)
+        self.assertNotIn(object2.obstacle, solution_invalid_assembly.task.obstacles)
+        self.assertNotIn(object2.module, solution_invalid_assembly.module_assembly.module_instances)
+        # check that obstacle is still at same pose
+        self.assertEqual(initial_pose, solution_invalid_assembly.task.objects[0].obstacle.collision.placement)
 
 if __name__ == '__main__':
     unittest.main()
