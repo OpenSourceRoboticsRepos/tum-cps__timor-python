@@ -567,7 +567,7 @@ class Pick(Reach):
         """Create a Pick goal.
 
         :param ID: The id of the goal. This is used to identify the goal in the solution.
-        :param goal_pose: The goal pose, in this case it should be the object's pose, to be reached.
+        :param goal_pose: The goal pose, in this case it should be the object's grasp pose.
         :param velocity_tolerance: Defines the velocity tolerance for v_desired.
         :param constraints: A list of constraints that need to be satisfied for the goal to be achieved.
         :param objectID: The id of the object to be picked up.
@@ -599,10 +599,14 @@ class Pick(Reach):
         }
 
     def _achieved(self, solution: task.Solution.SolutionBase, t_goal: float, idx_goal: int) -> bool:
-        """Returns true, if reach goal is fulfiled at time t and the robots pose is close to the objects grasp pose and has a compatible size, type ('eef'), and gender to the picked object(:= the eef-connector connects to any obj_con) and the object to be picked up has ObjectState placed."""
+        """
+        Returns true, if reach goal is fulfiled at time t and the robots pose is close to the objects grasp pose
+        and has a compatible size, type ('eef'), and gender to the picked object(:= the eef-connector connects to any obj_con)
+        and the object to be picked up has ObjectState placed.
+        """
         reach_achieved = super()._achieved(solution, t_goal, idx_goal)
         if not reach_achieved:
-            logging.debug("Reach Goal was not achieved.")
+            logging.debug(f"Reach Goal of {self.id} was not achieved.")
             return False
 
         object: task.Object.Object = solution.task.object_by_id[self.objectID]
@@ -620,7 +624,7 @@ class Pick(Reach):
             return False
 
         # set the object state as picked
-        solution.task.pick_object(object.object_id)
+        solution.task.pick_object(self.objectID)
         # update the robots configuration to make the assembly changes visible
         new_configuration = solution.module_assembly.to_pin_robot(base_placement=solution._base_pose).configuration
         solution.robot.update_configuration(new_configuration)

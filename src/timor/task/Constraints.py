@@ -384,7 +384,7 @@ class BasePlacement(ConstraintBase):
         """We assume the base placement does not change, so this method makes no sense."""
         raise NotImplementedError("Assuming fixed base for now - use fulfilled method.")
 
-    def fulfilled(self, solution: Solution.SolutionBase, prev_goal_time: float = 0, goal_time: float= None) -> bool:
+    def fulfilled(self, solution: Solution.SolutionBase) -> bool:
         """Checks whether the center of the base is within the defined tolerance."""
         base_placement = solution.robot.placement
         return self.base_pose.valid(base_placement)

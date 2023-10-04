@@ -157,7 +157,10 @@ class Task(JSONable_mixin):
             logging.error("Constraints is written in upper case but should be lower case!")
             content['constraints'] = content.pop('Constraints')
         constraints = [Constraints.ConstraintBase.from_json_data(c) for c in content.pop('constraints', [])]
-        objects = [Object.from_json_data(specs) for specs in content.pop('objects')]
+        if 'objects' in content:
+            objects = [Object.from_json_data(specs) for specs in content.pop('objects')]
+        else:
+            objects = []    
         if len(content) > 0:
             raise ValueError("Unresolved keys: {}".format(', '.join(content)))
         task = cls(header, obstacles, goals=goals, constraints=constraints, objects=objects)

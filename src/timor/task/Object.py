@@ -57,7 +57,7 @@ class Object(JSONable_mixin):
         # TODO z rotation is used to match rotation of our objects&goals
         diameter = 80 / 1000  # the diameter of generic_primitive_modules links [m]
         default_connectors = (
-            Connector('Connector_for_' + 'ModuleOf' + self.object_id + ('_M' if i == 0 else '_F'),
+            Connector('Con_for_Mod_of_' + self.object_id + ('_M' if i == 0 else '_F'),
                     body2connector=Transformation(rotX(np.pi)) if i == 0 else  Transformation.from_translation([0, 0, self.grasp_pose.nominal.translation[2] - self.collision.placement.translation[2]]) @ rotZ(np.pi) ,
                     gender=Gender.m if i == 0 else Gender.f,
                     connector_type='default' if i == 0 else 'eef',
@@ -135,13 +135,13 @@ class Object(JSONable_mixin):
         """Sets object state to placed."""
         self.object_state = ObjectState.placed
 
-    def to_atomic_module(self, object_id: str, collision: Geometry, visual: Geometry, connectors, inertia, module_header: ModuleHeader = None) -> AtomicModule:
+    def to_atomic_module(self, id: str, collision: Geometry, visual: Geometry, connectors, inertia, module_header: ModuleHeader = None) -> AtomicModule:
         """Creates the module for the current object. Module header is optional, if not specified default one is used."""
-        default_module_header = ModuleHeader(ID='ModuleOf' + object_id,
+        default_module_header = ModuleHeader(ID='ModuleOf' + id,
                                     name='module_of_object',
                                     date=datetime.now())
         module_header = module_header if module_header is not None else default_module_header
-        body = Body(object_id, collision, visual, connectors, inertia=inertia)
+        body = Body(id, collision, visual, connectors, inertia=inertia)
         return AtomicModule(module_header, [body])
 
     def __new_geometry_with_pose__(self, geometry: Geometry, pose: Transformation = Transformation.from_translation([0, 0, 0])) -> Geometry:
@@ -251,10 +251,10 @@ class Object(JSONable_mixin):
         return cpy
 
     def __eq__(self, other):
-        """Compare two objects by their ID, geometry, module, connectors, and grasppose"""
+        """Compare two objects by their ID, geometry, module, connectors, grasppose and state."""
         if not isinstance(other, Object):
             return NotImplemented
-        return self.object_id == other.object_id and self.collision == other.collision and self.connectors == other.connectors and self.grasp_pose == other.grasp_pose and self.module == other.module
+        return self.object_id == other.object_id and self.collision == other.collision and self.connectors == other.connectors and self.grasp_pose == other.grasp_pose and self.module == other.module and self.state == other.state
 
     def __hash__(self):
         """The ID is sufficient to hash an object"""

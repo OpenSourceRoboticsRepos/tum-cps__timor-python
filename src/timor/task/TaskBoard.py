@@ -162,8 +162,6 @@ class TaskBoard(abc.ABC):
 
         # 32 trials of taskboard assembly, for each iteration: try to assembly tb and save overall socre of valid tasks, numbers of tasks overall, sum of costs for each task, completion time (measured not by cost_func)
         for i in range(num_trials):
-            random.seed(i)
-            np.random.seed(i)
             (valid_score, num_tasks, sum_cost, completion_time) = self.dis_or_assemble_taskboard(cost_function, AssemblyMode.assembly, module_assembly_func, show_visualization, prevent_initial_self_collision)
             # calc completion according to NIST formula
             assembly_completion.append((valid_score / num_tasks) * 100)
@@ -179,8 +177,6 @@ class TaskBoard(abc.ABC):
         disassembly_cost = []
         number_of_successful_disassemblies = 0
         for i in range(0,num_trials-1):
-            random.seed(i)
-            np.random.seed(i)
             (valid_score, num_tasks, sum_cost, completion_time) = self.dis_or_assemble_taskboard(cost_function, AssemblyMode.disassembly, module_assembly_func, show_visualization, prevent_initial_self_collision)
             # calc completion according to NIST formula
             disassembly_completion.append((valid_score / num_tasks) * 100)
@@ -343,7 +339,6 @@ class TaskBoard(abc.ABC):
         for file_name in stl_file_names:
             (_,_,z_obj) = self._get_stl_dimensions(self.stl_path, file_name)
             if assembly_mode == AssemblyMode.assembly:
-                # for assembly, the object should be placed at z=
                 (x,y,_) = positions[file_name]
                 z = z_obj/2
             else:
@@ -357,7 +352,7 @@ class TaskBoard(abc.ABC):
 
             if self.default_connector_size is not None:
                 default_connectors = (Connector('Connector_' + ('_M_' if i == 0 else '_F_') + file_name,
-                                    body2connector=Transformation.from_rotation(rotX(np.pi)[:3, :3]) if i == 0 else  Transformation.from_translation([0, 0, z_obj/2]) @ rotZ(np.pi) ,
+                                    body2connector=Transformation(rotX(np.pi)) if i == 0 else  Transformation.from_translation([0, 0, z_obj/2]) @ rotZ(np.pi) ,
                                     gender=Gender.m if i == 0 else Gender.f,
                                     connector_type='default' if i == 0 else 'eef',
                                     size=[self.default_connector_size])
@@ -602,7 +597,7 @@ class TaskBoard_NIST_4(TaskBoard):
         super().__init__(stl_path, tb_file_name, base_placement, default_connector_size)
 
     def create_tb_obstacle(self, stl_path: str, tb_file_name: str) -> Obstacle:
-        """Create TB4 Obstacle at (0, 0, -0.041).  Is positioned such that its upper left corner is at 0,0,0."""
+        """Creates TB4 Obstacle at (0, 0, -0.041).  Is positioned such that its upper left corner is at 0,0,0."""
         return Obstacle(ID='TaskBoard1', collision=Mesh(dict(package_dir=Path(stl_path), file=tb_file_name, scale=0.001), pose=Transformation.from_translation([0, 0, -0.041])))
 
     def _create_object_grid(self):
