@@ -1559,7 +1559,7 @@ class ModuleAssembly(JSONable_mixin):
                     self.db.add(object.module)  # add new module to db
                     # add new module to assembly
                     index = self.add(new=object.module, new_connector=con.own_id,
-                                to=self.module_instances.index(free.parent.in_module), to_connector=free.own_id)
+                                     to=self.module_instances.index(free.parent.in_module), to_connector=free.own_id)
                     self._robot.reset()
                     return index
         raise err.InvalidAssemblyError("No matching, free connector of type 'eef' found to connect to.")

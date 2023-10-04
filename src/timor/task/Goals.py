@@ -9,7 +9,7 @@ import numpy as np
 from pinocchio.visualize import MeshcatVisualizer
 
 from timor import task
-from timor.task import Constraints, Solution, Tolerance
+from timor.task import Constraints, Solution, Tolerance, Object
 from timor.utilities.dtypes import fuzzy_dict_key_matching
 from timor.utilities.errors import TimeNotFoundError
 from timor.utilities.jsonable import JSONable_mixin
@@ -18,6 +18,7 @@ from timor.utilities.tolerated_pose import ToleratedPose
 from timor.utilities.trajectory import Trajectory
 from timor.utilities.transformation import Transformation
 import timor.utilities.errors as err
+
 
 class GoalBase(ABC, JSONable_mixin):
     """The base implementation for a task goal."""
@@ -51,10 +52,10 @@ class GoalBase(ABC, JSONable_mixin):
             'returnTo': ReturnTo,
             'pause': Pause,
             'follow': Follow,
-            'pick' : Pick,
-            'Pick' : Pick,
-            'place' : Place,
-            'Place' : Place
+            'pick': Pick,
+            'Pick': Pick,
+            'place': Place,
+            'Place': Place
         }
         class_ref = type2class[description['type']]
 
@@ -555,7 +556,7 @@ class Follow(GoalWithDuration):
 
 
 class Pick(Reach):
-    """Goal Pick moves to an object at goalPose and picks it up by adding it to the robot and removing the objects obstacle representation from the task."""
+    """Robot moves to goalPose (should be grasp pose) and picks object (adding it to the module assembly)."""
 
     def __init__(self,
                  ID: str,
@@ -599,8 +600,9 @@ class Pick(Reach):
         }
 
     def _achieved(self, solution: task.Solution.SolutionBase, t_goal: float, idx_goal: int) -> bool:
-        """
-        Returns true, if reach goal is fulfiled at time t and the robots pose is close to the objects grasp pose
+        """Implements check if goal achieved at claimed time
+        
+        :note: Returns true, if reach is fulfiled at time t and the robots pose is close to the objects grasp pose
         and has a compatible size, type ('eef'), and gender to the picked object(:= the eef-connector connects to any obj_con)
         and the object to be picked up has ObjectState placed.
         """
@@ -609,15 +611,15 @@ class Pick(Reach):
             logging.debug(f"Reach Goal of {self.id} was not achieved.")
             return False
 
-        object: task.Object.Object = solution.task.object_by_id[self.objectID]
+        object: Object.Object = solution.task.object_by_id[self.objectID]
 
         # check if robot is close to the grasp pose and object is not already picked
-        if not object.grasp_pose.valid(solution.tcp_pose_at(t_goal)) or not object.state == task.Object.ObjectState.placed:
-            logging.warning(f"Pick failed.")
+        if not object.grasp_pose.valid(solution.tcp_pose_at(t_goal)) or not object.state == Object.ObjectState.placed:
+            logging.warning("Pick failed.")
             return False
 
         try:
-            # the check if any connectors are matching and are of type 'eef' done by this method and caught by InvalidAssemblyError
+            # the check if any 'eef' con is matching is done by this method and caught by err
             solution.module_assembly.attach_object_to_assembly(object)
         except err.InvalidAssemblyError as e:
             logging.warning(f"Object could not be attached to assembly. {str(e)}")
@@ -682,23 +684,33 @@ class Place(Reach):
         }
 
     def _achieved(self, solution: task.Solution.SolutionBase, t_goal: float, idx_goal: int) -> bool:
-        """Returns true, iff the robot holds the object, reach(goalPose, x) is fulfilled and the object is successfully detached from the robot and the object to be placed has ObjectState picked. (The check if the robot holds the object can currently not be performed if the assembly is created with ModuleAssembly.from_monolithic_robot(), as it results in one module for the whole assembly.)"""
+        """Implements check if goal achieved at claimed time
+        
+        :note: Returns true, iff the robot holds the object, reach(goalPose, x) is fulfilled and  
+        the obj is successfully detached from assembly and the obj to be placed has state picked.
+        :note: The check if the robot holds the obj cannot be performed if the assembly is created with
+        ModuleAssembly.from_monolithic_robot(), as it results in one module for the whole assembly.
+        """
         reach_achieved = super()._achieved(solution, t_goal, idx_goal)
         if not reach_achieved:
             logging.debug("Reach of Place goal not achieved!")
             return False
 
-        object: task.Object.Object = solution.task.object_by_id[self.objectID]
-        # TODO: the check that the robot holds the object doesnt work when the solution's assembly is given with .from_monolithic_robot(robot), as it is only one module in the assembly then
+        object: Object.Object = solution.task.object_by_id[self.objectID]
+        # TODO: the check that the robot holds the object doesnt work when the solution's assembly 
+        # is given with .from_monolithic_robot(robot), as there is only one module in the assembly
         if solution.module_assembly.nModules > 1:
             if object.module.id not in solution.module_assembly.db.all_module_ids:
                 logging.debug(f"Module: {object.module.id} of object is not in the solutions module_assembly!")
                 return False
         else:
-            logging.warning(f"Check if the robot holds the object will not be perfomed because robot assembly has only {solution.module_assembly.nModules} modules. Are you using ModuleAssembly.from_monolithic_robot() for the solution's assembly?")
-
+            n = solution.module_assembly.nModules
+            str = f"Check if the robot holds the obj will not be perfomed because robot assembly has only {n} modules." 
+            str2 = "Are you using ModuleAssembly.from_monolithic_robot() for the solution's assembly?"
+            logging.warning(str + str2)
+            
         # check that object is currently picked up
-        if object.state != task.Object.ObjectState.picked:
+        if object.state != Object.ObjectState.picked:
             logging.debug(f"Place failed. State is {object.state}, should be picked.")
             return False
 
@@ -710,7 +722,8 @@ class Place(Reach):
             return False
 
         # set object as placed and move to goal pose, but keep all original rotations
-        new_pose = Transformation.from_roto_translation(object.collision.placement.rotation, self.goal_pose.nominal.translation)
+        original_rotation = object.collision.placement.rotation
+        new_pose = Transformation.from_roto_translation(original_rotation, self.goal_pose.nominal.translation)
         solution.task.place_object(object.object_id, new_pose)
 
         # update the robots configuration to make the assembly changes visible

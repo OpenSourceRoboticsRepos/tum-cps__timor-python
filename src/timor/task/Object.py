@@ -4,16 +4,14 @@ import numpy as np
 import pinocchio as pin
 import timor.utilities.logging as logging
 from datetime import datetime
-from typing import List, Type
+from typing import Type, Iterable, Union, Dict
 from enum import Enum
 from copy import deepcopy
 
 from timor.Geometry import Geometry
-from timor.Geometry import ComposedGeometry
 from timor.Geometry import ComposedGeometry, Geometry, _geometry_type2class
 from timor.Module import AtomicModule, ModuleHeader
 from timor.task.Obstacle import Obstacle
-from timor.task.Constraints import *
 from timor.Bodies import Body, Connector, Gender, ConnectorSet
 from timor.utilities.jsonable import JSONable_mixin
 from timor.utilities.transformation import Transformation

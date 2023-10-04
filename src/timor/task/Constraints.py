@@ -2,8 +2,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 import math
-from typing import Any, Dict, Iterable, Optional, Tuple, Union, List
-
+from typing import Any, Dict, Iterable, Optional, Tuple, Union
 import numpy as np
 import pinocchio
 
@@ -80,7 +79,8 @@ class ConstraintBase(ABC, JSONable_mixin):
 
         for constraint in constraints:
             # should be evaluated over time
-            if any(isinstance(constraint, clss) for clss in [CoterminalJointAngles, JointAngles, CollisionFree, SelfCollisionFree, EndEffector, JointLimits]):
+            if any(isinstance(constraint, clss) for clss in 
+                   [CoterminalJointAngles, JointAngles, CollisionFree, SelfCollisionFree, EndEffector, JointLimits]):
                 local_constraints.append(constraint)
             # can be evaluated in beginning
             elif any(isinstance(constraint, clss) for clss in [AlwaysTrueConstraint, GoalsBySameRobot, BasePlacement]):
