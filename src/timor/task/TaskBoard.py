@@ -298,13 +298,13 @@ class TaskBoard(abc.ABC):
             if assembly_mode == AssemblyMode.assembly:
                 six_pin_obj_1 = self._object_by_id('wireharness-at06_6s-1at06_6s_c-1.stl', self.objects_assembly)
                 six_pin_obj_3 = self._object_by_id('wireharness-at06_6s-3at06_6s_c-1.stl', self.objects_assembly)
-                sampler = FiniteSetSampler(objects, len(objects)).as_exhaustive_iterator()
+                sampler = FiniteSetSampler(objects, len(objects)).as_finite_iterable()
                 # manually add objects as first two items of iterator
                 sampler = itertools.chain([six_pin_obj_1, six_pin_obj_3], sampler)
             else:
                 six_pin_obj_1 = self._object_by_id('wireharness-at06_6s-1at06_6s_c-1.stl', self.objects_disassembly)
                 six_pin_obj_3 = self._object_by_id('wireharness-at06_6s-3at06_6s_c-1.stl', self.objects_disassembly)
-                sampler = FiniteSetSampler(objects, len(objects)).as_exhaustive_iterator()
+                sampler = FiniteSetSampler(objects, len(objects)).as_finite_iterable()
                 # manually add objects as last two items of iterator
                 sampler = itertools.chain(sampler, [six_pin_obj_1, six_pin_obj_3])
 

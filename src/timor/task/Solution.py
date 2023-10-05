@@ -256,7 +256,7 @@ class SolutionBase(abc.ABC, JSONable_mixin):
                     if allgoals is not None:
                         logging.warning("AllGoalsFulfilled constraint is not fulfilled.")
                         return False
-                # save assembly and task at time t  - used for visualization
+                # save assembly and task at time t - used for visualization
                 self._robot_task_at_time_t[goal_time] = ((self.module_assembly.to_json_data(),
                                                           self.module_assembly.db.to_json_data()),
                                                          (self.task.to_json_data()))

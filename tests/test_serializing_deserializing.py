@@ -227,7 +227,7 @@ class SerializationTests(unittest.TestCase):
                               objectID='dummy_object_ID1')
         self.goal_place = Place('dummy_place',
                                 goalPose=ToleratedPose(Transformation.random()),
-                                velocity_tolerance=Tolerance.VectorDistance.default(),
+                                velocity_tolerance=Tolerance.Abs6dPoseTolerance.default(),
                                 constraints=[collision],
                                 objectID='dummy_object_ID2')
 
@@ -237,7 +237,7 @@ class SerializationTests(unittest.TestCase):
                       body2connector=Transformation.random() if i == 0 else Transformation.random(),
                       gender=Gender.m if i == 0 else Gender.f,
                       connector_type='default' if i == 0 else 'eef',
-                      size=[random.randint(1, 99)])
+                      size=[42])
             for i in range(2))
 
         # set up an Object
@@ -640,15 +640,12 @@ class SerializationTests(unittest.TestCase):
     def test_pick_place_goals_to_from_json(self):
         pick_json = self.goal_pick.to_json_data()
         place_json = self.goal_place.to_json_data()
-        pick_from_json = Pick.from_json_data(pick_json)
-        place_from_json = Place.from_json_data(place_json)
-        self.assertEqual(self.goal_pick, pick_from_json)
-        self.assertEqual(self.goal_place, place_from_json)
+        self.assertEqual(self.goal_pick, Pick.from_json_data(pick_json))
+        self.assertEqual(self.goal_place, Place.from_json_data(place_json))
 
     def test_object_to_from_json(self):
         object_json = self.object.to_json_data()
-        object_from_json = Task.Object.from_json_data(object_json)
-        self.assertEqual(self.object, object_from_json)
+        self.assertEqual(self.object, Task.Object.from_json_data(object_json))
 
 
 if __name__ == '__main__':

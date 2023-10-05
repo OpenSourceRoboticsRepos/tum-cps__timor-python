@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import numpy as np
+import datetime
 import pinocchio as pin
 import timor.utilities.logging as logging
-from datetime import datetime
 from typing import Type, Iterable, Union, Dict
 from enum import Enum
 from copy import deepcopy
@@ -45,6 +45,7 @@ class Object(JSONable_mixin):
         :param visual: The visual geometry of the object. Defaults to the collision geometry.
         :param connectors: Used for the module of the obj. Default con for six_axis_rob (geo_primitives).
         :param inertia: Optional, matrix in the center of mass r_com of the obj incl mass, r_com, inertia.
+        :note: The object is initially placed.
         """
         self._object_id = object_id
         self._grasp_pose = grasp_pose
@@ -66,8 +67,7 @@ class Object(JSONable_mixin):
         self.connectors = ConnectorSet(connectors) if connectors is not None else ConnectorSet(default_connectors)
         self.inertia: pin.Inertia = inertia
 
-        # further variables
-        self.now = datetime.now()
+        # each object is initially placed
         self.object_state = ObjectState.placed
 
         # create obstacle instance representing this Object
@@ -143,7 +143,7 @@ class Object(JSONable_mixin):
         :note: module_header is optional, if not specified default one is used.
         """
         default_module_header = ModuleHeader(ID='ModuleOf' + id, name='module_of_object',
-                                             date=datetime.now())
+                                             date=datetime.date.today())
         module_header = module_header if module_header is not None else default_module_header
         body = Body(id, collision, visual, connectors, inertia=inertia)
         return AtomicModule(module_header, [body])
@@ -198,6 +198,7 @@ class Object(JSONable_mixin):
             json_data["r_com"] = self.inertia.lever.tolist()
 
         json_data["obstacle"] = self.obstacle.to_json_data()
+        json_data["module"] = self.module.to_json_data()
         json_data["state"] = "placed" if self.object_state == ObjectState.placed else "picked"
 
         return json_data
@@ -228,6 +229,7 @@ class Object(JSONable_mixin):
         else:
             obj.pick()
         obj._obstacle = Obstacle.from_json_data(d['obstacle'])
+        obj._module = AtomicModule.from_json_data(d['module'])
         return obj
 
     def __str__(self) -> str:
@@ -262,8 +264,9 @@ class Object(JSONable_mixin):
         if not isinstance(other, Object):
             return NotImplemented
         return (self.object_id == other.object_id and self.collision == other.collision
-                and self.connectors == other.connectors and self.grasp_pose == other.grasp_pose
-                and self.module == other.module and self.state == other.state)
+                and self.visual == other.visual and self.connectors == other.connectors
+                and self.grasp_pose == other.grasp_pose and self.module == other.module
+                and self.state == other.state)
 
     def __hash__(self):
         """The ID is sufficient to hash an object"""

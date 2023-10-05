@@ -177,9 +177,9 @@ class TestSolution(unittest.TestCase):
         # Set up two goals
         # TODO removed constraint_joints for both goals, bc it throws NotImplErr in sol.check_valid (does task.to_json)
         at_goal = Goals.At('At pos z', ToleratedPose(spatial.homogeneous([.1, .1, .5])),
-                           constraints=[])
+                           constraints=[constraint_joints])
         reach_goal = Goals.Reach('Reach z', ToleratedPose(spatial.homogeneous([.1, .1, .5])),
-                                 constraints=[])
+                                 constraints=[constraint_joints])
 
         # Combine the goals in a new task (without obstacles for now)
         task = Task.Task(self.task_header, goals=[at_goal, reach_goal], constraints=[constraint_base, all_goals])
