@@ -18,22 +18,21 @@ from enum import Enum
 from typing import Callable
 
 from timor.task.Solution import SolutionTrajectory
-from timor.Geometry import Mesh, Box
+from timor.task.Object import Object
 from timor.Bodies import Connector
 from timor.task.CostFunctions import CostFunctionBase, CycleTime
 from timor.task.Obstacle import Obstacle
 from timor.task.Constraints import GoalOrderConstraint, AllGoalsFulfilled, BasePlacement
 from timor.task.Task import Task, TaskHeader
 from timor.task.Goals import GoalBase, Pick, Place, Reach, Follow
+from timor.Geometry import Mesh, Box
+import timor.utilities.logging as logging
 from timor.utilities.transformation import Transformation
 from timor.utilities.tolerated_pose import ToleratedPose, Tolerance
 from timor.utilities.prebuilt_robots import get_six_axis_assembly
 from timor.utilities.spatial import rotZ, rotY, rotX
 from timor.utilities.trajectory import Trajectory
-import timor.utilities.logging as logging
-
-from mcs.optimize.Sampler import FiniteSetSampler
-from timor.task.Object import Object
+from timor.utilities.Sampler import FiniteSetSampler
 from timor.TrajectoryPlanner import TrajectoryPlanner
 
 
