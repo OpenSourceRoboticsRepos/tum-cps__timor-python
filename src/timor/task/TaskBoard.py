@@ -287,9 +287,9 @@ class TaskBoard(abc.ABC):
         if isinstance(self, TaskBoard_NIST_1):
             length = len(self.objects_disassembly)
             if assembly_mode == AssemblyMode.assembly:
-                sampler = FiniteSetSampler(self.objects_assembly, length).as_exhaustive_iterator()
+                sampler = FiniteSetSampler(self.objects_assembly, length).as_finite_iterable()
             else:
-                sampler = FiniteSetSampler(self.objects_disassembly, length).as_exhaustive_iterator()
+                sampler = FiniteSetSampler(self.objects_disassembly, length).as_finite_iterable()
         # for TB4 the six_pin_objects should always be placed first for assembly / removed last for disassembly
         else:
             objects = self.objects_assembly if assembly_mode == AssemblyMode.assembly else self.objects_disassembly
