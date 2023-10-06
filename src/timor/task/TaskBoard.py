@@ -19,7 +19,7 @@ from typing import Callable
 
 from timor.task.Solution import SolutionTrajectory
 from timor.task.Object import Object
-from timor.Bodies import Connector
+from timor.Bodies import Connector, Gender
 from timor.task.CostFunctions import CostFunctionBase, CycleTime
 from timor.task.Obstacle import Obstacle
 from timor.task.Constraints import GoalOrderConstraint, AllGoalsFulfilled, BasePlacement
@@ -406,8 +406,9 @@ class TaskBoard(abc.ABC):
 
             if self.default_connector_size is not None:
                 body2con_f = Transformation.from_translation([0, 0, z_obj / 2]) @ rotZ(np.pi)
-                default_connectors = (Connector('Connector_' + ('_M_' if i == 0 else '_F_') + file_name,
+                default_connectors = (Connector('Con_for_Mod_of_' + file_name + ('_M' if i == 0 else '_F'),
                                                 body2connector=Transformation(rotX(np.pi)) if i == 0 else body2con_f,
+                                                gender=Gender.m if i == 0 else Gender.f,
                                                 connector_type='default' if i == 0 else 'eef',
                                                 size=[self.default_connector_size]) for i in range(2))
                 objects.append(Object(object_id=file_name, grasp_pose=grasp_pose, collision=collision,
