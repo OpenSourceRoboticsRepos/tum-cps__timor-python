@@ -18,6 +18,7 @@ import scipy.optimize as optimize
 
 from timor.task.Obstacle import Obstacle
 from timor.utilities import logging, spatial
+from timor.utilities.configurations import SAFETY_MARGIN_COLLISION
 from timor.utilities.dtypes import IntermediateIkResult, float2array
 from timor.utilities.tolerated_pose import ToleratedPose
 from timor.utilities.transformation import Transformation, TransformationLike
@@ -179,11 +180,13 @@ class RobotBase(abc.ABC):
 
     # ---------- Abstract Methods ----------
     @abc.abstractmethod
-    def collisions(self, task: 'Task.Task') -> List[Tuple[RobotBase, Obstacle]]:  # noqa: F821
+    def collisions(self, task: 'Task.Task',  # noqa: F821
+                   safety_margin: float = SAFETY_MARGIN_COLLISION) -> List[Tuple[RobotBase, Obstacle]]:
         """
         Returns all collisions that appear between the robot and itself or obstacles in the task.
 
         :param task: The task to check for collisions
+        :param safety_margin: The safety margin is a padding added to all obstacles to increase needed separation.
         :return: A list of tuples (robot, obstacle) for robot an obstacle in collision
         """
 
@@ -197,13 +200,14 @@ class RobotBase(abc.ABC):
         """
 
     @abc.abstractmethod
-    def has_collisions(self, task: 'Task.Task') -> bool:  # noqa: F821
+    def has_collisions(self, task: 'Task.Task', safety_margin: float = SAFETY_MARGIN_COLLISION) -> bool:  # noqa: F821
         """
         Returns true if there is at least one collision in the task or one self-collision.
 
         Faster than self.collisions in case of collision, as this method breaks as soon as the first one is detected.
 
         :param task: The task the robot is in.
+        :param safety_margin: The safety margin is a padding added to all obstacles to increase needed separation.
         :return: Boolean indicator whether there are any collisions.
         """
 
@@ -348,15 +352,17 @@ class RobotBase(abc.ABC):
             TransformationLike and returns a scalar cost indicating the quality of the configuration in solving the ik
             problem. If not given, the default cost function is used (equal weighting of .5 meter / 180 degree error).
         :param kwargs: Additional arguments, including:
-            - task: If a timor.Task.Task is provided here, the ik will restart if there are task collisions as long as
-                max_iter is not reached.
-            - joint_mask: A boolean array of length njoints that indicates which joints should be considered for the IK
-            - allow_random_restart: The IK will restart from random configurations if it fails to converge. This can be
-                disabled by setting this to False.
-            - ignore_self_collision: If True, the IK will ignore self-collisions
-            - method: The scipy minimize method to be used. Defaults to 'L-BFGS-B'
-            - ftol: The tolerance for the cost function, i.e. the algorithm will stop if the cost function changes less
-                than this amount between iterations. Defaults to 1e-8.
+
+            * task: If a timor.Task.Task is provided here, the ik will restart if there are task collisions as long as
+              max_iter is not reached.
+            * joint_mask: A boolean array of length njoints that indicates which joints should be considered for the IK
+            * allow_random_restart: The IK will restart from random configurations if it fails to converge. This can be
+              disabled by setting this to False.
+            * ignore_self_collision: If True, the IK will ignore self-collisions
+            * method: The scipy minimize method to be used. Defaults to 'L-BFGS-B'
+            * ftol: The tolerance for the cost function, i.e. the algorithm will stop if the cost function changes less
+              than this amount between iterations. Defaults to 1e-8.
+
         :return: A tuple of q_solution [np.ndarray], success [boolean]. If success is False, q_solution is the
             configuration with minimal IK cost amongst all seen in between iterations if this method.
         """
@@ -419,7 +425,7 @@ class RobotBase(abc.ABC):
         )
 
         q_sol = unmask(sol.x)
-        if sol.fun < lowest_cost.distance:
+        if sol.fun < lowest_cost.distance and not self.has_self_collision(q_sol):
             lowest_cost = IntermediateIkResult(q_sol, sol.fun)
 
         if restore_config:
@@ -439,7 +445,7 @@ class RobotBase(abc.ABC):
         logging.debug("Scipy IK ends with message: %s", sol.message)
         if not success:
             kwargs['lowest_cost'] = lowest_cost
-            return random_restart(max_iter - sol.nit)
+            return random_restart(max_iter - sol.nit - 1)
 
         if success or 'lowest_cost' not in kwargs:
             q = q_sol
@@ -603,7 +609,6 @@ class PinRobot(RobotBase):
     @property
     def joint_acceleration_limits(self) -> np.ndarray:
         """Numpy array where arr[0,:] are the lower joint limits and arr[1,:] are the upper acceleration limits."""
-        warn("Acceleration Limits not Implemented for Robots! Set to infinity")
         return np.ones((self.njoints,), float) * np.inf
 
     @property
@@ -856,14 +861,16 @@ class PinRobot(RobotBase):
             pseudo-inverse are pretty similar, the latter one introduces a "punishment" for the norm of the joint
             velocities and is therefore more resistant against singularities.
         :param kwargs: Additional arguments to be passed to the jacobian function. These include:
-            - task: If a timor.Task.Task is provided here, the ik will restart if there are task collisions as long as
-                max_iter is not reached.
-            - joint_mask: A boolean array of length njoints that indicates which joints should be considered for the IK
-            - allow_random_restart: The IK will restart from random configurations if it fails to converge. This can be
-                disabled by setting this to False.
-            - ignore_self_collision: If True, the IK will ignore self-collisions
-            - check_static_torques: If True, the IK will check if the torques are within the static torque limits. If
-                not so, the IK will restart from a random configuration as long as max_iter allows.
+
+            * task: If a timor.Task.Task is provided here, the ik will restart if there are task collisions as long as
+              max_iter is not reached.
+            * joint_mask: A boolean array of length njoints that indicates which joints should be considered for the IK
+            * allow_random_restart: The IK will restart from random configurations if it fails to converge. This can be
+              disabled by setting this to False.
+            * ignore_self_collision: If True, the IK will ignore self-collisions
+            * check_static_torques: If True, the IK will check if the torques are within the static torque limits. If
+              not so, the IK will restart from a random configuration as long as max_iter allows.
+
         :return: A tuple of q_solution [np.ndarray], success [boolean]
         """
         # Custom errors to make sure no more deprecated arguments are used for the IK solver
@@ -968,7 +975,7 @@ class PinRobot(RobotBase):
             elif i < max_iter:
                 # Give it another try, starting from a different configuration
                 i += 1
-                logging.info("IK was out of joint limits, re-try")
+                logging.debug("IK was out of joint limits, re-try")
                 kwargs['closest_translation_q'] = closest_translation
                 return random_restart(max_iter - i)
             else:
@@ -982,7 +989,7 @@ class PinRobot(RobotBase):
                 return random_restart(max_iter - i)
 
         if self.has_self_collision(q) and not kwargs.get('ignore_self_collision', False):
-            logging.info("IK solution had self-collisions, re-try")
+            logging.debug("IK solution had self-collisions, re-try")
             if i < max_iter:
                 # Give it another try, starting from a different configuration
                 i += 1
@@ -991,7 +998,7 @@ class PinRobot(RobotBase):
             logging.debug("Jacobian ik not successful after maximum number of iterations, fails with self collision.")
             success = False
         elif 'task' in kwargs and self.has_collisions(kwargs['task']):
-            logging.info("IK solution collides with environment, re-try")
+            logging.debug("IK solution collides with environment, re-try")
             if i < max_iter:
                 # Give it another try, starting from a different configuration
                 i += 1
@@ -1105,7 +1112,8 @@ class PinRobot(RobotBase):
 
     def __check_collisions(self,
                            task: 'Task.Task',  # noqa: F821
-                           return_at_first: bool
+                           return_at_first: bool,
+                           safety_margin: float = SAFETY_MARGIN_COLLISION
                            ) -> Union[bool, List[Tuple[RobotBase, Union[RobotBase, Obstacle]]]]:
         """
         Checks all collision pairs or all collisions pairs until the first colliding one is found.
@@ -1113,10 +1121,13 @@ class PinRobot(RobotBase):
         :param task: The task to check for collisions
         :param return_at_first: If true, this function behaves like a "has_collision". If false, it behaves like a
             "get_all_collisions" function.
+        :param safety_margin: The safety margin is a padding added to all obstacles to increase needed separation to be
+            considered collision free. In the same units as the collision objects (default and suggested in meters).
         :return: Bool if return_at_first is true, otherwise a list of all colliding pairs.
         """
         collisions: List[Tuple[RobotBase, Union[RobotBase, Obstacle]]] = list()
         request = CollisionRequest()
+        request.security_margin = safety_margin
         result = CollisionResult()
 
         if self.has_self_collision():
@@ -1133,6 +1144,7 @@ class PinRobot(RobotBase):
                 if collide(robot_geometry, omg3f, geometry, t3f, request, result):
                     if return_at_first:
                         return True
+                    result.clear()
                     collisions.append((self, obstacle))
                     break  # Next obstacle
         if return_at_first:
@@ -1140,24 +1152,27 @@ class PinRobot(RobotBase):
         return collisions
 
     def collisions(self,
-                   task: 'Task.Task'  # noqa: F821
+                   task: 'Task.Task',  # noqa: F821
+                   safety_margin: float = SAFETY_MARGIN_COLLISION
                    ) -> List[Tuple[RobotBase, Union[RobotBase, Obstacle]]]:
         """
         Returns all collisions that appear between the robot and itself or obstacles in the task.
 
         :param task: The task to check for collisions
+        :param safety_margin: The safety margin is a padding added to all obstacles to increase needed separation.
         :return: A list of tuples (robot, obstacle) for robot an obstacle in collision
         """
-        return self.__check_collisions(task, return_at_first=False)
+        return self.__check_collisions(task, return_at_first=False, safety_margin=safety_margin)
 
-    def has_collisions(self, task: 'Task.Task') -> bool:  # noqa: F821
+    def has_collisions(self, task: 'Task.Task', safety_margin: float = SAFETY_MARGIN_COLLISION) -> bool:  # noqa: F821
         """
         Returns true if there is at least one collision in the task or one self-collision.
 
         :param task: The task the robot is in.
+        :param safety_margin: The safety margin is a padding added to all obstacles to increase needed separation.
         :return: Boolean indicator whether there are any collisions.
         """
-        return self.__check_collisions(task, return_at_first=True)
+        return self.__check_collisions(task, return_at_first=True, safety_margin=safety_margin)
 
     def has_self_collision(self, q: np.ndarray = None) -> bool:
         """
@@ -1393,6 +1408,7 @@ class PinRobot(RobotBase):
             * min_config and max_config: [float] -> Joint configuration limits
             * friction: [float] -> Joint friction parameters
             * damping: [float] -> Joint damping parameters
+
         :return: Index of the new joint
         """
         if len(fixed_joints) > 0:

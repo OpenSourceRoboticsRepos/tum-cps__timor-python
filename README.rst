@@ -3,6 +3,7 @@
     :align: center
     :target: https://gitlab.lrz.de/tum-cps/timor-python/-/raw/main/img/timor_banner.png
 
+
 Timor Python
 ============
 The Toolbox for Industrial Modular Robot Design (Timor) is a python library for model generation and simulation of modular robots.
@@ -18,6 +19,8 @@ The Toolbox for Industrial Modular Robot Design (Timor) is a python library for 
 .. image:: https://gitlab.lrz.de/tum-cps/timor-python/badges/main/coverage.svg
     :target: https://gitlab.lrz.de/tum-cps/timor-python/-/jobs/artifacts/main/file/ci/coverage/html//index.html?job=coverage&min_acceptable=80&min_good=90
     :alt: Coverage Report
+
+Timor is available on `GitLab <https://gitlab.lrz.de/tum-cps/timor-python>`_ and on `GitHub <https://github.com/JonathanKuelz/timor-python>`_
 
 With Timor you can:
 
@@ -36,7 +39,7 @@ With Timor you can:
 
 Installation
 ------------
-Timor-python is available on PyPI. It requires **at least Python 3.8**. For installation, use::
+Timor-python is available on PyPI. It requires **at least Python 3.8** and a linux distribution (for windows and macOS, see below). For installation, use::
 
    pip install timor-python
 
@@ -47,7 +50,9 @@ Some requirements are not included by default - in order to install them, use::
 where option can be one or multiple (comma-separated) of the following:
 
 - ``dev``: Installs development requirements for local unittesting
-- ``full``: Installs dev and jupyterlab -- needed to run the tutorials
+- ``optimization``: Installs useful requirements for optimizing module composition.
+- ``viz`: This installs a custom meshcat version and enables you to place billboards in the meshcat visualizer.
+- ``full``: All of the above - except for the custom meshcat visualizer.
 
 If you want to work with the bleeding-edge version, you can download the source code from the project repository and install it locally.
 Nagivate to the timor-python repository you cloned and enter::
@@ -68,6 +73,14 @@ then::
 
 
 After that, each time you commit files, it will automatically perform linting and style checks.
+
+other OS: Currently, Windows and MacOS are not officially supported. Crucially, pinocchio is not available on PyPI for these operating systems.
+However, if you want to use Timor, you can try::
+
+    pip install --no-deps timor-python
+    conda install pinocchio -c conda-forge
+
+and then :code:`pip install` all other requirements from the [dependencies] section in the `pyproject.toml file. <https://gitlab.lrz.de/tum-cps/timor-python/-/blob/main/pyproject.toml>`_
 
 Usage
 -----
