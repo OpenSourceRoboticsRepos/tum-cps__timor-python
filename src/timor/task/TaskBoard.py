@@ -9,6 +9,8 @@ import statistics
 import scipy.stats as st
 import abc
 import stl
+import scipy.optimize as optimize
+from scipy.special import comb
 from abc import abstractmethod
 from stl import mesh
 from datetime import datetime
@@ -443,10 +445,11 @@ class TaskBoard(abc.ABC):
                     goals, constraints=constraints, objects=[object])
 
     def create_goals_for_object(self, object: Object, pick_pose: Transformation, place_pose: Transformation):
-        """Creates all goals for this obstacle in order. Pick and Place positions are based on the TaskBoard.
+        """Creates all goals for this object in order. Pick and Place positions are based on the TaskBoard.
 
         Does not include Follow Goal as it is not solvable by all Trajectory Planners.
         Goal Poses are rotated around Y-axis by pi, so that goals are solved from above.
+        :returns Reach, Pick, Reach, Place goals
         """
         tol_pose_pick = ToleratedPose(nominal=pick_pose, tolerance=Tolerance.CartesianSpheric.default())
         goal_reach1 = Reach(ID='reach1_' + object.object_id, goalPose=tol_pose_pick)
@@ -467,9 +470,6 @@ class TaskBoard(abc.ABC):
         :param CL: is the desired confidence level (CL). Defaults to 0.95.
         :return: Reliability as float or None if timeout_seconds is exceeded.
         """
-        import scipy.optimize as optimize
-        from scipy.special import comb
-
         # Define the inequality function
         def inequality_function(PS):
             return sum(comb(n, i) * (PS ** i) * ((1 - PS) ** (n - i)) for i in range(m)) - CL
