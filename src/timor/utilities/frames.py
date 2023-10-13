@@ -134,10 +134,16 @@ class Frame(JSONable_mixin):
         R = Transformation.from_rotation(self.from_world(nominal).rotation)
         return R.inv @ WORLD_FRAME.rotate_to_frame(delta, nominal) @ R
 
-    def visualize(self, viz: MeshcatVisualizer, name_space: str = None, scale: float = 1., text: Optional[str] = None):
-        """Visualize the frame like a transformation"""
+    def visualize(self, viz: MeshcatVisualizer, name_space: str = None, *args, **kwargs):
+        """
+        Visualize the frame like a transformation.
+
+        :param viz: The visualizer to use.
+        :param name_space: The prefix in viz to use for the frame.
+        :param kwargs: Additional arguments passed to visualize of underlying transformation.
+        """
         name = f"{name_space}/{self.ID}" if name_space is not None else self.ID
-        self.from_world().visualize(viz, name, scale, text)
+        self.from_world().visualize(viz, name, *args, **kwargs)
 
 
 class FrameTree(JSONable_mixin):
