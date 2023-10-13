@@ -119,7 +119,11 @@ class Frame(JSONable_mixin):
         """Two frames are equal if they represent the same reference coordinate system."""
         if type(self) is not type(other):
             return NotImplemented
-        return self.absolute == other.absolute
+        try:
+            return self.absolute == other.absolute
+        except RecursionError:
+            id1, id2 = self.ID, other.ID
+            raise ValueError(f"The two frames compared, {id1} and {id2}, are in a loop (not a proper frame tree).")
 
     def __hash__(self):
         """Return a hash of the frame."""
@@ -256,7 +260,7 @@ class FrameTree(JSONable_mixin):
         if any('.' in ID for ID in frames.keys()):
             raise ValueError("Frame names must not contain a period.")
 
-        self._known_frames: Dict[FRAME_ID_TYPE, Frame] = {"world": WORLD_FRAME, "nominal": NOMINAL_FRAME}
+        self._known_frames: Dict[FRAME_ID_TYPE, Frame] = SPECIAL_FRAMES.copy()
         _frames = deepcopy(frames)
         for _ in range(len(frames)):  # this is the maximum number of possible iterations if everything is correct
             new_frames = set()
@@ -272,7 +276,8 @@ class FrameTree(JSONable_mixin):
             if len(new_frames) == 0:
                 raise ValueError(f"Invalid frame tree contains a closed cycle: {_frames}.")
         else:
-            raise ValueError(f"Invalid frame tree contains a closed cycle: {_frames}.")
+            if len(frames) > 0:
+                raise ValueError(f"Invalid frame tree contains a closed cycle: {_frames}.")
 
     @classmethod
     def empty(cls) -> FrameTree:
@@ -318,9 +323,9 @@ class FrameTree(JSONable_mixin):
 
     def to_json_data(self) -> Dict[str, Dict[str, TransformationLike]]:
         """Return a dictionary of primary frames, i.e., those without a dot in their ID."""
-        frame2name = {frame: ID for ID, frame in self._known_frames.items()}
-        frames = {ID: {"parent": frame2name[frame.parent], "transformation": frame.parent2frame.to_json_data()}
-                  for ID, frame in self._known_frames.items() if frame.ID not in SPECIAL_FRAMES and '.' not in frame.ID}
+        json_frames = {f for ID, f in self._known_frames.items() if ID not in SPECIAL_FRAMES and '.' not in ID}
+        frames = {frame.ID: {"parent": frame.parent.ID, "transformation": frame.parent2frame.to_json_data()}
+                  for frame in json_frames}
         return frames
 
     def visualize(self, viz: MeshcatVisualizer, scale: float = 1., name_space: str = "FrameTree",

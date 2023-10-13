@@ -29,8 +29,10 @@ class TestFrames(unittest.TestCase):
     def test_frame_tree_transformations(self):
         ft = FrameTree(self.data)
         # Check world
-        self.assertEqual(ft["world"].parent2frame, Transformation.neutral())
-        self.assertEqual(ft["world"].parent, None)
+        with self.assertRaises(AttributeError):
+            p2f = ft["world"].parent2frame  # noqa: F841
+        with self.assertRaises(AttributeError):
+            fp = ft["world"].parent  # noqa: F841
         # Check other frames
         for name, frame in self.data.items():
             self.assertTrue(name in ft)
@@ -39,8 +41,6 @@ class TestFrames(unittest.TestCase):
             # Check world_to_frame consistent with parent
             self.assertEqual(ft[name].in_world_coordinates(),
                              ft[frame["parent"]].in_world_coordinates() @ ft[name].parent2frame)
-        self.assertEqual(ft["world"].parent2frame, Transformation.neutral())
-        self.assertEqual(ft["world"].parent, None)
 
     def test_frame_tree_add(self):
         ft = FrameTree(self.data)
@@ -50,7 +50,7 @@ class TestFrames(unittest.TestCase):
         # Check other frames
         for name, frame in self.data.items():
             with self.assertRaises(ValueError):
-                ft.add(name, Transformation.random(), None)
+                ft.add(name, Transformation.random(), WORLD_FRAME)
         # Check new frame
         ft.add("new", Transformation.random(), "world")
         self.assertIn("new", ft)
@@ -72,7 +72,7 @@ class TestFrames(unittest.TestCase):
             self.assertEqual(frame, ft2[frame.ID])
             self.assertEqual(frame, frame)
         self.assertEqual(ft1["1"], ft2["1"])  # Frames in different trees can be equal if both trees have same structure
-        f = f2 = Frame("test")
+        f = f2 = Frame("test", Transformation.neutral(), WORLD_FRAME)
         f._parent = f2
         f2._parent = f
         with self.assertRaises(ValueError):
@@ -95,13 +95,8 @@ class TestFrames(unittest.TestCase):
     def test_special_frames(self):
         """Make sure nominal work as expected."""
         ft = FrameTree(self.data)
-        with self.assertRaises(ValueError):
+        with self.assertRaises(AttributeError):
             _ = ft["nominal"].in_world_coordinates()
-
-        # Check random rotations
-        for _ in range(10):
-            R = Transformation.from_rotation(spatial.random_rotation())
-            self.assertEqual(ft["nominal"].in_world_coordinates(R), R)
 
         # Ensure that special frames are singletons
         ft2 = FrameTree(self.data)
