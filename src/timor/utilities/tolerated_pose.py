@@ -44,7 +44,7 @@ class ToleratedPose(JSONable_mixin):
         :param other: The placement to compare to.
         :return: True if the other is valid with regard to self, False otherwise.
         """
-        return self.tolerance.valid(self.nominal.from_world(), other)
+        return self.tolerance.valid(self.nominal.in_world_coordinates(), other)
 
     @classmethod
     def from_json_data(cls, d: Dict[str, any], *args, **kwargs) -> ToleratedPose:
@@ -107,7 +107,7 @@ class ToleratedPose(JSONable_mixin):
         For detailed kwargs refer to Transformation::visualize
         """
         self.nominal.visualize(viz, name, scale, **kwargs)
-        self.tolerance.visualize(viz, self.nominal.from_world().homogeneous, name=name + '_tol')
+        self.tolerance.visualize(viz, self.nominal.in_world_coordinates().homogeneous, name=name + '_tol')
 
     def __set_tolerance(self, value: Tolerance.ToleranceBase):
         """Type checking before setting the tolerance."""
@@ -125,7 +125,7 @@ class ToleratedPose(JSONable_mixin):
 
     def __getitem__(self, item):
         """Indexing a ToleratedPose defaults to indexing the nominal placement"""
-        return self.nominal.from_world()[item]
+        return self.nominal.in_world_coordinates()[item]
 
     def __str__(self):
         """Make human-readable."""

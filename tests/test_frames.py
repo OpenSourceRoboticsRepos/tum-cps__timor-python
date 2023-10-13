@@ -29,17 +29,17 @@ class TestFrames(unittest.TestCase):
     def test_frame_tree_transformations(self):
         ft = FrameTree(self.data)
         # Check world
-        self.assertEqual(ft["world"].transformation, Transformation.neutral())
+        self.assertEqual(ft["world"].parent2frame, Transformation.neutral())
         self.assertEqual(ft["world"].parent, None)
         # Check other frames
         for name, frame in self.data.items():
             self.assertTrue(name in ft)
-            self.assertEqual(ft[name].transformation, Transformation(frame["transformation"]))
+            self.assertEqual(ft[name].parent2frame, Transformation(frame["transformation"]))
             self.assertEqual(ft[name].parent, ft[frame["parent"]])
             # Check world_to_frame consistent with parent
-            self.assertEqual(ft[name].from_world(),
-                             ft[frame["parent"]].from_world() @ ft[name].transformation)
-        self.assertEqual(ft["world"].transformation, Transformation.neutral())
+            self.assertEqual(ft[name].in_world_coordinates(),
+                             ft[frame["parent"]].in_world_coordinates() @ ft[name].parent2frame)
+        self.assertEqual(ft["world"].parent2frame, Transformation.neutral())
         self.assertEqual(ft["world"].parent, None)
 
     def test_frame_tree_add(self):
@@ -96,12 +96,12 @@ class TestFrames(unittest.TestCase):
         """Make sure nominal work as expected."""
         ft = FrameTree(self.data)
         with self.assertRaises(ValueError):
-            _ = ft["nominal"].from_world()
+            _ = ft["nominal"].in_world_coordinates()
 
         # Check random rotations
         for _ in range(10):
             R = Transformation.from_rotation(spatial.random_rotation())
-            self.assertEqual(ft["nominal"].from_world(R), R)
+            self.assertEqual(ft["nominal"].in_world_coordinates(R), R)
 
         # Ensure that special frames are singletons
         ft2 = FrameTree(self.data)
@@ -217,10 +217,10 @@ class TestFrames(unittest.TestCase):
     def test_frames_with_tolerated_poses(self):
         ft = FrameTree(self.data)
         T1 = ToleratedPose(Frame("", Transformation.random(), WORLD_FRAME))
-        self.assertTrue(T1.valid(T1.nominal.from_world()))
+        self.assertTrue(T1.valid(T1.nominal.in_world_coordinates()))
         T2 = ToleratedPose(Frame("", Transformation.random(), ft["1"]))
-        self.assertTrue(T2.valid(T2.nominal.from_world()))
-        self.assertFalse(T2.valid(T1.nominal.from_world()))
+        self.assertTrue(T2.valid(T2.nominal.in_world_coordinates()))
+        self.assertFalse(T2.valid(T1.nominal.in_world_coordinates()))
         T3 = ToleratedPose.from_json_data({
             "nominal": [
                 [1, 0, 0, -0.5],
@@ -230,9 +230,9 @@ class TestFrames(unittest.TestCase):
             ],
             "nominalParent": "world"
         }, frames=ft)
-        self.assertTrue(T3.valid(T3.nominal.from_world()))
+        self.assertTrue(T3.valid(T3.nominal.in_world_coordinates()))
         T4 = ToleratedPose.from_json_data(T3.to_json_data(), frames=ft, frameName="some_name.2")
-        self.assertTrue(T4.valid(T3.nominal.from_world()))
+        self.assertTrue(T4.valid(T3.nominal.in_world_coordinates()))
         self.assertEqual(T4.nominal.ID, "some_name.2")
         self.assertIn("some_name.2", ft)
         self.assertNotIn("some_name.2", ft.to_json_data())

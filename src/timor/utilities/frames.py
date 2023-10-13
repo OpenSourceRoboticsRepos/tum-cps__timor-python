@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-# Author: Matthias Mayer
+# Author: Matthias Mayer, Jonathan Külz
 # Date: 21.07.23
+from __future__ import annotations
+
 from copy import deepcopy
 import itertools
 from typing import Dict, Iterator, Optional, Union
@@ -12,7 +14,7 @@ from pinocchio.visualize import MeshcatVisualizer
 
 from timor.utilities.transformation import Transformation, TransformationLike
 from timor.utilities.jsonable import JSONable_mixin
-
+from timor.utilities.dtypes import SingletonMeta
 
 FRAME_ID_TYPE = str
 
@@ -21,12 +23,14 @@ class Frame(JSONable_mixin):
     """
     A frame is a position and orientation in a 3D world. It is defined by a transformation relative to a parent frame.
 
-    All frame's eventual (grand...)parent is the world frame.
-    We include one other special frames:
-      - The `nominal` frame can be used to denote the nominal placement of a tolerated pose.
+    All frames span up a tree with a single root node: the world frame.
+    The following special frames exist:
+
+      - `world`: denotes the world frame.
+      - `nominal`: denotes the nominal placement of a tolerated pose.
     """
 
-    def __init__(self, ID: FRAME_ID_TYPE, transformation: Transformation = None, parent: 'Frame' = None):
+    def __init__(self, ID: FRAME_ID_TYPE, transformation: TransformationLike, parent: Frame):
         """
         Create a frame with a given transformation relative to its parent frame.
 
@@ -34,46 +38,16 @@ class Frame(JSONable_mixin):
         :param transformation: The transformation from the parent frame to this frame.
         :param parent: The parent frame.
         """
-        if transformation is None:
-            transformation = Transformation.neutral()
-        self._transformation = Transformation(transformation)
-        self._parent = parent
-        self._ID = ID
-        # self._placeholder = placeholder  # Could be used to create frames whos parent is not yet in trre
-
-    def __eq__(self, other):
-        """Check if two frames are equal by ensuring transformation and parent are equal."""
-        if type(self) is not type(other):
-            return NotImplemented
-        try:
-            return self.transformation == other.transformation and self.parent == other.parent and self.ID == other.ID
-        except RecursionError:
-            raise ValueError("Frame seems to be in a loop of other frames and cannot be compared.")
-
-    def __hash__(self):
-        """Return a hash of the frame."""
-        return hash(self.ID)
-
-    def __matmul__(self, other: Transformation) -> Transformation:
-        """Return the transformation in this frame from the world frame."""
-        if isinstance(other, Transformation):
-            return self.absolute @ other
-        return NotImplemented
-
-    def __repr__(self):
-        """Return a debug representation of the frame."""
-        return f"Frame {self.ID}: ({self.transformation}, {self.parent})"
-
-    def __str__(self):
-        """Return a string representation of the frame by giving its absolute pose."""
-        if self in SPECIAL_FRAMES:
-            return f"Special frame {self.ID}"
-        return self.absolute.__str__()
+        if ID in SPECIAL_FRAMES:
+            raise ValueError(f"The frame ID {ID} is reserved for the corresponding Singleton special frame.")
+        self._transformation: Transformation = Transformation(transformation)
+        self._parent: Frame = parent
+        self._ID: FRAME_ID_TYPE = ID
 
     @property
     def absolute(self) -> Transformation:
         """Return the transformation from the world frame to this frame."""
-        return self.from_world()
+        return self.in_world_coordinates()
 
     @property
     def ID(self) -> FRAME_ID_TYPE:
@@ -81,66 +55,180 @@ class Frame(JSONable_mixin):
         return self._ID
 
     @property
-    def transformation(self) -> Transformation:
+    def parent(self) -> Frame:
+        """Return the parent frame."""
+        return self._parent
+
+    @property
+    def parent2frame(self) -> Transformation:
         """Return the transformation from the parent frame to this frame."""
         return self._transformation
 
     @property
-    def parent(self) -> 'Frame':
-        """Return the parent frame."""
-        return self._parent
+    def frame2parent(self) -> Transformation:
+        """Return the transformation from this frame to the parent frame."""
+        return self.parent2frame.inv
 
-    def to_json_data(self):
-        """Return a json representation of the frame as used by a (tolerated) pose, i.e., without a name."""
-        if self is WORLD_FRAME:
-            return {"transformation": Transformation.neutral().to_json_data()}
-        ret = {"transformation": self.transformation.to_json_data()}
-        if self.parent is not WORLD_FRAME and self is not WORLD_FRAME:
-            ret["parent"] = self.parent.ID
-        return ret
-
-    def from_world(self, nominal: Transformation = None) -> Transformation:
+    def in_world_coordinates(self) -> Transformation:
         """
         Return the transformation from the world frame to this frame.
-
-        :param nominal: Must be provided to evaluate the special frame `nominal`.
         """
         if self is WORLD_FRAME:
             return Transformation.neutral()
-        if self is NOMINAL_FRAME:
-            if nominal is None:
-                raise ValueError("nominal must be provided to get transformation from nominal to world")
-            return nominal
-        return self.parent.from_world() @ self.transformation
+        return self.parent.absolute @ self.parent2frame
 
-    def rotate_to_frame(self, delta: Transformation, nominal: Transformation = None) -> Transformation:
+    def rotate_to_this_frame(self, t: Transformation, old_basis: Union[Frame, Transformation]) -> Transformation:
         r"""
-        Change the basis of transformation delta from the nominal frame to this frame.
+        This method performs a change of basis using a similarity transformation.
 
-        :param delta: The transformation :math:`\Delta = T_d^{-1} T` from the nominal frame :math:`T_d` to an actual
-          frame :math:`T`.
-        :param nominal: The nominal transformation from the world frame to the nominal frame.
-        :return: delta in the basis of this frame.
+        Given a transformation t, expressed in old_basis, this method assumes a new basis frame, centered in the same
+        point as old_basis, but with axis aligned to the ones of this frame. This is especially useful when there's a
+        need to express deviations between a desired and an actual pose (with delta t) in an unrelated (e.g., WORLD)
+        frame.
+        :param t: The transformation to be transformed.
+        :param old_basis: The frame (or the world2frame transformation for an imaginary frame) t is expressed in.
+        :return: t in a new basis with axis aligned to this frame.
         """
-        if self is NOMINAL_FRAME:
-            return delta
-        if self is WORLD_FRAME:
-            if nominal is None:
-                raise ValueError("nominal must be provided to get transformation from world")
-            # Just need to cancel orientation of nominal
-            R = Transformation.from_rotation(nominal.rotation)
-            return R @ delta @ R.inv
-        R = Transformation.from_rotation(self.from_world(nominal).rotation)
-        return R.inv @ WORLD_FRAME.rotate_to_frame(delta, nominal) @ R
+        if isinstance(old_basis, Frame):
+            old_basis = old_basis.absolute
+        # For t* expressed in F1, R=rot(F1, F2), t = R' t* R is expressed in the rotated frame F2
+        # Here, we are reverting this basis transformation to get t*
+        this_orientation = Transformation.from_rotation(self.absolute.rotation)
+        return this_orientation.inv @ WORLD_FRAME.rotate_to_this_frame(t, old_basis) @ this_orientation
 
-    def visualize(self, viz: MeshcatVisualizer, name_space: str = None, scale: float = 1., text: Optional[str] = None):
+    def to_json_data(self):
+        """Return a json representation of the frame as used by a (tolerated) pose, i.e., without a name / ID."""
+        ret = {"transformation": self.parent2frame.to_json_data()}
+        if self.parent is not WORLD_FRAME:
+            ret["parent"] = self.parent.ID
+        return ret
+
+    def visualize(self, viz: MeshcatVisualizer, scale: float = 1., text: Optional[str] = None, name_space: str = None):
         """Visualize the frame like a transformation"""
         name = f"{name_space}/{self.ID}" if name_space is not None else self.ID
-        self.from_world().visualize(viz, name, scale, text)
+        self.in_world_coordinates().visualize(viz, name, scale, text)
+
+    def __eq__(self, other):
+        """Two frames are equal if they represent the same reference coordinate system."""
+        if type(self) is not type(other):
+            return NotImplemented
+        return self.absolute == other.absolute
+
+    def __hash__(self):
+        """Return a hash of the frame."""
+        return hash(self.ID)
+
+    def __matmul__(self, other: Transformation) -> Transformation:
+        """Returns the absolute transformation in world coordinates, assuming `other` is given in this frame."""
+        if isinstance(other, Transformation):
+            return self.absolute @ other
+        return NotImplemented
+
+    def __repr__(self):
+        """Return a debug representation of the frame."""
+        return f"Frame {self.ID}: ({self.parent2frame}, {self.parent})"
+
+    def __str__(self):
+        """Return a string representation of the frame by giving its absolute pose."""
+        if self.ID in SPECIAL_FRAMES:
+            return f"Special frame {self.ID}"
+        return self.absolute.__str__()
+
+
+class WorldFrameType(Frame, metaclass=SingletonMeta):
+    """
+    The world frame is a special frame that always represents the root node in a frame tree. It's the "world origin".
+    """
+
+    RootError = AttributeError("The world frame is the root node of any frame tree. It has no parent.")
+
+    def __init__(self):
+        """We will create the world frame exactly once"""
+        object.__init__(self)  # We don't want to use the default Frame init
+        self._ID = 'world'
+
+    @property
+    def parent(self) -> Frame:
+        """The world frame has no parent"""
+        raise self.RootError
+
+    @property
+    def parent2frame(self) -> Transformation:
+        """This is not defined"""
+        raise self.RootError
+
+    def in_world_coordinates(self) -> Transformation:
+        """Neutral"""
+        return Transformation.neutral()
+
+    def rotate_to_this_frame(self, t: Transformation, old_basis: Union[Frame, Transformation]) -> Transformation:
+        """For the world frame, this method only needs to 'neutralize' the old_basis rotation"""
+        other_orientation = Transformation.from_rotation(old_basis.rotation)
+        return other_orientation @ t @ other_orientation.inv
+
+    def to_json_data(self):
+        """The world frame is the only frame without a parent."""
+        return {"transformation": Transformation.neutral().to_json_data()}
+
+    def __repr__(self):
+        """Return a debug representation of the frame."""
+        return str(self)
+
+
+class NominalFrameType(Frame, metaclass=SingletonMeta):
+    """
+    The nominal frame is a special frame that is used to represent the nominal placement of a tolerated pose.
+
+    Opposed to any other frame, it is not fixed in space: It transforms with the pose it represents. It is implemented
+    as a singleton, i.e., there is only one NominalFrame, but it can represent any number of poses.
+    """
+
+    UndefinedError = AttributeError("The nominal frame does not have a well-defined placement.")
+
+    def __init__(self):
+        """We will create the nominal frame exactly once."""
+        object.__init__(self)  # We don't want to use the default Frame init
+        self._ID = 'nominal'
+
+    @property
+    def parent(self) -> Frame:
+        """The nominal's frame parent is the world frame, always."""
+        return WORLD_FRAME
+
+    @property
+    def parent2frame(self) -> Transformation:
+        """This is not defined"""
+        raise self.UndefinedError
+
+    def in_world_coordinates(self) -> Transformation:
+        """This method is not well-defined."""
+        raise self.UndefinedError
+
+    def rotate_to_this_frame(self, t: Transformation, old_basis: Transformation = None) -> Transformation:
+        """For the nominal frame, no matter the old basis, we will just use it."""
+        return t
+
+    def to_json_data(self):
+        """The nominal frame cannot be serialized, it is used by tolerances on-the-fly only."""
+        return AttributeError("A nominal frame cannot be serialized to JSON.")
+
+    def visualize(self, viz: MeshcatVisualizer, scale: float = 1., text: Optional[str] = None, name_space: str = None):
+        """A nominal frame doesn't have a fixed placement and can't be visualized."""
+        return AttributeError("A nominal frame doesn't have a fixed placement and can't be visualized.")
+
+    def __eq__(self, other):
+        """Singleton equality means same instance."""
+        if not isinstance(other, Frame):
+            return NotImplemented
+        return self is other
+
+    def __repr__(self):
+        """There is not much debug information about the nominal frame."""
+        return str(self)
 
 
 class FrameTree(JSONable_mixin):
-    """A tree of frames with a single root frame anchored at the world frame."""
+    """A tree of frames with a single root (the world frame)."""
 
     def __init__(self, frames: Dict[FRAME_ID_TYPE, Dict[str, TransformationLike]]):
         """
@@ -149,40 +237,113 @@ class FrameTree(JSONable_mixin):
         :param frames: A dictionary with key = frame name and value = dictionary with keys "parent" and "transformation"
           to create each frame from.
         """
-        frames = deepcopy(frames)
         if "world" in frames:
             raise ValueError("The world frame is reserved and must not be provided externally.")
         if "nominal" in frames:
             raise ValueError("The nominal frame is reserved and must not be used.")
         if any('.' in ID for ID in frames.keys()):
-            raise ValueError("Frame names must not contain a dot.")
+            raise ValueError("Frame names must not contain a period.")
 
-        self._known_frames: Dict[FRAME_ID_TYPE, Frame] = \
-            {"world": WORLD_FRAME, "nominal": NOMINAL_FRAME}
-        while True:  # Will terminate for finite tree as at least one frame is removed in each iteration
+        self._known_frames: Dict[FRAME_ID_TYPE, Frame] = {"world": WORLD_FRAME, "nominal": NOMINAL_FRAME}
+        _frames = deepcopy(frames)
+        for _ in range(len(frames)):  # this is the maximum number of possible iterations if everything is correct
             new_frames = set()
-            for ID, frame in frames.items():
+            for ID, frame in _frames.items():
                 if frame["parent"] in self._known_frames:
-                    self._known_frames[ID] = \
-                        Frame(ID, frame.get("transformation", Transformation.neutral()),
-                              self._known_frames[frame["parent"]])
+                    self._known_frames[ID] = Frame(ID, frame.get("transformation", Transformation.neutral()),
+                                                   self._known_frames[frame["parent"]])
                     new_frames.add(ID)
             for ID in new_frames:  # Remove all new frames from the input dictionary
-                frames.pop(ID)
-            if len(new_frames) == 0 and len(frames) > 0:
-                raise ValueError(f"Invalid frame tree contains a closed cycle: {frames}.")
-            if len(frames) == 0:
+                _frames.pop(ID)
+            if len(_frames) == 0:
                 break  # Base case
+            if len(new_frames) == 0:
+                raise ValueError(f"Invalid frame tree contains a closed cycle: {_frames}.")
+        else:
+            raise ValueError(f"Invalid frame tree contains a closed cycle: {_frames}.")
 
     @classmethod
-    def empty(cls) -> 'FrameTree':
+    def empty(cls) -> FrameTree:
         """Create an empty frame tree."""
         return cls({})
+
+    @classmethod
+    def from_json_data(cls, d: Dict, *args, **kwargs) -> 'FrameTree':
+        """Create a frame tree from a dictionary of frames."""
+        return cls(d)
+
+    def add(self,
+            ID: Optional[FRAME_ID_TYPE],
+            transformation: TransformationLike,
+            parent: Union[FRAME_ID_TYPE, Frame]) -> Frame:
+        """
+        Create and add a new frame to the tree.
+
+        :param ID: The ID of the frame. If None, a random ID is generated.
+        :param transformation: The transformation from the parent frame to this frame.
+        :param parent: The parent frame of the fresh generated frame. Can either be an ID or a frame instance. The
+            parent must already be part of the tree.
+        """
+        if ID in self:
+            raise ValueError(f"Frame {ID} already exists.")
+        if ID is None:
+            ID = f"unnamed.{uuid.uuid4()}"
+        if isinstance(parent, Frame):
+            parent_id = parent.ID
+        else:
+            parent_id = parent
+        if parent_id not in self:
+            raise ValueError(f"The parent frame {parent_id} is not part of this tree.")
+
+        if isinstance(parent, Frame):
+            if not self[parent_id] is parent:
+                raise ValueError(f"A frame with ID {parent_id} exists in this tree, but it is not the frame that was "
+                                 f"provided.")
+        parent: Frame = self[parent]
+        frame = Frame(ID, transformation, parent)
+        self._known_frames[ID] = frame
+        return frame
+
+    def to_json_data(self) -> Dict[str, Dict[str, TransformationLike]]:
+        """Return a dictionary of primary frames, i.e., those without a dot in their ID."""
+        frame2name = {frame: ID for ID, frame in self._known_frames.items()}
+        frames = {ID: {"parent": frame2name[frame.parent], "transformation": frame.parent2frame.to_json_data()}
+                  for ID, frame in self._known_frames.items() if frame.ID not in SPECIAL_FRAMES and '.' not in frame.ID}
+        return frames
+
+    def visualize(self, viz: MeshcatVisualizer, scale: float = 1., name_space: str = "FrameTree",
+                  line_color: Optional[np.ndarray] = None):  # pragma: no cover
+        """
+        Draws this frame tree inside the visualizer object
+
+        :param viz: Visualizer to add frame tree to.
+        :param scale: Size in meter of each axis of placement
+        :param name_space: Name to add geometry of frame tree to the viewer with (overwrites existing!)
+        :param line_color: Color of the line between frames as RGB from 0 to 1
+        """
+        for frame in self:
+            frame.visualize(viz, scale=scale, name_space=name_space)
+
+        # Add line between frames
+        line_segments = itertools.chain.from_iterable(
+            (frame.parent.in_world_coordinates().translation, frame.in_world_coordinates().translation)
+            for frame in self if frame is not WORLD_FRAME)
+        line_segments = np.fromiter(line_segments, dtype=np.dtype((np.float32, 3))).T
+
+        if line_color is None:
+            line_color = np.ones(line_segments.shape)
+        else:
+            line_color = np.tile(line_color, (line_segments.shape[1], 1)).T
+        line = meshcat.geometry.LineSegments(
+            geometry=meshcat.geometry.PointsGeometry(position=line_segments, color=line_color),
+            material=meshcat.geometry.LineBasicMaterial(vertexColors=True)
+        )
+        viz.viewer[f"{name_space}/connectivity"].set_object(line)
 
     def __contains__(self, frame: Union[Frame, FRAME_ID_TYPE]) -> bool:
         """Returns whether the given frame is known."""
         if isinstance(frame, Frame):
-            return frame in self._known_frames.values()
+            frame = frame.ID
         return frame in self._known_frames
 
     def __eq__(self, other) -> bool:
@@ -203,64 +364,7 @@ class FrameTree(JSONable_mixin):
         """Returns the number of frames in the tree."""
         return len(self._known_frames)
 
-    @classmethod
-    def from_json_data(cls, d: Dict, *args, **kwargs) -> 'FrameTree':
-        """Create a frame tree from a dictionary of frames."""
-        return cls(d)
 
-    def to_json_data(self) -> Dict[str, Dict[str, TransformationLike]]:
-        """Return a dictionary of primary frames, i.e., those without a dot in their ID."""
-        frame2name = {frame: ID for ID, frame in self._known_frames.items()}
-        frames = {ID: {"parent": frame2name[frame.parent], "transformation": frame.transformation.to_json_data()}
-                  for ID, frame in self._known_frames.items() if frame not in SPECIAL_FRAMES and '.' not in frame.ID}
-        return frames
-
-    def visualize(self, viz: MeshcatVisualizer, name_space: str = "FrameTree", scale: float = 1.,
-                  line_color: Optional[np.ndarray] = None):  # pragma: no cover
-        """
-        Draws this frame tree inside the visualizer object
-
-        :param viz: Visualizer to add frame tree to.
-        :param name_space: Name to add geometry of frame tree to the viewer with (overwrites existing!)
-        :param scale: Size in meter of each axis of placement
-        :param line_color: Color of the line between frames as RGB from 0 to 1
-        """
-        for frame in self:
-            frame.visualize(viz, name_space, scale=scale)
-
-        # Add line between frames
-        line_segments = itertools.chain.from_iterable(
-            (frame.parent.from_world().translation, frame.from_world().translation)
-            for frame in self if frame is not WORLD_FRAME)
-        line_segments = np.fromiter(line_segments, dtype=np.dtype((np.float32, 3))).T
-
-        if line_color is None:
-            line_color = np.ones(line_segments.shape)
-        else:
-            line_color = np.tile(line_color, (line_segments.shape[1], 1)).T
-        line = meshcat.geometry.LineSegments(
-            geometry=meshcat.geometry.PointsGeometry(position=line_segments, color=line_color),
-            material=meshcat.geometry.LineBasicMaterial(vertexColors=True)
-        )
-        viz.viewer[f"{name_space}/connectivity"].set_object(line)
-
-    def add(self, ID: Optional[FRAME_ID_TYPE], transformation: TransformationLike,
-            nominal_parent: Union[FRAME_ID_TYPE, Frame]) -> Frame:
-        """Create and add a new frame to the tree."""
-        if ID in self:
-            raise ValueError(f"Frame {ID} already exists.")
-        if ID is None:
-            ID = f"unnamed.{uuid.uuid4()}"
-        if nominal_parent is not Frame:
-            try:
-                nominal_parent = self[nominal_parent]
-            except KeyError:
-                raise ValueError(f"Unknown parent frame {nominal_parent}.")
-        frame = Frame(ID, transformation, nominal_parent)
-        self._known_frames[ID] = frame
-        return frame
-
-
-WORLD_FRAME = Frame("world", Transformation.neutral(), None)
-NOMINAL_FRAME = Frame("nominal", Transformation.neutral(), None)
-SPECIAL_FRAMES = {WORLD_FRAME, NOMINAL_FRAME}
+WORLD_FRAME = WorldFrameType()
+NOMINAL_FRAME = NominalFrameType()
+SPECIAL_FRAMES = {'world': WORLD_FRAME, 'nominal': NOMINAL_FRAME}

@@ -167,12 +167,13 @@ class TestTrajectoryClasses(unittest.TestCase):
         with self.assertRaises(ValueError):
             example_pose_trajectory.get_at_time(0.1)
         self.assertTrue(example_timed_pose_trajectory.get_at_time(0.1).pose[0].
-                        valid(example_pose_trajectory.pose[1].nominal.from_world()))
+                        valid(example_pose_trajectory.pose[1].nominal.in_world_coordinates()))
         # Check access via index instead of time
         self.assertTrue(
-            example_timed_pose_trajectory[1].pose[0].valid(example_pose_trajectory.pose[1].nominal.from_world()))
+            example_timed_pose_trajectory[1].pose[0].valid(
+                example_pose_trajectory.pose[1].nominal.in_world_coordinates()))
         self.assertFalse(example_timed_pose_trajectory.get_at_time(0.1).pose[0].
-                         valid(example_pose_trajectory.pose[2].nominal.from_world()))
+                         valid(example_pose_trajectory.pose[2].nominal.in_world_coordinates()))
         t_timed_new = Trajectory.from_json_data(example_timed_pose_trajectory.to_json_data(), frames=FrameTree.empty())
         self.assertEqual(example_timed_pose_trajectory, t_timed_new)
         self.assertNotEqual(example_pose_trajectory, example_timed_pose_trajectory)

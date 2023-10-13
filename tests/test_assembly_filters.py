@@ -102,9 +102,10 @@ class TestFilterRobotsForTasks(unittest.TestCase):
         rng = np.random.default_rng(seed=99)
         test_filter = AssemblyFilter.AssemblyModuleLengthFilter(self.modrob_assembly.db)
         assembly = self.modrob_assembly
-
         world = Transformation.neutral()
-        base_constraint = Constraints.BasePlacement(ToleratedPose(world, tolerance=Tolerance.CartesianXYZ.default()))
+
+        base_constraint = Constraints.BasePlacement(ToleratedPose(WORLD_FRAME,
+                                                                  tolerance=Tolerance.CartesianXYZ.default()))
 
         task = Task.Task(Task.TaskHeader("tmp"), constraints=(base_constraint,), goals=())
         # Check it doesn't discard a task with no goals

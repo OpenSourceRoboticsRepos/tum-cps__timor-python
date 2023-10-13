@@ -219,7 +219,7 @@ class PinocchioRobotSetup(unittest.TestCase):
                                            ik_cost_function=translation_cost)
             if success:
                 # Here, we only optimize for position, therefore the Cartesian XYZ tolerance
-                self.assertTrue(scipy_tolerance.valid(goal.from_world(), robot.fk(conf)))
+                self.assertTrue(scipy_tolerance.valid(goal.in_world_coordinates(), robot.fk(conf)))
                 self.assertTrue(max(abs(conf)) < 2 * np.pi)  # IK result should be mapped to (-2pi, 2pi)
                 self.assertFalse(robot.has_self_collision(conf))
             else:
@@ -228,8 +228,9 @@ class PinocchioRobotSetup(unittest.TestCase):
             robot.update_configuration(q_init)  # Prevent using the scipy result as initial guess
             conf, success = robot.ik_jacobian(ToleratedPose(goal, jacobian_tolerance))
             if success:
-                np_test.assert_array_almost_equal(goal.from_world().homogeneous, robot.fk(conf).homogeneous, decimal=2)
-                self.assertTrue(jacobian_tolerance.valid(goal.from_world(), robot.fk(conf)))
+                np_test.assert_array_almost_equal(goal.in_world_coordinates().homogeneous, robot.fk(conf).homogeneous,
+                                                  decimal=2)
+                self.assertTrue(jacobian_tolerance.valid(goal.in_world_coordinates(), robot.fk(conf)))
                 self.assertTrue(max(abs(conf)) < 2 * np.pi)
                 self.assertFalse(robot.has_self_collision(conf))
             else:

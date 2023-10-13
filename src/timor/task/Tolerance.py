@@ -347,7 +347,7 @@ class Spatial(ToleranceBase, abc.ABC):
         """Public interface, makes sure child classes only work on (3,) shaped points"""
         desired, real = map(Transformation, (desired, real))
         delta = desired.inv @ real
-        delta_in_frame = self._frame.rotate_to_frame(delta, desired)
+        delta_in_frame = self._frame.rotate_to_this_frame(delta, desired)
         diff = self._projection(delta_in_frame).round(16)  # Rounding tries to prevent precision errors close to 0
         return (all(self.stacked[:, 0] - self._rounding_error <= diff)
                 and all(self.stacked[:, 1] + self._rounding_error >= diff))
@@ -738,7 +738,7 @@ class RotationAxisAngle(Rotation):
         """
         desired, real = map(Transformation, (desired, real))
         delta = desired.inv @ real
-        delta_in_frame = self._frame.rotate_to_frame(delta, desired)
+        delta_in_frame = self._frame.rotate_to_this_frame(delta, desired)
         diff = self._projection(delta_in_frame).round(16)  # Tries to prevent precision errors close to 0
         if np.isclose(diff[-1], 0, rtol=0, atol=self._rounding_error):
             # theta_r is almost 0, so the axis is not reliable, and we only check if theta=0 is valid after all
