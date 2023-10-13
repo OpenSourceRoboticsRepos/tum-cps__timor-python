@@ -30,7 +30,8 @@ class Frame(JSONable_mixin):
         """
         Create a frame with a given transformation relative to its parent frame.
 
-        :param ID: The ID of the frame as a tuple of strings.
+        :param ID: The ID of the frame as a tuple of strings. IDs with . are special for auto-generation
+            (see frame-tree).
         :param transformation: The transformation from the parent frame to this frame.
         :param parent: The parent frame.
         """
@@ -140,7 +141,16 @@ class Frame(JSONable_mixin):
 
 
 class FrameTree(JSONable_mixin):
-    """A tree of frames with a single root frame anchored at the world frame."""
+    """
+    A tree of frames with a single root frame anchored at the world frame.
+
+    Contains all frames of a task and knows their relations.
+
+    :note: . is a reserved keyword in frame IDs to have namespace for auto-generated frames such as goal.goal_ID frame.
+        They are especially useful when serializing the frame tree as these can be omitted; they are already
+        stored in their parent object, i.e., for the goal.goal_ID frame, the goal object already contains the
+        transformation.
+    """
 
     def __init__(self, frames: Dict[FRAME_ID_TYPE, Dict[str, TransformationLike]]):
         """
