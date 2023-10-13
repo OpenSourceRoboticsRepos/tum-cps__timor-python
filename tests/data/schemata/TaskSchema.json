@@ -85,7 +85,7 @@
                     "description": "A frame is a pose in the world defined by a transformation relative to a known parent frame; if only a transformation is given the default reference is the world frame. It cannot contain a dot '.'.",
                     "type": "object",
                     "properties": {
-                        "transformation": {"$ref": "#/$defs/transformation"},
+                        "transformation": {"$ref": "https://cobra.cps.cit.tum.de/api/schemas/PoseSchema.json#/$defs/transformation"},
                         "parent": {
                             "title": "ID of parent frame",
                             "description": "ID of a frame that this pose's transformation is relative to.",

@@ -30,7 +30,7 @@ if not cache_robot_dir.exists():
     cache_robot_dir.mkdir()
 
 # Get schemas
-schema_dir = Path(FILE_LOCATION_CONF.get('schema_dir', cache_dir.joinpath("schemata")))
+schema_dir = Path(FILE_LOCATION_CONF.get('schema_dir', test_data.joinpath("schemata")))  # TODO Remove hack
 if not schema_dir.exists():
     schema_dir.mkdir(parents=True)
 schemata = download_schemata(schema_dir)
