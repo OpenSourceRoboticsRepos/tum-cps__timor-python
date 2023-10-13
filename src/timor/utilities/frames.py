@@ -34,7 +34,8 @@ class Frame(JSONable_mixin):
         """
         Create a frame with a given transformation relative to its parent frame.
 
-        :param ID: The ID of the frame as a tuple of strings.
+        :param ID: The ID of the frame as a tuple of strings. IDs with . are special for auto-generation
+            (see frame-tree).
         :param transformation: The transformation from the parent frame to this frame.
         :param parent: The parent frame.
         """
@@ -103,10 +104,16 @@ class Frame(JSONable_mixin):
             ret["parent"] = self.parent.ID
         return ret
 
-    def visualize(self, viz: MeshcatVisualizer, scale: float = 1., text: Optional[str] = None, name_space: str = None):
-        """Visualize the frame like a transformation"""
+    def visualize(self, viz: MeshcatVisualizer, name_space: str = None, *args, **kwargs):
+        """
+        Visualize the frame like a transformation.
+
+        :param viz: The visualizer to use.
+        :param name_space: The prefix in viz to use for the frame.
+        :param kwargs: Additional arguments passed to visualize of underlying transformation.
+        """
         name = f"{name_space}/{self.ID}" if name_space is not None else self.ID
-        self.in_world_coordinates().visualize(viz, name, scale, text)
+        self.absolute.visualize(viz, name, *args, **kwargs)
 
     def __eq__(self, other):
         """Two frames are equal if they represent the same reference coordinate system."""
@@ -133,6 +140,58 @@ class Frame(JSONable_mixin):
         if self.ID in SPECIAL_FRAMES:
             return f"Special frame {self.ID}"
         return self.absolute.__str__()
+
+
+class NominalFrameType(Frame, metaclass=SingletonMeta):
+    """
+    The nominal frame is a special frame that is used to represent the nominal placement of a tolerated pose.
+
+    Opposed to any other frame, it is not fixed in space: It transforms with the pose it represents. It is implemented
+    as a singleton, i.e., there is only one NominalFrame, but it can represent any number of poses.
+    """
+
+    UndefinedError = AttributeError("The nominal frame does not have a well-defined placement.")
+
+    def __init__(self):
+        """We will create the nominal frame exactly once."""
+        object.__init__(self)  # We don't want to use the default Frame init
+        self._ID = 'nominal'
+
+    @property
+    def parent(self) -> Frame:
+        """The nominal's frame parent is the world frame, always."""
+        return WORLD_FRAME
+
+    @property
+    def parent2frame(self) -> Transformation:
+        """This is not defined"""
+        raise self.UndefinedError
+
+    def in_world_coordinates(self) -> Transformation:
+        """This method is not well-defined."""
+        raise self.UndefinedError
+
+    def rotate_to_this_frame(self, t: Transformation, old_basis: Transformation = None) -> Transformation:
+        """For the nominal frame, no matter the old basis, we will just use it."""
+        return t
+
+    def to_json_data(self):
+        """The nominal frame cannot be serialized, it is used by tolerances on-the-fly only."""
+        return AttributeError("A nominal frame cannot be serialized to JSON.")
+
+    def visualize(self, viz: MeshcatVisualizer, name_space: str = None, *args, **kwargs):
+        """A nominal frame doesn't have a fixed placement and can't be visualized."""
+        return AttributeError("A nominal frame doesn't have a fixed placement and can't be visualized.")
+
+    def __eq__(self, other):
+        """Singleton equality means same instance."""
+        if not isinstance(other, Frame):
+            return NotImplemented
+        return self is other
+
+    def __repr__(self):
+        """There is not much debug information about the nominal frame."""
+        return str(self)
 
 
 class WorldFrameType(Frame, metaclass=SingletonMeta):
@@ -175,60 +234,13 @@ class WorldFrameType(Frame, metaclass=SingletonMeta):
         return str(self)
 
 
-class NominalFrameType(Frame, metaclass=SingletonMeta):
-    """
-    The nominal frame is a special frame that is used to represent the nominal placement of a tolerated pose.
-
-    Opposed to any other frame, it is not fixed in space: It transforms with the pose it represents. It is implemented
-    as a singleton, i.e., there is only one NominalFrame, but it can represent any number of poses.
-    """
-
-    UndefinedError = AttributeError("The nominal frame does not have a well-defined placement.")
-
-    def __init__(self):
-        """We will create the nominal frame exactly once."""
-        object.__init__(self)  # We don't want to use the default Frame init
-        self._ID = 'nominal'
-
-    @property
-    def parent(self) -> Frame:
-        """The nominal's frame parent is the world frame, always."""
-        return WORLD_FRAME
-
-    @property
-    def parent2frame(self) -> Transformation:
-        """This is not defined"""
-        raise self.UndefinedError
-
-    def in_world_coordinates(self) -> Transformation:
-        """This method is not well-defined."""
-        raise self.UndefinedError
-
-    def rotate_to_this_frame(self, t: Transformation, old_basis: Transformation = None) -> Transformation:
-        """For the nominal frame, no matter the old basis, we will just use it."""
-        return t
-
-    def to_json_data(self):
-        """The nominal frame cannot be serialized, it is used by tolerances on-the-fly only."""
-        return AttributeError("A nominal frame cannot be serialized to JSON.")
-
-    def visualize(self, viz: MeshcatVisualizer, scale: float = 1., text: Optional[str] = None, name_space: str = None):
-        """A nominal frame doesn't have a fixed placement and can't be visualized."""
-        return AttributeError("A nominal frame doesn't have a fixed placement and can't be visualized.")
-
-    def __eq__(self, other):
-        """Singleton equality means same instance."""
-        if not isinstance(other, Frame):
-            return NotImplemented
-        return self is other
-
-    def __repr__(self):
-        """There is not much debug information about the nominal frame."""
-        return str(self)
-
-
 class FrameTree(JSONable_mixin):
-    """A tree of frames with a single root (the world frame)."""
+    """
+    A tree of frames with a single root (the world frame).
+
+    :note: . is a reserved keyword in frame IDs to have namespace for auto-generated frames such as goal.goal_ID frame.
+        They are especially useful when serializing the frame tree as these can be omitted.
+    """
 
     def __init__(self, frames: Dict[FRAME_ID_TYPE, Dict[str, TransformationLike]]):
         """

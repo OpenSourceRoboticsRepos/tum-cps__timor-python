@@ -7,7 +7,6 @@ from typing import Dict, List, Union
 from pinocchio.visualize import MeshcatVisualizer
 
 from timor.task import Tolerance
-from timor.utilities import logging
 from timor.utilities.frames import Frame, FrameTree, NOMINAL_FRAME, WORLD_FRAME
 from timor.utilities.jsonable import JSONable_mixin
 from timor.utilities.transformation import Transformation
@@ -19,18 +18,17 @@ class ToleratedPose(JSONable_mixin):
     nominal: Frame  # The desired/nominal placement
 
     def __init__(self,
-                 nominal: Frame,
+                 nominal: Union[Transformation, Frame],
                  tolerance: Tolerance.ToleranceBase = None
                  ):
         """A tolerated placement defines a nominal placement and a volume around it which is considered valid.
 
-        :param nominal: The nominal placement (placement-like, so a 4x4 transform).
+        :param nominal: The nominal placement, either as a frame or a transformation assumed to be relative to the world
+            frame.
         :param tolerance: The tolerance around the nominal placement. Can be any cartesian or rotation tolerance.
             Defaults to a narrow spatial tolerance.
         """
         if isinstance(nominal, Transformation):
-            logging.warning(
-                "ToleratedPose should be initialized with a Frame, not a Transformation (fix relative to world).")
             nominal = Frame("", nominal, parent=WORLD_FRAME)
         self.nominal = nominal
         if tolerance is None:
