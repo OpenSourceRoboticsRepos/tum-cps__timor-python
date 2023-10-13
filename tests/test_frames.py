@@ -19,11 +19,11 @@ class TestFrames(unittest.TestCase):
         random.seed(0)
         np.random.seed(0)
         self.data = {
-            "1": {"transformation": Transformation.random().homogeneous.tolist(), "parent": "world"},
-            "2": {"transformation": Transformation.random().homogeneous.tolist(), "parent": "1"},
-            "3": {"transformation": Transformation.random().homogeneous.tolist(), "parent": "2"},
-            "2a": {"transformation": Transformation.random().homogeneous.tolist(), "parent": "1"},
-            "3a": {"transformation": Transformation.random().homogeneous.tolist(), "parent": "2a"}
+            "1": {"transformation": Transformation.random().homogeneous.round(10).tolist(), "parent": "world"},
+            "2": {"transformation": Transformation.random().homogeneous.round(10).tolist(), "parent": "1"},
+            "3": {"transformation": Transformation.random().homogeneous.round(10).tolist(), "parent": "2"},
+            "2a": {"transformation": Transformation.random().homogeneous.round(10).tolist(), "parent": "1"},
+            "3a": {"transformation": Transformation.random().homogeneous.round(10).tolist(), "parent": "2a"}
         }  # keep to list such that compatible with bare json data
 
     def test_frame_tree_transformations(self):
