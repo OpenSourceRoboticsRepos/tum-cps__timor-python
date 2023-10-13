@@ -140,7 +140,7 @@ class TestFilterRobotsForTasks(unittest.TestCase):
             test_filter.reset()
 
         # Also check for a follow goal
-        oor = random_goal_with_distance(1.5 * total_len).nominal_goal
+        oor = random_goal_with_distance(1.5 * total_len).nominal_goal.from_world()
         goal = Goals.Follow(ID=str(rng.random()), trajectory=Trajectory(
             pose=[ToleratedPose(world.interpolate(oor, alpha)) for alpha in np.linspace(0, 1, 100)]))
         task = Task.Task(Task.TaskHeader(str(rng.random)), constraints=(base_constraint,), goals=(goal,))
