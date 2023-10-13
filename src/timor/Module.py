@@ -391,6 +391,7 @@ class ModulesDB(SingleSet, JSONable_mixin):
     connection_type = Tuple[ModuleBase, Connector, ModuleBase, Connector]  # More specific than in Assembly!
     _name: Optional[str]  # Optional name of the database, i.e. for referencing them in the CoBRA API
     _model_generation_kwargs: dict[str, Any]  # Default arguments to create a robot model from this ModulesDB with
+    _db_cache: Dict[str, ModulesDB] = {}  # Cache for the database, to avoid re-parsing the same files
 
     def __init__(self, *modules: Iterable[ModuleBase], name: Optional[str] = None, **model_generation_kwargs):
         """
@@ -429,11 +430,16 @@ class ModulesDB(SingleSet, JSONable_mixin):
         return new_db
 
     @classmethod
-    def from_name(cls, module_db_name) -> ModulesDB:
+    def from_name(cls, module_db_name: str, reload: bool = True) -> ModulesDB:
         """
         Create module DB from name of a module DB configured as loadable robot in timor.config
+
+        :param module_db_name: Name of the module DB to load
+        :param reload: If True, the DB will be reloaded from file, even if it was already loaded
         """
-        return cls.from_json_file(get_module_db_files(module_db_name))
+        if module_db_name not in cls._db_cache or reload:
+            cls._db_cache[module_db_name] = cls.from_json_file(get_module_db_files(module_db_name))
+        return cls._db_cache[module_db_name]
 
     @classmethod
     def from_json_file(cls, filepath: Union[Path, str], *args, **kwargs) -> ModulesDB:
@@ -637,7 +643,7 @@ class ModulesDB(SingleSet, JSONable_mixin):
             other_properties = [(c.type, np.asarray(c.size).tobytes(), c.gender)
                                 for c in m.available_connectors.values()]
             if len(initial_properties) == len(other_properties) and set(initial_properties) == set(other_properties):
-                modules_with_same_connectors.append(module)
+                modules_with_same_connectors.append(m)
         return modules_with_same_connectors
 
     def __contains__(self, item: ModuleBase) -> bool:
@@ -1132,12 +1138,15 @@ class ModuleAssembly(JSONable_mixin):
           Always needs moduleSet field if no additional module_db given.
           Always needs moduleOrder.
           Supported combinations:
-            - no moduleConnection: fallback linear assembly along moduleOrder; baseConnection deduced implicitly
-            - no/empty baseConnection: try to build assembly and see if there is unique base connector left
-            - default: moduleOrder + moduleConnection + baseConnection
+
+          - no moduleConnection: fallback linear assembly along moduleOrder; baseConnection deduced implicitly
+          - no/empty baseConnection: try to build assembly and see if there is unique base connector left
+          - default: moduleOrder + moduleConnection + baseConnection
+
         :param module_db: Optional db if generated adhoc or to recycle already loaded
+        :param kwargs: * reload_DB: reload DB from file if already loaded (default), otherwise use existing in cache
         """
-        db = module_db if module_db else ModulesDB.from_name(d["moduleSet"])
+        db = module_db if module_db else ModulesDB.from_name(d["moduleSet"], reload=kwargs.get("reload_DB", True))
 
         if 'moduleConnection' not in d:
             warnings.warn("Module Order should be replaced by proper module arrangement definition",

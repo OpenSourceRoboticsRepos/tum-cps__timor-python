@@ -2,12 +2,13 @@ from __future__ import annotations
 
 from collections import namedtuple, OrderedDict
 from collections.abc import MutableMapping
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, fields
 import datetime
-import logging
 import random
 import re
-from typing import Any, Callable, Collection, Dict, Generator, Generic, Iterable, List, Tuple, Type, \
+import signal
+from typing import Any, Callable, Collection, Dict, Generator, Generic, Iterable, List, Optional, Tuple, Type, \
     TypeVar, Union, get_type_hints
 
 from hppfcl import hppfcl
@@ -15,6 +16,7 @@ import numpy as np
 import pinocchio as pin
 
 from timor.utilities import errors as err
+from timor.utilities import logging
 from timor.utilities.schema import DEFAULT_DATE_FORMAT
 from timor.utilities.transformation import Transformation, TransformationLike
 
@@ -155,6 +157,10 @@ class LimitedSizeMap(MutableMapping):
             self.store.popitem(last=True)
         self.store[key] = value
         self.store.move_to_end(key, last=False)
+
+    def reset(self):
+        """Reset the cache"""
+        self.store: OrderedDict = OrderedDict()
 
 
 class SingleSet(set):
@@ -493,13 +499,41 @@ def randomly(seq: Collection) -> Iterable:
     return iter(shuffled)
 
 
+@contextmanager
+def timeout(timeout_s: int, logging_callback: Optional[Callable[[Exception], None]] = logging.warning):
+    """
+    A decorator to time out a function call after a given time.
+
+    Note that this will only work on UNIX systems.
+    :param timeout_s: The time after which the function call shall be aborted (in seconds)
+    :param logging_callback: A logging function that takes a string as input - defaults to a warning, but can be changed
+    to another level of None.
+    """
+    def handler(signum, frame):
+        raise TimeoutError("Timed out after {} seconds".format(timeout_s))
+
+    if not isinstance(timeout_s, int):
+        logging.warning("Timeout decorator only works with integers, casting to int")
+        timeout_s = int(timeout_s)
+
+    signal.signal(signal.SIGALRM, handler)
+    signal.alarm(timeout_s)
+    try:
+        yield
+    except TimeoutError as exe:
+        if logging_callback is not None:
+            logging_callback(exe)
+    finally:
+        signal.alarm(0)
+
+
 def uniform_collision_geometry(geometry: Union[hppfcl.CollisionObject, pin.pinocchio_pywrap.GeometryObject]) -> \
         Tuple[hppfcl.CollisionObject, Union[hppfcl.Transform3f, pin.SE3]]:
     """
     Takes either a hppfcl collision object or a pin geometry object and returns the according geometry + transform.
 
-    This is needed if hppfcl collide() should be used on a combination of hhpfcl native
-      and pin native collision geometries
+    This is needed if hppfcl collide() should be used on a combination of hhpfcl native and pin native collision
+    geometries.
 
     :return: A tuple of (geometry, transform) to feed in collide()
     """
