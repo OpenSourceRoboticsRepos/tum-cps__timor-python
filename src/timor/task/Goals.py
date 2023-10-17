@@ -51,7 +51,10 @@ class GoalBase(ABC, JSONable_mixin):
             'pause': Pause,
             'follow': Follow
         }
-        class_ref = type2class[description['type']]
+        try:
+            class_ref = type2class[description['type']]
+        except KeyError:
+            raise ValueError(f"Unsupported goal type {description['type']}.")
 
         # Match keys from the input case-insensitive to all possible input arguments of the class to be instantiated
         keywords = fuzzy_dict_key_matching(description, {},
