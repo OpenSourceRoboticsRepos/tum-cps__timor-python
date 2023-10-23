@@ -521,7 +521,7 @@ class Follow(GoalWithDuration):
         trajectory = self.trajectory.to_json_data()
         trajectory['force'] = self._external_forces.tolist()
         trajectory['torque'] = self._external_torques.tolist()
-        trajectory['forceTorqueReferenceFrame'] = self._force_torque_reference_frame
+        trajectory['forceTorqueReferenceFrame'] = self.force_torque_reference_frame
         return {
             'ID': self.id,
             'type': 'follow',
