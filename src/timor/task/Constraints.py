@@ -546,3 +546,8 @@ class EndEffector(ConstraintBase):
     def _equality_parameters(self) -> Tuple[any, ...]:
         """End-effector constraints are equal if they have the same pose and limits"""
         return (self.pose,) + tuple(self.velocity_lim.flat) + tuple(self.rotation_velocity_lim.flat)
+
+
+DEFAULT_CONSTRAINTS = (JointLimits(('q', 'dq', 'tau')),
+                       CollisionFree(),
+                       AllGoalsFulfilled())

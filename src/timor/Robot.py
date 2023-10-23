@@ -234,12 +234,6 @@ class RobotBase(abc.ABC):
         """
 
     @abc.abstractmethod
-    def random_configuration(self) -> np.ndarray:
-        """
-        Returns a random configuration for the robot
-        """
-
-    @abc.abstractmethod
     def set_base_placement(self, placement: TransformationLike) -> None:
         """
         Places the robot base at placement.
@@ -439,8 +433,7 @@ class RobotBase(abc.ABC):
         elif success and 'task' in kwargs and self.has_collisions(kwargs['task']):
             success = False
         elif success and kwargs.get('check_static_torques', False):
-            tau = self.static_torque(q_sol)
-            success = (np.abs(tau) <= self.joint_torque_limits).all()
+            success = self.tau_in_torque_limits(self.static_torque(q_sol))
 
         logging.debug("Scipy IK ends with message: %s", sol.message)
         if not success:
@@ -453,6 +446,28 @@ class RobotBase(abc.ABC):
             logging.debug("Scipy IK failed, using lowest cost solution from all tries")
             q = lowest_cost.q
         return q, success
+
+    def random_configuration(self, rng: Optional[np.random.Generator] = None) -> np.ndarray:
+        """
+        Generates a random configuration.
+
+        :param rng: Random number generator to use. If not given, this method uses the numpy default.
+        """
+        if rng is None:
+            rng = np.random.default_rng()
+        lower = np.maximum(self.joint_limits[0, :], -2 * np.pi)
+        upper = np.minimum(self.joint_limits[1, :], 2 * np.pi)
+        return (upper - lower) * rng.random(self.njoints) + lower
+
+    def tau_in_torque_limits(self, tau: np.ndarray) -> bool:
+        """
+        Returns true if the torque vector tau is within the torque limits of the robot.
+
+        We assume that the torque limits of the robot are symmetric (tau_min = -tau_max)
+
+        :param tau: A torque vector of dimension njoints x 1. The limits will be checked against abs(tau)
+        """
+        return bool((np.abs(tau) <= self.joint_torque_limits).all())  # bool() to convert np.bool to python bool
 
     def q_in_joint_limits(self, q: np.ndarray) -> bool:
         """Returns true if a configuration q is within the joint limits of the robot"""
@@ -982,7 +997,7 @@ class PinRobot(RobotBase):
 
         if kwargs.get('check_static_torques', False):
             tau = self.static_torque(q)
-            if not (np.abs(tau) <= self.joint_torque_limits).all():
+            if not self.tau_in_torque_limits(tau):
                 logging.debug("IK was out of joint torque limits, re-try")
                 kwargs['closest_translation_q'] = closest_translation
                 return random_restart(max_iter - i)
@@ -1040,15 +1055,18 @@ class PinRobot(RobotBase):
         self._base_placement = Transformation(self.placement.multiply_from_left(displacement.homogeneous),
                                               set_safe=True)
 
-    def random_configuration(self) -> np.ndarray:
-        """Generates a random configuration."""
-        try:
-            return pin.randomConfiguration(self.model)
-        except RuntimeError:
-            logging.debug('Random configuration failed due to infinite joint limits - setting to (-2pi, 2pi)')
-            lower = np.maximum(self.joint_limits[0, :], -2 * np.pi)
-            upper = np.minimum(self.joint_limits[1, :], 2 * np.pi)
-            return (upper - lower) * np.random.rand(self.njoints) + lower
+    def random_configuration(self, rng: Optional[np.random.Generator] = None) -> np.ndarray:
+        """
+        Generates a random configuration.
+
+        :param rng: Random number generator to use. If not given, this method uses the pinocchio default.
+        """
+        if rng is None:
+            try:
+                return pin.randomConfiguration(self.model)
+            except RuntimeError:
+                logging.debug('Random configuration failed due to infinite joint limits - setting to (-2pi, 2pi)')
+        return super().random_configuration(rng)
 
     def set_base_placement(self, placement: TransformationLike) -> None:
         """Moves the base to desired position"""
