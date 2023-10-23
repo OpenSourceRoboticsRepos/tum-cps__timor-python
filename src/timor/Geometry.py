@@ -20,6 +20,7 @@ from timor.utilities import logging
 from timor.utilities.jsonable import JSONable_mixin
 from timor.utilities.spatial import rotX
 from timor.utilities.transformation import Transformation, TransformationLike
+from timor.Volume import BoxVolume, CylinderVolume, SphereVolume, Volume
 
 
 class HppfclEnumMeta(EnumMeta):
@@ -175,6 +176,11 @@ class Geometry(abc.ABC, JSONable_mixin):
         :return: An instance of the according Obstacle class, based on the kind of collision object handed over.
         """
 
+    @property
+    @abc.abstractmethod
+    def _get_volume(self) -> Volume:
+        """Returns a volume object."""
+
     @classmethod
     def from_pin_geometry(cls, geo: pin.GeometryObject) -> Geometry:
         """
@@ -238,9 +244,9 @@ class Geometry(abc.ABC, JSONable_mixin):
         """Returns a visual representation that can be used by meshcats 'set_object' and the according transform"""
 
     @property
-    @abc.abstractmethod
     def volume(self) -> float:
-        """Returns the volume of the geometry"""
+        """Returns the volume of the box"""
+        return self._get_volume.vol
 
     @abc.abstractmethod
     def _make_collision_geometry(self) -> hppfcl.CollisionGeometry:
@@ -269,6 +275,13 @@ class Box(Geometry):
 
     parameter_names: Tuple[str, str, str] = ('x', 'y', 'z')
     type: GeometryType = GeometryType.BOX
+
+    @property
+    def _get_volume(self) -> BoxVolume:
+        """Returns a box volume"""
+        return BoxVolume(limits=np.array(((-self.x / 2, self.x / 2),
+                                          (-self.y / 2, self.y / 2),
+                                          (-self.z / 2, self.z / 2))))
 
     @classmethod
     def from_hppfcl(cls, fcl: hppfcl.CollisionObject) -> Geometry:
@@ -303,11 +316,6 @@ class Box(Geometry):
         return meshcat.geometry.Box([self.x, self.y, self.z]), self.placement
 
     @property
-    def volume(self) -> float:
-        """Returns the volume of the box"""
-        return self.x * self.y * self.z
-
-    @property
     def x(self) -> float:
         """Keep access to these attributes private"""
         return self._x
@@ -328,6 +336,11 @@ class Cylinder(Geometry):
 
     parameter_names: Tuple[str, str] = ('r', 'z')
     type: GeometryType = GeometryType.CYLINDER
+
+    @property
+    def _get_volume(self) -> CylinderVolume:
+        """Returns a cylinder volume"""
+        return CylinderVolume(limits=np.array(((0, self.r), (-np.pi, np.pi), (-self.z / 2, self.z / 2))))
 
     @classmethod
     def from_hppfcl(cls, fcl: hppfcl.CollisionObject) -> Geometry:
@@ -370,11 +383,6 @@ class Cylinder(Geometry):
         return meshcat.geometry.Cylinder(height=self.z, radius=self.r), self.placement @ rotX(np.pi / 2)
 
     @property
-    def volume(self) -> float:
-        """Returns the volume of the cylinder"""
-        return np.pi * self.r ** 2 * self.z
-
-    @property
     def r(self) -> float:
         """Keep access to these attributes private"""
         return self._r
@@ -388,8 +396,13 @@ class Cylinder(Geometry):
 class Sphere(Geometry):
     """A simple geometry with a full sphere."""
 
-    parameter_names: Tuple[str] = ('r',)
+    # parameter_names: Tuple[str] = ('r',)
     type: GeometryType = GeometryType.SPHERE
+
+    @property
+    def _get_volume(self) -> SphereVolume:
+        """Returns a sphere volume"""
+        return SphereVolume(limits=np.array(((0, self.r), (0, np.pi), (-np.pi, np.pi))))
 
     @classmethod
     def from_hppfcl(cls, fcl: hppfcl.CollisionObject) -> Geometry:
@@ -422,11 +435,6 @@ class Sphere(Geometry):
         return meshcat.geometry.Sphere(self.r), self.placement
 
     @property
-    def volume(self) -> float:
-        """Returns the volume of the sphere"""
-        return 4 / 3 * np.pi * self.r ** 3
-
-    @property
     def r(self) -> float:
         """Keep access to these attributes private"""
         return self._r
@@ -439,6 +447,11 @@ class Mesh(Geometry):
     _filepath: Path
     _scale: Union[float, np.ndarray]
     _colors: Optional[np.ndarray] = None
+
+    @property
+    def _get_volume(self):
+        """No need to calculate volume for meshes."""
+        return None
 
     @classmethod
     def from_hppfcl(cls, fcl: hppfcl.CollisionObject) -> Geometry:
@@ -605,6 +618,11 @@ class ComposedGeometry(Geometry):
             g.composing_geometries for g in geometries if isinstance(g, ComposedGeometry)))
         self.collision_geometry = None
 
+    @property
+    def _get_volume(self):
+        """For now, composed geometries do not have a volume."""
+        raise AttributeError("Composed geometries are currently not supported by Volume.")
+
     @classmethod
     def from_hppfcl(cls, fcl: hppfcl.CollisionObject) -> Geometry:
         """hppfcl does not know the concept of composed geometries."""
@@ -685,6 +703,11 @@ class EmptyGeometry(Geometry):
             logging.warning("EmptyGeometry does not use parameters, but they were given.")
         parameters = dict()
         super().__init__(parameters, pose, hppfcl_representation)
+
+    @property
+    def _get_volume(self):
+        """No need to calculate volume for empty geometry."""
+        return None
 
     @classmethod
     def from_hppfcl(cls, fcl: hppfcl.CollisionObject) -> Geometry:

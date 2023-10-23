@@ -3,6 +3,7 @@ import itertools
 import math
 from typing import Sequence, Union
 
+from numpy import bool_
 import numpy as np
 
 from timor.utilities import spatial
@@ -52,9 +53,13 @@ class Volume(abc.ABC):
     @abc.abstractmethod
     def _projection(self, point: np.ndarray) -> np.ndarray:
         """Maps a point to the projection space of the limits"""
-        pass
 
-    def contains(self, r_point: Union[Sequence[float], Transformation]) -> bool:
+    @property
+    @abc.abstractmethod
+    def is_convex(self) -> bool_:
+        """Check whether the volume is convex."""
+
+    def contains(self, r_point: Union[Sequence[float], Transformation]) -> bool_:
         """Check whether a given point (3,) locates within the volume"""
         if isinstance(r_point, Transformation):
             r_point = r_point.translation
@@ -95,7 +100,7 @@ class Volume(abc.ABC):
 
 class SphereVolume(Volume):
     """
-    A spherical volume is an expansion in the three-dimensional euclidean space forming a sphere.
+    A spherical volume is an expansion in the three-dimensional euclidean space forming a solid or hollow sphere.
     """
 
     def __init__(self, limits: np.ndarray, offset: TransformationLike = Transformation.neutral()):
@@ -131,6 +136,15 @@ class SphereVolume(Volume):
     def lim_phi(self) -> np.ndarray:
         """The polar limits"""
         return self._limits[2]
+
+    def is_convex(self) -> bool:
+        """Check whether the sphere volume is convex."""
+        if self.lim_r[0] != 0:
+            return False
+        elif self.lim_r[0] == 0 and (self.lim_phi[1] - self.lim_phi[0] > np.pi):
+            return False
+        else:
+            return True
 
     @property
     def vol(self) -> float:
@@ -181,7 +195,7 @@ class SphereVolume(Volume):
 
 class CylinderVolume(Volume):
     """
-    A cylindrical volume is an expansion in the three-dimensional euclidean space forming a cylinder.
+    A cylindrical volume is an expansion in the three-dimensional euclidean space forming a solid cylinder.
     """
 
     def __init__(self, limits: np.ndarray, offset: TransformationLike = Transformation.neutral()):
@@ -216,6 +230,15 @@ class CylinderVolume(Volume):
     def lim_z(self) -> np.ndarray:
         """The height limits"""
         return self._limits[2]
+
+    def is_convex(self) -> bool:
+        """Check whether the cylinder volume is convex."""
+        if self.lim_r[0] != 0:
+            return False
+        elif self.lim_r[0] == 0 and (self.lim_phi[1] - self.lim_phi[0] > np.pi):
+            return False
+        else:
+            return True
 
     @property
     def vol(self) -> float:
@@ -259,7 +282,7 @@ class CylinderVolume(Volume):
 
 class BoxVolume(Volume):
     """
-    A box volume is an expansion in the three-dimensional euclidean space forming a box.
+    A box volume is an expansion in the three-dimensional euclidean space forming a solid box.
     """
 
     def __init__(self, limits: np.ndarray, offset: TransformationLike = Transformation.neutral()):
@@ -285,6 +308,10 @@ class BoxVolume(Volume):
     def lim_z(self) -> np.ndarray:
         """Exposes the limits in z-direction"""
         return self._limits[2]
+
+    def is_convex(self) -> bool:
+        """Check whether the box volume is convex."""
+        return True
 
     @property
     def vol(self) -> float:

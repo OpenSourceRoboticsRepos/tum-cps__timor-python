@@ -13,6 +13,7 @@ import numpy as np
 from pinocchio.visualize import MeshcatVisualizer
 
 from timor import Volume as TimorVolume
+from timor.Volume import BoxVolume, CylinderVolume, SphereVolume
 from timor.utilities import spatial
 from timor.utilities.transformation import Transformation, TransformationLike
 
@@ -318,6 +319,10 @@ class Spatial(ToleranceBase, abc.ABC):
         if not all(tol[0] <= tol[1] for tol in args):
             raise ValueError("Your lower bounds seem to be larger than the upper bounds.")
 
+    @abc.abstractmethod
+    def _get_volume(self, limits: np.ndarray, offset: Transformation = Transformation.neutral()) -> TimorVolume:
+        """Returns a volume object."""
+
     def to_projection(self) -> Dict[str, Tuple[Union[str, np.ndarray], ...]]:
         """
         A dictionary that can be used to specify this tolerance as a tolerated pose projection.
@@ -337,10 +342,8 @@ class Spatial(ToleranceBase, abc.ABC):
 
     def valid(self, desired: TransformationLike, real: TransformationLike) -> bool:
         """Public interface, makes sure child classes only work on (3,) shaped points"""
-        desired, real = map(Transformation, (desired, real))
-        diff = self._projection(desired.inv @ real).round(16)  # Tries to prevent precision errors close to 0
-        return (all(self.stacked[:, 0] - self._rounding_error <= diff)
-                and all(self.stacked[:, 1] + self._rounding_error >= diff))
+        volume = self._get_volume(self.stacked, desired)
+        return volume.contains(real)
 
     def _add_same(self, other: Spatial) -> Spatial:
         """Combine two pose tolerances"""
@@ -453,6 +456,10 @@ class CartesianXYZ(Cartesian):
 
         return super().__add__(other)
 
+    def _get_volume(self, limits: np.ndarray, offset: Transformation = Transformation.neutral()) -> TimorVolume:
+        """Returns a box volume object."""
+        return BoxVolume(limits=self.stacked, offset=offset)
+
     @classmethod
     def default(cls):
         """Returns a CartesianXYZ with default tolerances"""
@@ -522,6 +529,10 @@ class CartesianCylindrical(Cartesian):
 
         return super().__add__(other)
 
+    def _get_volume(self, limits: np.ndarray, offset: Transformation = Transformation.neutral()) -> CylinderVolume:
+        """Returns a cylinder volume object."""
+        return CylinderVolume(limits=self.stacked, offset=offset)
+
     @classmethod
     def default(cls):
         """Returns a CartesianCylindrical with default tolerances"""
@@ -585,6 +596,10 @@ class CartesianSpheric(Cartesian):
             raise ValueError("Theta must be between 0 and pi")
         if not phi_sph[0] >= -np.pi and phi_sph[1] <= np.pi:
             raise ValueError("Phi must be between -pi and pi")
+
+    def _get_volume(self, limits: np.ndarray, offset: Transformation = Transformation.neutral()) -> SphereVolume:
+        """Returns a sphere volume object."""
+        return SphereVolume(limits=self.stacked, offset=offset)
 
     @classmethod
     def default(cls):
@@ -692,6 +707,10 @@ class RotationAxisAngle(Rotation):
             if abs(tolerance) > 1:
                 raise ValueError("Cannot interpret a unit vector element tolerance larger than 1.")
         super().__init__(n_x, n_y, n_z, theta_r)
+
+    def _get_volume(self, limits: np.ndarray, offset: Transformation = Transformation.neutral()) -> TimorVolume:
+        """It does not make sense to get a volume here."""
+        return None
 
     @classmethod
     def default(cls):

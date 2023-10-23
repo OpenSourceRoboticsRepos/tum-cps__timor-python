@@ -1,8 +1,9 @@
 import unittest
 
+import itertools
 import numpy as np
 
-from timor.Volume import BoxVolume, CylinderVolume, SphereVolume
+from timor.Volume import Volume, BoxVolume, CylinderVolume, SphereVolume
 from timor.utilities.transformation import Transformation
 
 
@@ -28,6 +29,7 @@ class TestVolumeProperties(unittest.TestCase):
                                 offset=Transformation.from_rotation(np.array(((1, 0, 0),
                                                                               (0, -1, 0),
                                                                               (0, 0, -1)))))
+
         # initial a sphere, which radius is halved
         self.s_3 = SphereVolume(limits=np.array(((0, 0.5 * self.r_default), (0, np.pi), (-np.pi, np.pi))))
 
@@ -42,6 +44,11 @@ class TestVolumeProperties(unittest.TestCase):
                                   offset=Transformation.from_rotation(np.array(((1, 0, 0),
                                                                                 (0, -1, 0),
                                                                                 (0, 0, -1)))))
+        # initial partial cylinders, which should not be convex
+        self.c_3_4 = CylinderVolume(limits=np.array(((0, self.r_default), (-np.pi, np.pi / 2),
+                                                     (-self.dz_default, self.dz_default))))
+        self.c_2_3 = CylinderVolume(limits=np.array(((0, self.r_default), (-np.pi, np.pi / 3),
+                                                     (-self.dz_default, self.dz_default))))
 
     def test_actual_volume(self):
         """Test the formular of the actual volume"""
@@ -126,6 +133,48 @@ class TestVolumeProperties(unittest.TestCase):
                     self.assertTrue(np.isnan(sample).all())
                     continue
                 self.assertTrue(vol.contains(sample))
+
+    def test_convexity_sampling(self):
+        """Sample-based test of convexity of the volume."""
+        def is_convex_sampling(num_samples: int, intersection: int, volume: Volume) -> bool:
+            """
+            Check whether the volume is convex.
+
+            :param num_samples: The number of uniformly sampled points within the volume.
+            :param intersection: The number of line segments between two points to check.
+            :param volume: The volume to check.
+            :return: True if the volume is convex, False otherwise.
+            """
+            flag = 0
+            samples = []
+            lambda_ = np.linspace(0, 1, intersection)
+            for _ in range(num_samples):
+                samples.append(volume.sample_uniform())
+            s = len(samples)
+
+            for (i, j) in itertools.product(range(s), range(s)):
+                if i < j:
+                    for la in lambda_:
+                        if not volume.contains(samples[i] * la + samples[j] * (1 - la)):
+                            return False
+                        else:
+                            flag += 1
+            if flag == s * (s - 1) / 2 * intersection:
+                return True
+
+        self.assertTrue(is_convex_sampling(10, 10, self.sphere))
+        self.assertTrue(is_convex_sampling(10, 10, self.cylinder))
+        self.assertTrue(is_convex_sampling(10, 10, self.box))
+
+        self.assertTrue(is_convex_sampling(10, 10, self.s_1))
+        self.assertTrue(is_convex_sampling(10, 10, self.s_2))
+        self.assertTrue(is_convex_sampling(10, 10, self.s_3))
+        self.assertTrue(is_convex_sampling(10, 10, self.s_4))
+        self.assertTrue(is_convex_sampling(10, 10, self.c_1))
+        self.assertTrue(is_convex_sampling(10, 10, self.c_2))
+
+        self.assertFalse(is_convex_sampling(10, 10, self.c_3_4))
+        self.assertFalse(is_convex_sampling(10, 10, self.c_2_3))
 
 
 if __name__ == '__main__':
