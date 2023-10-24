@@ -342,8 +342,9 @@ class GA:
             self.fitness_cache[module_ids] = fitness_value
             return fitness_value
 
-        initial_population = self._get_initial_population((run_hp.pop('population_size'), run_hp['num_genes']),
-                                                          run_hp.pop('initial_prob_joint'))
+        initial_population = self._get_initial_population((int(run_hp.pop('population_size')),
+                                                           int(run_hp['num_genes'])),
+                                                          float(run_hp.pop('initial_prob_joint')))
 
         if 'logger' not in ga_kwargs:
             ga_kwargs['logger'] = logging.getLogger()
