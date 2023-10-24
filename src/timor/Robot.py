@@ -1443,7 +1443,7 @@ class PinRobot(RobotBase):
                                  "if fixed joints are provided")
 
         kwargs.setdefault('joint_placement', pin.SE3.Identity())
-        kwargs.setdefault('joint_name', 'Joint_' + ''.join(self.rng.choice(list(string.ascii_letters), 5)))
+        kwargs.setdefault('joint_name', 'Joint_' + ''.join(self._rng.choice(list(string.ascii_letters), 5)))
 
         for eigen_val in ['max_effort', 'max_velocity', 'min_config', 'max_config', 'friction', 'damping']:
             if eigen_val in kwargs:
