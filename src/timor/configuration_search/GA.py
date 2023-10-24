@@ -111,7 +111,7 @@ class GA:
         # Divide the database into different types of modules.
         bases, links, joints, eefs = map(
             lambda sub_db: tuple(sorted(sub_db, key=lambda m: m.id)),
-            module_classification.divide_db_in_types(self.db)
+            module_classification.divide_db_in_types(self.db, strict=False)
         )
         self.base_ids: Tuple[str, ...] = tuple(sorted(m.id for m in bases))
         self.link_ids: Tuple[str, ...] = tuple(sorted(m.id for m in links))
