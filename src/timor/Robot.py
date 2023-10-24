@@ -85,13 +85,17 @@ class RobotBase(abc.ABC):
                  *,
                  name: str,
                  home_configuration: np.ndarray = None,
-                 base_placement: Optional[TransformationLike] = None
+                 base_placement: Optional[TransformationLike] = None,
+                 rng: Optional[np.random.Generator] = None
                  ):
         """
         RobotBase Constructor
 
         :param home_configuration: Home configuration of the robot (default pin.neutral)
         :param base_placement: Home configuration of the robot (default pin.neutral)
+        :param rng: Optionally, a numpy random number generator to use for anything randomized happening with this
+            robot can be provided. This rng will be the default, but can be overridden by users explicitly desiring to
+            use another one at times.
         """
         self._name: str = name
         if home_configuration is None:
@@ -106,6 +110,8 @@ class RobotBase(abc.ABC):
             self.move(base_placement)
         else:
             self._base_placement = Transformation.neutral()
+
+        self._rng: np.random.Generator = np.random.default_rng() if rng is None else rng
 
     # ---------- Static- and Classmethods ----------
     @classmethod
@@ -375,7 +381,7 @@ class RobotBase(abc.ABC):
 
         previous_config = self.configuration
         if q_init is None:
-            q_start = self.random_configuration()
+            q_start = self.random_configuration(rng=self._rng)
         else:
             q_start = q_init
 
@@ -400,7 +406,7 @@ class RobotBase(abc.ABC):
             """
             if not kwargs.get("allow_random_restart", True) or iter_left <= 0:
                 return lowest_cost.q, False
-            new_init = self.random_configuration()
+            new_init = self.random_configuration(rng=self._rng)
             if 'joint_mask' in kwargs:
                 inverted_mask = ~kwargs['joint_mask'].astype(bool)
                 new_init[inverted_mask] = q_init[inverted_mask]
@@ -451,10 +457,10 @@ class RobotBase(abc.ABC):
         """
         Generates a random configuration.
 
-        :param rng: Random number generator to use. If not given, this method uses the numpy default.
+        :param rng: Random number generator to use. If not given, this method uses the robot default rng.
         """
         if rng is None:
-            rng = np.random.default_rng()
+            rng = self._rng
         lower = np.maximum(self.joint_limits[0, :], -2 * np.pi)
         upper = np.minimum(self.joint_limits[1, :], 2 * np.pi)
         return (upper - lower) * rng.random(self.njoints) + lower
@@ -1437,7 +1443,7 @@ class PinRobot(RobotBase):
                                  "if fixed joints are provided")
 
         kwargs.setdefault('joint_placement', pin.SE3.Identity())
-        kwargs.setdefault('joint_name', 'Joint_' + ''.join(np.random.choice(list(string.ascii_letters), 5)))
+        kwargs.setdefault('joint_name', 'Joint_' + ''.join(self.rng.choice(list(string.ascii_letters), 5)))
 
         for eigen_val in ['max_effort', 'max_velocity', 'min_config', 'max_config', 'friction', 'damping']:
             if eigen_val in kwargs:

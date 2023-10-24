@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 import inspect
-from typing import Dict, List, Optional, Sequence, Tuple, Union
+from typing import Collection, Dict, List, Optional, Sequence, Tuple
 
 import meshcat.geometry
 import numpy as np
@@ -459,8 +459,8 @@ class Follow(GoalWithDuration):
     def __init__(self,
                  ID: str,
                  trajectory: Trajectory,
-                 external_forces: Optional[Union[Sequence[float], float]] = None,
-                 external_torques: Optional[Union[Sequence[float], float]] = None,
+                 external_forces: Optional[Collection[Collection[float]]] = None,
+                 external_torques: Optional[Collection[Collection[float]]] = None,
                  force_torque_reference_frame: str = 'world',
                  constraints: Sequence[Constraints.ConstraintBase] = None,):
         """
