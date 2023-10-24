@@ -45,7 +45,10 @@ class JSONable_mixin:
         filepath = map2path(filepath)
         with filepath.open('r') as f:
             content = json.load(f)
-        package_dir = cls._deduce_package_dir(filepath, content)
+        if 'package_dir' in kwargs:
+            package_dir = kwargs['package_dir']
+        else:
+            package_dir = cls._deduce_package_dir(filepath, content)
 
         # Replace relative paths in content "file" fields with absolute paths
         find_key("file", content, lambda f: str(package_dir.joinpath(f)))
