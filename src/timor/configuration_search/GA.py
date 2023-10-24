@@ -226,11 +226,15 @@ class GA:
 
             if checkmark_successful:
                 for goal in task.goals:
-                    if not isinstance(goal, Goals.At):
+                    if not isinstance(goal, (Goals.At, Goals.Follow)):
                         continue
-                    _, suc = assembly.robot.ik(goal.goal_pose, task=task, max_iter=1000)
+                    poses = [goal.goal_pose] if isinstance(goal, Goals.At) else goal.trajectory.pose
+                    suc = True
+                    for pose in poses:
+                        _, suc_goal = assembly.robot.ik(pose, task=task, max_iter=1000)
+                        suc = suc and suc_goal
                     if suc:
-                        place_billboard(viz, text='🗸', name=goal.id, placement=goal.goal_pose.nominal,
+                        place_billboard(viz, text='🗸', name=goal.id, placement=poses[0].nominal,
                                         text_color='green', background_color='transparent', scale=.3)
 
             if save_at is not None:
