@@ -443,7 +443,7 @@ class RobotBase(abc.ABC):
             success = False
         elif success and kwargs.get('check_static_torques', False):
             success = self.tau_in_torque_limits(self.static_torque(q_sol))
-        elif success and kwargs.get('termination_constraint', lambda *args: True)(self, q_sol):
+        elif success and not kwargs.get('termination_constraint', lambda *args: True)(self, q_sol):
             success = False
             logging.debug("Termination constraint was not fulfilled")
 
