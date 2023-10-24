@@ -321,6 +321,7 @@ class RobotBase(abc.ABC):
     def ik(self,
            eef_pose: ToleratedPose,
            q_init: np.ndarray = None,
+           termination_constraint: Callable[[RobotBase, np.ndarray], bool] = None,
            **kwargs) -> Tuple[np.ndarray, bool]:
         """
         Calculate an inverse kinematics with this robot.
@@ -328,9 +329,11 @@ class RobotBase(abc.ABC):
         :param eef_pose: The desired 4x4 placement of the end effector
         :param q_init: The joint configuration to start with. If not given, will start the iterative optimization at the
             current configuration
+        :param termination_constraint: If provided, this function will not terminate succesfully unless this constraint
+            is true. It expects to be called with the robot and the current configuration.
         :return: A tuple of (q_solution, success [boolean])
         """
-        return self.ik_scipy(eef_pose, q_init, **kwargs)
+        return self.ik_scipy(eef_pose, q_init, termination_constraint, **kwargs)
 
     def ik_scipy(self,
                  eef_pose: ToleratedPose,
@@ -440,6 +443,9 @@ class RobotBase(abc.ABC):
             success = False
         elif success and kwargs.get('check_static_torques', False):
             success = self.tau_in_torque_limits(self.static_torque(q_sol))
+        elif success and kwargs.get('termination_constraint', lambda *args: True)(self, q_sol):
+            success = False
+            logging.debug("Termination constraint was not fulfilled")
 
         logging.debug("Scipy IK ends with message: %s", sol.message)
         if not success:
@@ -891,6 +897,8 @@ class PinRobot(RobotBase):
             * ignore_self_collision: If True, the IK will ignore self-collisions
             * check_static_torques: If True, the IK will check if the torques are within the static torque limits. If
               not so, the IK will restart from a random configuration as long as max_iter allows.
+            * termination_constraint: Callable that takes the robot and the current configuration and returns True if
+                everything is fine. As long as it is false, the numeric IK will continue.
 
         :return: A tuple of q_solution [np.ndarray], success [boolean]
         """
@@ -929,6 +937,8 @@ class PinRobot(RobotBase):
         success = True
         closest_translation = kwargs.get('closest_translation_q', IntermediateIkResult(q, -np.inf))
 
+        constraints_valid = kwargs.get('termination_constraint', lambda *args: True)
+
         def random_restart(iter_left: int) -> Tuple[np.ndarray, bool]:
             """
             Evaluate a random restart given the number of iterations left and whether restarts are allowed.
@@ -944,7 +954,7 @@ class PinRobot(RobotBase):
                 new_init[inverted_mask] = q_init[inverted_mask]
             return self.ik_jacobian(eef_pose, new_init, gain, damp, iter_left, kind, **kwargs)
 
-        while not eef_pose.valid(self.fk(q)):
+        while not (eef_pose.valid(self.fk(q)) and constraints_valid(self, q)):
             joint_current = self.data.oMi[joint_idx_pin]
             diff = joint_current.actInv(joint_desired)
             error_twist = pin.log(diff).vector
