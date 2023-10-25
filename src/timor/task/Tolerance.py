@@ -456,14 +456,14 @@ class CartesianXYZ(Cartesian):
 
         return super().__add__(other)
 
-    def _get_volume(self, limits: np.ndarray, offset: Transformation = Transformation.neutral()) -> TimorVolume:
-        """Returns a box volume object."""
-        return BoxVolume(limits=self.stacked, offset=offset)
-
     @classmethod
     def default(cls):
         """Returns a CartesianXYZ with default tolerances"""
         return cls(*[[-1e-3, 1e-3]] * 3)
+
+    def _get_volume(self, limits: np.ndarray, offset: Transformation = Transformation.neutral()) -> TimorVolume:
+        """Returns a box volume object."""
+        return BoxVolume(limits=self.stacked, offset=offset)
 
     def _projection(self, nominal: Transformation) -> np.ndarray:
         """CartesianXYZ works in default cartesian coordinates"""

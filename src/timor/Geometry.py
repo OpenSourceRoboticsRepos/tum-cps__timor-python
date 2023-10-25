@@ -396,7 +396,7 @@ class Cylinder(Geometry):
 class Sphere(Geometry):
     """A simple geometry with a full sphere."""
 
-    # parameter_names: Tuple[str] = ('r',)
+    parameter_names: Tuple[str] = ('r',)
     type: GeometryType = GeometryType.SPHERE
 
     @property
