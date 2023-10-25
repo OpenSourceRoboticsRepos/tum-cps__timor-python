@@ -57,7 +57,7 @@ class Volume(abc.ABC):
     @property
     @abc.abstractmethod
     def is_convex(self) -> bool_:
-        """Check whether the volume is convex."""
+        """Determines whether the volume is convex by checking different combinations of lower and upper limits."""
 
     def contains(self, r_point: Union[Sequence[float], Transformation]) -> bool_:
         """Check whether a given point (3,) locates within the volume"""
@@ -100,7 +100,7 @@ class Volume(abc.ABC):
 
 class SphereVolume(Volume):
     """
-    A spherical volume is an expansion in the three-dimensional euclidean space forming a solid or hollow sphere.
+    A spherical volume is an expansion in the three-dimensional euclidean space forming a fully/partially filled sphere.
     """
 
     def __init__(self, limits: np.ndarray, offset: TransformationLike = Transformation.neutral()):

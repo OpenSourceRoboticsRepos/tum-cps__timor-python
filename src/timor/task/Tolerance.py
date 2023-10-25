@@ -4,7 +4,7 @@ import abc
 import itertools
 import logging
 import re
-from typing import Collection, Dict, List, Optional, Set, Tuple, Union
+from typing import Collection, Dict, List, Optional, Set, Tuple, Type, Union
 import uuid
 from warnings import warn
 
@@ -312,6 +312,8 @@ class Spatial(ToleranceBase, abc.ABC):
     _max_possible: np.ndarray  # Tolerance lower and upper boundaries
     _rounding_error: float = 1e-12  # Valid rounding error for numerical stability
 
+    CorrespondingVolumeType: Type[TimorVolume] = NotImplemented
+
     def __init__(self, *args):
         """Sanity checks"""
         if not all(tol.shape == (2,) for tol in args):
@@ -319,9 +321,17 @@ class Spatial(ToleranceBase, abc.ABC):
         if not all(tol[0] <= tol[1] for tol in args):
             raise ValueError("Your lower bounds seem to be larger than the upper bounds.")
 
-    @abc.abstractmethod
     def _get_volume(self, limits: np.ndarray, offset: Transformation = Transformation.neutral()) -> TimorVolume:
-        """Returns a volume object."""
+        """
+        Returns an internal representation of a volume object, described by limits and offsets.
+
+        :param limits: The limits of the volume, as a 3x2 array.
+        :param offset: An optional transformation that is applied to the volume to adjust its position and orientation.
+        :return: An internal representation of the volume.
+        """
+        if self.CorrespondingVolumeType is NotImplemented:
+            raise NotImplementedError("Derived tolerance classes must specify CorrespondingVolumeType.")
+        return self.CorrespondingVolumeType(limits=self.stacked, offset=offset)
 
     def to_projection(self) -> Dict[str, Tuple[Union[str, np.ndarray], ...]]:
         """
@@ -342,8 +352,8 @@ class Spatial(ToleranceBase, abc.ABC):
 
     def valid(self, desired: TransformationLike, real: TransformationLike) -> bool:
         """Public interface, makes sure child classes only work on (3,) shaped points"""
-        volume = self._get_volume(self.stacked, desired)
-        return volume.contains(real)
+        desired, real = map(Transformation, (desired, real))
+        return self._get_volume(self.stacked, desired).contains(real)
 
     def _add_same(self, other: Spatial) -> Spatial:
         """Combine two pose tolerances"""
@@ -430,6 +440,8 @@ class Cartesian(Spatial, abc.ABC):
 class CartesianXYZ(Cartesian):
     """Axis-aligned cartesian tolerance."""
 
+    CorrespondingVolumeType = BoxVolume
+
     def __init__(self,
                  x: Union[List[float], Tuple[float, float], np.ndarray],
                  y: Union[List[float], Tuple[float, float], np.ndarray],
@@ -460,10 +472,6 @@ class CartesianXYZ(Cartesian):
     def default(cls):
         """Returns a CartesianXYZ with default tolerances"""
         return cls(*[[-1e-3, 1e-3]] * 3)
-
-    def _get_volume(self, limits: np.ndarray, offset: Transformation = Transformation.neutral()) -> TimorVolume:
-        """Returns a box volume object."""
-        return BoxVolume(limits=self.stacked, offset=offset)
 
     def _projection(self, nominal: Transformation) -> np.ndarray:
         """CartesianXYZ works in default cartesian coordinates"""
@@ -497,6 +505,8 @@ class CartesianCylindrical(Cartesian):
     _max_possible = np.array(
         [[0, np.inf], [-np.pi, np.pi], [-np.inf, np.inf]]
     )
+
+    CorrespondingVolumeType = CylinderVolume
 
     def __init__(self,
                  r: Union[List[float], Tuple[float, float], np.ndarray],
@@ -578,6 +588,8 @@ class CartesianSpheric(Cartesian):
         [[0, np.inf], [-np.pi, np.pi], [-np.pi, np.pi]]
     )
 
+    CorrespondingVolumeType = SphereVolume
+
     def __init__(self,
                  r: Union[List[float], Tuple[float, float], np.ndarray],
                  theta: Union[List[float], Tuple[float, float], np.ndarray] = (0, np.pi),
@@ -596,10 +608,6 @@ class CartesianSpheric(Cartesian):
             raise ValueError("Theta must be between 0 and pi")
         if not phi_sph[0] >= -np.pi and phi_sph[1] <= np.pi:
             raise ValueError("Phi must be between -pi and pi")
-
-    def _get_volume(self, limits: np.ndarray, offset: Transformation = Transformation.neutral()) -> SphereVolume:
-        """Returns a sphere volume object."""
-        return SphereVolume(limits=self.stacked, offset=offset)
 
     @classmethod
     def default(cls):
@@ -709,8 +717,14 @@ class RotationAxisAngle(Rotation):
         super().__init__(n_x, n_y, n_z, theta_r)
 
     def _get_volume(self, limits: np.ndarray, offset: Transformation = Transformation.neutral()) -> TimorVolume:
-        """It does not make sense to get a volume here."""
-        return None
+        """
+        It does not make sense to obtain a spatial volume from an axis-angle rotation representation from here.
+
+        Axis-angle representation is a description of a rotation in 3D space. It does not represent a volume
+        in the spatial sense, but rather a range of possible rotations. Hence, we cannot obtain a typical volume
+        for a rotation tolerance defined in the axis-angle representation through a direct conversion.
+        """
+        raise AttributeError("Cannot obtain a spatial volume from an axis-angle rotation representation.")
 
     @classmethod
     def default(cls):

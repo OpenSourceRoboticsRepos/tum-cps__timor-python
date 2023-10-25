@@ -179,7 +179,12 @@ class Geometry(abc.ABC, JSONable_mixin):
     @property
     @abc.abstractmethod
     def _get_volume(self) -> Volume:
-        """Returns a volume object."""
+        """
+        Obtain a volume representation of the tolerance.
+
+        The volume returned serves as a concrete and computationally tangible representation that can be used for
+        various geometric operations, comparisons, or visualizations.
+        """
 
     @classmethod
     def from_pin_geometry(cls, geo: pin.GeometryObject) -> Geometry:
@@ -245,7 +250,7 @@ class Geometry(abc.ABC, JSONable_mixin):
 
     @property
     def volume(self) -> float:
-        """Returns the volume of the box"""
+        """Returns the actual scalar volume of the box"""
         return self._get_volume.vol
 
     @abc.abstractmethod
@@ -278,7 +283,7 @@ class Box(Geometry):
 
     @property
     def _get_volume(self) -> BoxVolume:
-        """Returns a box volume"""
+        """Returns a box volume instance."""
         return BoxVolume(limits=np.array(((-self.x / 2, self.x / 2),
                                           (-self.y / 2, self.y / 2),
                                           (-self.z / 2, self.z / 2))))
@@ -339,7 +344,7 @@ class Cylinder(Geometry):
 
     @property
     def _get_volume(self) -> CylinderVolume:
-        """Returns a cylinder volume"""
+        """Returns a cylinder volume instance."""
         return CylinderVolume(limits=np.array(((0, self.r), (-np.pi, np.pi), (-self.z / 2, self.z / 2))))
 
     @classmethod
@@ -401,7 +406,7 @@ class Sphere(Geometry):
 
     @property
     def _get_volume(self) -> SphereVolume:
-        """Returns a sphere volume"""
+        """Returns a sphere volume instance."""
         return SphereVolume(limits=np.array(((0, self.r), (0, np.pi), (-np.pi, np.pi))))
 
     @classmethod
@@ -450,8 +455,18 @@ class Mesh(Geometry):
 
     @property
     def _get_volume(self):
-        """No need to calculate volume for meshes."""
-        return None
+        """
+        Direct volume extraction from a mesh is not supported here.
+
+        Meshes represent geometries using a set of triangles, and while they provide a surface-level representation
+        of a shape, they do not inherently describe its inner volume and often require the mesh to be closed and
+        manifold. Moreover, certain ambiguities in mesh structures, like non-manifold edges and self-intersections,
+        can complicate volume extraction.
+
+        Given these complexities and inaccuracies, this property raises an exception to indicate that volume extraction
+        from a mesh, in this context, is not supported.
+        """
+        return AttributeError("Direct volume extraction from a mesh is not supported here.")
 
     @classmethod
     def from_hppfcl(cls, fcl: hppfcl.CollisionObject) -> Geometry:
