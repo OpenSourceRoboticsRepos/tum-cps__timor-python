@@ -18,6 +18,7 @@ import scipy.optimize as optimize
 
 from timor.task.Obstacle import Obstacle
 from timor.utilities import logging, spatial
+from timor.utilities.configurations import SAFETY_MARGIN_COLLISION
 from timor.utilities.dtypes import IntermediateIkResult, float2array
 from timor.utilities.tolerated_pose import ToleratedPose
 from timor.utilities.transformation import Transformation, TransformationLike
@@ -179,11 +180,13 @@ class RobotBase(abc.ABC):
 
     # ---------- Abstract Methods ----------
     @abc.abstractmethod
-    def collisions(self, task: 'Task.Task') -> List[Tuple[RobotBase, Obstacle]]:  # noqa: F821
+    def collisions(self, task: 'Task.Task',  # noqa: F821
+                   safety_margin: float = SAFETY_MARGIN_COLLISION) -> List[Tuple[RobotBase, Obstacle]]:
         """
         Returns all collisions that appear between the robot and itself or obstacles in the task.
 
         :param task: The task to check for collisions
+        :param safety_margin: The safety margin is a padding added to all obstacles to increase needed separation.
         :return: A list of tuples (robot, obstacle) for robot an obstacle in collision
         """
 
@@ -197,13 +200,14 @@ class RobotBase(abc.ABC):
         """
 
     @abc.abstractmethod
-    def has_collisions(self, task: 'Task.Task') -> bool:  # noqa: F821
+    def has_collisions(self, task: 'Task.Task', safety_margin: float = SAFETY_MARGIN_COLLISION) -> bool:  # noqa: F821
         """
         Returns true if there is at least one collision in the task or one self-collision.
 
         Faster than self.collisions in case of collision, as this method breaks as soon as the first one is detected.
 
         :param task: The task the robot is in.
+        :param safety_margin: The safety margin is a padding added to all obstacles to increase needed separation.
         :return: Boolean indicator whether there are any collisions.
         """
 
@@ -931,7 +935,11 @@ class PinRobot(RobotBase):
             J = pin.computeJointJacobian(self.model, self.data, q, joint_idx_pin)
             try:
                 if kind == 'damped_ls_inverse':
-                    q_dot = np.linalg.lstsq(J, error_twist, rcond=damp)[0]  # Damped least squares
+                    try:
+                        q_dot = np.linalg.lstsq(J, error_twist, rcond=damp)[0]  # Damped least squares
+                    except SystemError as exe:
+                        logging.warning(exe)
+                        return random_restart(max_iter - i)
                 else:
                     J_inv = inv(J)  # Analytical Jacobian "pseudo inverse" (or transpose)
                     q_dot = J_inv.dot(gain).dot(error_twist)
@@ -948,8 +956,8 @@ class PinRobot(RobotBase):
             # Keep joint angles (for revolute joints) in interval (-2pi, 2pi)
             q[rot_joint_mask] = q[rot_joint_mask] % (2 * np.pi) - sign_preserve[rot_joint_mask]
 
-            if np.inf in q:
-                logging.debug(f"Jacobian ik break due to q approaching inf after {i} iter. Trying again.")
+            if any(bad_val in q for bad_val in [np.nan, np.inf, -np.inf]):
+                logging.debug(f"Jacobian ik break due to bad q: {q} after {i} iter. Trying again.")
                 kwargs['closest_translation_q'] = closest_translation
                 return random_restart(max_iter - i)
             if i >= max_iter:
@@ -1107,7 +1115,8 @@ class PinRobot(RobotBase):
 
     def __check_collisions(self,
                            task: 'Task.Task',  # noqa: F821
-                           return_at_first: bool
+                           return_at_first: bool,
+                           safety_margin: float = SAFETY_MARGIN_COLLISION
                            ) -> Union[bool, List[Tuple[RobotBase, Union[RobotBase, Obstacle]]]]:
         """
         Checks all collision pairs or all collisions pairs until the first colliding one is found.
@@ -1115,10 +1124,13 @@ class PinRobot(RobotBase):
         :param task: The task to check for collisions
         :param return_at_first: If true, this function behaves like a "has_collision". If false, it behaves like a
             "get_all_collisions" function.
+        :param safety_margin: The safety margin is a padding added to all obstacles to increase needed separation to be
+            considered collision free. In the same units as the collision objects (default and suggested in meters).
         :return: Bool if return_at_first is true, otherwise a list of all colliding pairs.
         """
         collisions: List[Tuple[RobotBase, Union[RobotBase, Obstacle]]] = list()
         request = CollisionRequest()
+        request.security_margin = safety_margin
         result = CollisionResult()
 
         if self.has_self_collision():
@@ -1135,6 +1147,7 @@ class PinRobot(RobotBase):
                 if collide(robot_geometry, omg3f, geometry, t3f, request, result):
                     if return_at_first:
                         return True
+                    result.clear()
                     collisions.append((self, obstacle))
                     break  # Next obstacle
         if return_at_first:
@@ -1142,24 +1155,27 @@ class PinRobot(RobotBase):
         return collisions
 
     def collisions(self,
-                   task: 'Task.Task'  # noqa: F821
+                   task: 'Task.Task',  # noqa: F821
+                   safety_margin: float = SAFETY_MARGIN_COLLISION
                    ) -> List[Tuple[RobotBase, Union[RobotBase, Obstacle]]]:
         """
         Returns all collisions that appear between the robot and itself or obstacles in the task.
 
         :param task: The task to check for collisions
+        :param safety_margin: The safety margin is a padding added to all obstacles to increase needed separation.
         :return: A list of tuples (robot, obstacle) for robot an obstacle in collision
         """
-        return self.__check_collisions(task, return_at_first=False)
+        return self.__check_collisions(task, return_at_first=False, safety_margin=safety_margin)
 
-    def has_collisions(self, task: 'Task.Task') -> bool:  # noqa: F821
+    def has_collisions(self, task: 'Task.Task', safety_margin: float = SAFETY_MARGIN_COLLISION) -> bool:  # noqa: F821
         """
         Returns true if there is at least one collision in the task or one self-collision.
 
         :param task: The task the robot is in.
+        :param safety_margin: The safety margin is a padding added to all obstacles to increase needed separation.
         :return: Boolean indicator whether there are any collisions.
         """
-        return self.__check_collisions(task, return_at_first=True)
+        return self.__check_collisions(task, return_at_first=True, safety_margin=safety_margin)
 
     def has_self_collision(self, q: np.ndarray = None) -> bool:
         """

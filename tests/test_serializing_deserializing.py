@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import pickle
 import random
+import shutil
 import string
 import tempfile
 import unittest
@@ -19,6 +20,7 @@ from timor.Geometry import Mesh
 from timor.Module import ModuleAssembly, ModulesDB
 from timor.task import Constraints, CostFunctions, Obstacle, Solution, Task, Tolerance
 from timor.utilities import file_locations, json_serialization_formatting, prebuilt_robots, logging
+from timor.utilities.asset_handling import find_key
 from timor.utilities.dtypes import randomly
 from timor.utilities.file_locations import schema_dir
 from timor.utilities.prebuilt_robots import random_assembly
@@ -266,6 +268,39 @@ class SerializationTests(unittest.TestCase):
                 new_db = ModulesDB.from_json_file(db_file)
                 # self.assertTrue(equivalent_set(db, new_db, equivalent_module))  # Other filepath -> not same geometry
 
+            # Test db caching by name
+            self.assertIs(db, ModulesDB.from_name(db.name, reload=False))
+            db_tmp = ModulesDB.from_name(db.name)
+            self.assertIsNot(db, db_tmp)
+
+            # Test different package dir - move from tmp_dir/original/db.name/... to tmp_dir/...
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                tmp_dir = Path(tmp_dir)
+                tmp_dir.joinpath(f'original/{db.name}').mkdir(parents=True)
+                db.to_json_file(tmp_dir.joinpath(f'original/{db.name}/modules.json'), handle_missing_assets='copy')
+                db2 = ModulesDB.from_json_file(tmp_dir.joinpath(f'original/{db.name}/modules.json'))
+                db2.to_json_file(tmp_dir.joinpath(f'original/{db.name}/modules.json'),
+                                 new_package_dir=tmp_dir, handle_missing_assets='copy')
+                with open(tmp_dir.joinpath(f'original/{db.name}/modules.json')) as json_file:
+                    db2_data = json.load(json_file)
+                files, _ = find_key('file', db2_data)
+                for f in files:  # Make sure exist relative to new package dir not modules file
+                    self.assertFalse(tmp_dir.joinpath(f'original/{db.name}').joinpath(f).is_file())
+                    self.assertTrue(tmp_dir.joinpath(f).is_file())
+
+                # Load from new file fails as package dir != modules.json location
+                with self.assertRaises(FileNotFoundError):
+                    _ = ModulesDB.from_json_file(tmp_dir.joinpath(f'original/{db.name}/modules.json'))
+                # Manually copy modules.json to new package dir - now should work
+                shutil.copy(tmp_dir.joinpath(f'original/{db.name}/modules.json'), tmp_dir.joinpath('modules.json'))
+                db3 = ModulesDB.from_json_file(tmp_dir.joinpath('modules.json'))
+                self.assertIsNotNone(db3)
+                with open(tmp_dir.joinpath('modules.json')) as json_file:
+                    db3_data = json.load(json_file)
+                files, _ = find_key('file', db3_data)
+                for f in files:
+                    self.assertTrue(tmp_dir.joinpath(f).is_file())
+
     def test_assembly_to_serialized(self):
         """Tests both, assembly to pickle and to json"""
         for db_name in ('IMPROV', 'PROMODULAR', 'modrob-gen2'):
@@ -305,6 +340,10 @@ class SerializationTests(unittest.TestCase):
                 pin_geometry_models_structurally_equal(robot.collision, reconstructed_robot.collision)
                 pin_geometry_models_functionally_equal(robot, reconstructed_robot)
 
+                # Test db caching by name
+                for assembly in {reconstructed_assembly, reconstructed_pickle}:
+                    self.assertIs(db, assembly.db)
+
     def test_assembly_to_urdf(self):
         db = ModulesDB.from_name('IMPROV')
         for _ in range(5):
@@ -335,7 +374,7 @@ class SerializationTests(unittest.TestCase):
         with self.assertRaises(KeyError):
             Constraints.ConstraintBase.from_json_data({"no-type": "really no type information"})
 
-        with self.assertRaises(NotImplementedError):
+        with self.assertRaises(AttributeError):
             Constraints.ConstraintBase.from_json_data({"type": "thisIsARatherUnlikelyTypeStringToEverExist"})
 
         with self.assertRaises(ValueError):
@@ -412,6 +451,10 @@ class SerializationTests(unittest.TestCase):
         self.assertIsNotNone(pickle.dumps(solution_dict))
         _, validator = get_schema_validator(schema_dir.joinpath("SolutionSchema.json"))
         deserialized_sol = Solution.SolutionBase.from_json_data(solution_dict, {task.id: task})
+        deserialized_sol_recycle_db = Solution.SolutionBase.from_json_data(solution_dict, {task.id: task},
+                                                                           reload_module_DB=False)
+        self.assertIsNot(solution.module_assembly.db, deserialized_sol.module_assembly.db)
+        self.assertIs(deserialized_sol.module_assembly.db, deserialized_sol_recycle_db.module_assembly.db)
         deepcopy_sol = deepcopy(solution)
         pickle_sol = pickle.loads(pickle.dumps(solution))
 
@@ -435,6 +478,7 @@ class SerializationTests(unittest.TestCase):
             self.assertEqual(solution.cost, sol.cost)
             self.assertEqual(solution.trajectory, sol.trajectory)
             self.assertEqual(solution.header, sol.header)
+            self.assertIsNot(solution.module_assembly.db, sol.module_assembly.db)  # By default dbs should not be shared
 
         with tempfile.NamedTemporaryFile(mode="w+") as t:
             json.dump({"test": "json_validator"}, t)
