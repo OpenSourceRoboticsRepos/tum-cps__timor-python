@@ -459,8 +459,8 @@ class Follow(GoalWithDuration):
     def __init__(self,
                  ID: str,
                  trajectory: Trajectory,
-                 external_forces: Optional[Collection[Collection[float]]] = None,
-                 external_torques: Optional[Collection[Collection[float]]] = None,
+                 external_forces: Optional[Collection[float]] = None,
+                 external_torques: Optional[Collection[float]] = None,
                  force_torque_reference_frame: str = 'world',
                  constraints: Sequence[Constraints.ConstraintBase] = None,):
         """
@@ -468,7 +468,8 @@ class Follow(GoalWithDuration):
 
         :param ID: The goal ID
         :param trajectory: The trajectory to follow (a sequence of desired poses)
-        :param external_forces: The external forces to be applied to the robot
+        :param external_forces: An external force to be applied to the robot during execution of the goal
+        :param external_torques: An external torque to be applied to the robot during execution of the goal
         :param force_torque_reference_frame: The reference frame in which forces/torques are expressed
         :param constraints: Goal-level constraints
         """
@@ -481,13 +482,21 @@ class Follow(GoalWithDuration):
         super().__init__(ID=ID, duration=duration, constraints=constraints)
         self._trajectory: Trajectory = trajectory
         if external_forces is None:
-            external_forces = np.zeros((len(trajectory), 3))
+            external_forces = np.zeros((3,))
+        else:
+            external_forces = np.asarray(external_forces).squeeze()
+            if not external_forces.shape == (3,):
+                raise ValueError("External forces must be a 3D vector (a single, constant force).")
         if external_torques is None:
-            external_torques = np.zeros((len(trajectory), 3))
+            external_torques = np.zeros((3,))
+        else:
+            external_torques = np.asarray(external_torques).squeeze()
+            if not external_torques.shape == (3,):
+                raise ValueError("External torques must be a 3D vector (a single, constant torque).")
         if force_torque_reference_frame != "world":
             raise NotImplementedError("Follow goal is still experimental. world is the only supported reference frame")
-        self._external_forces: np.ndarray = np.asarray(external_forces)
-        self._external_torques: np.ndarray = np.asarray(external_torques)
+        self._external_forces: np.ndarray = external_forces
+        self._external_torques: np.ndarray = external_torques
         self.force_torque_reference_frame: Optional[str] = force_torque_reference_frame
 
     @property

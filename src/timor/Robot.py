@@ -974,7 +974,7 @@ class PinRobot(RobotBase):
                 else:
                     J_inv = inv(J)  # Analytical Jacobian "pseudo inverse" (or transpose)
                     q_dot = J_inv.dot(gain).dot(error_twist)
-            except np.linalg.LinAlgError:
+            except (np.linalg.LinAlgError, SystemError):
                 logging.debug(f"Jacobian ik break due to singularity after {i} iter for q={q}. Trying again.")
                 kwargs['closest_translation_q'] = closest_translation
                 return random_restart(max_iter - i)
