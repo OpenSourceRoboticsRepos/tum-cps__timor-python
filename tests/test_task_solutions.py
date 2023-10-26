@@ -377,13 +377,13 @@ class TestSolution(unittest.TestCase):
         self.assertTrue(solution.valid)
 
         # Add high external force
-        follow_goal_with_constraint._external_forces = self.rng.random((len_desired, 3)) * 1000
+        follow_goal_with_constraint._external_forces = self.rng.random((3,)) * 1000
         solution = SolutionTrajectory(trajectory, {'taskID': task.id}, task, assembly, QDist())
         self.assertFalse(solution.valid)
-        follow_goal_with_constraint._external_forces = np.zeros((len_desired, 3))  # reset
+        follow_goal_with_constraint._external_forces = np.zeros((3,))  # reset
 
         # Add high external torques
-        follow_goal_with_constraint._external_torques = self.rng.random((len_desired, 3)) * 1000
+        follow_goal_with_constraint._external_torques = self.rng.random((3,)) * 1000
         solution = SolutionTrajectory(trajectory, {'taskID': task.id}, task, assembly, QDist())
         self.assertFalse(solution.valid)
 
