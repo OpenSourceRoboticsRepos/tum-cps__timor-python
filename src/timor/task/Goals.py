@@ -512,31 +512,32 @@ class Follow(GoalWithDuration):
     @classmethod
     def from_json_data(cls, d: Dict[str, any], *args, **kwargs):
         """Loads the Follow goal from a dictionary description."""
-        trajectory_data = d.pop('trajectory')
-        forces = trajectory_data.pop('force', None)
-        torques = trajectory_data.pop('torque', None)
-        frame = trajectory_data.pop('forceTorqueReferenceFrame', "world")
         return cls(
             ID=d['ID'],
-            trajectory=Trajectory.from_json_data(trajectory_data),
-            external_forces=forces,
-            external_torques=torques,
-            force_torque_reference_frame=frame,
+            trajectory=Trajectory.from_json_data(d['trajectory']),
+            external_forces=d.get('externalForce', None),
+            external_torques=d.get('externalTorque', None),
+            force_torque_reference_frame=d.get('forceTorqueReferenceFrame', 'world'),
             constraints=[Constraints.ConstraintBase.from_json_data(c) for c in d.get('constraints', [])]
         )
 
     def to_json_data(self) -> Dict[str, any]:
         """Dumps the Follow goal to a dictionary description."""
-        trajectory = self.trajectory.to_json_data()
-        trajectory['force'] = self._external_forces.tolist()
-        trajectory['torque'] = self._external_torques.tolist()
-        trajectory['forceTorqueReferenceFrame'] = self.force_torque_reference_frame
-        return {
+        data = {
             'ID': self.id,
             'type': 'follow',
-            'trajectory': trajectory,
+            'trajectory': self.trajectory.to_json_data(),
             'constraints': self._constraints_serialized()
         }
+        if self._external_forces.any():
+            data['externalForce'] = self._external_forces.tolist()
+            data['forceTorqueReferenceFrame'] = self.force_torque_reference_frame
+        if self._external_torques.any():
+            data['externalTorque'] = self._external_torques.tolist()
+            data['forceTorqueReferenceFrame'] = self.force_torque_reference_frame
+        if 'goal2time' in data['trajectory']:  # Not supported or needed by follow goals
+            del data['trajectory']['goal2time']
+        return data
 
     def visualize(self, viz: MeshcatVisualizer, *,
                   scale: float = .33,
