@@ -126,6 +126,7 @@ If you want to cite Timor for your academic research, please use the following b
 }
 
 
+
 Authors and acknowledgment
 --------------------------
 Timor was developed at the chair of robotics, artificial intelligence and embedded systems at TU Munich.
