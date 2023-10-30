@@ -3,7 +3,6 @@ import itertools
 import math
 from typing import Sequence, Union
 
-from numpy import bool_
 import numpy as np
 
 from timor.utilities import spatial
@@ -56,10 +55,10 @@ class Volume(abc.ABC):
 
     @property
     @abc.abstractmethod
-    def is_convex(self) -> bool_:
+    def is_convex(self) -> bool:
         """Determines whether the volume is convex by checking different combinations of lower and upper limits."""
 
-    def contains(self, r_point: Union[Sequence[float], Transformation]) -> bool_:
+    def contains(self, r_point: Union[Sequence[float], Transformation]) -> bool:
         """Check whether a given point (3,) locates within the volume"""
         if isinstance(r_point, Transformation):
             r_point = r_point.translation
@@ -69,8 +68,9 @@ class Volume(abc.ABC):
         # transform the point from local based system to global based system
         transformed_point = (spatial.inv_homogeneous(self._offset.homogeneous) @ np.insert(r_point, 3, 1))[:3]
         diff = self._projection(transformed_point)
-        return ((diff >= self._limits[:, 0] - self._rounding_error).all()
-                and (diff <= self._limits[:, 1] + self._rounding_error).all())
+        result = ((diff >= self._limits[:, 0] - self._rounding_error).all()
+                  and (diff <= self._limits[:, 1] + self._rounding_error).all())
+        return bool(result)
 
     def discretize(self, grid_size: Sequence[int]) -> np.ndarray:
         """
@@ -139,12 +139,14 @@ class SphereVolume(Volume):
 
     def is_convex(self) -> bool:
         """Check whether the sphere volume is convex."""
-        if self.lim_r[0] != 0:
-            return False
-        elif self.lim_r[0] == 0 and (self.lim_phi[1] - self.lim_phi[0] > np.pi):
-            return False
-        else:
+        requirement_r_phi = self.lim_r[0] == 0 and self.lim_phi[1] - self.lim_phi[0] < np.pi
+        case1 = self.lim_theta == [0, np.pi]
+        case2 = self.lim_theta[0] == 0 and self.lim_theta[1] <= np.pi / 2
+        case3 = self.lim_theta[1] == np.pi and self.lim_theta[0] >= np.pi / 2
+        if requirement_r_phi and case1 or case2 or case3:
             return True
+        else:
+            return False
 
     @property
     def vol(self) -> float:
@@ -233,9 +235,7 @@ class CylinderVolume(Volume):
 
     def is_convex(self) -> bool:
         """Check whether the cylinder volume is convex."""
-        if self.lim_r[0] != 0:
-            return False
-        elif self.lim_r[0] == 0 and (self.lim_phi[1] - self.lim_phi[0] > np.pi):
+        if self.lim_r[0] != 0 or self.lim_phi[1] - self.lim_phi[0] > np.pi:
             return False
         else:
             return True
@@ -310,7 +310,7 @@ class BoxVolume(Volume):
         return self._limits[2]
 
     def is_convex(self) -> bool:
-        """Check whether the box volume is convex."""
+        """A fully fulfilled box is always convex."""
         return True
 
     @property

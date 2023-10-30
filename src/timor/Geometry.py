@@ -180,7 +180,7 @@ class Geometry(abc.ABC, JSONable_mixin):
     @abc.abstractmethod
     def _get_volume(self) -> Volume:
         """
-        Obtain a volume representation of the tolerance.
+        Obtain a spatial volume for the geometrical representation .
 
         The volume returned serves as a concrete and computationally tangible representation that can be used for
         various geometric operations, comparisons, or visualizations.
@@ -250,7 +250,7 @@ class Geometry(abc.ABC, JSONable_mixin):
 
     @property
     def volume(self) -> float:
-        """Returns the actual scalar volume of the box"""
+        """Returns the actual scalar volume."""
         return self._get_volume.vol
 
     @abc.abstractmethod

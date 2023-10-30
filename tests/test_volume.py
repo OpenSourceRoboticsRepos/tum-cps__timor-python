@@ -212,7 +212,7 @@ class TestVolumeProperties(unittest.TestCase):
             z = np.random.uniform(0.1, self.dz_default)
             return BoxVolume(limits=np.array(((-x, x), (-y, y), (-z, z))))
 
-        for _ in range(1):  # or however many random tests you want to run
+        for _ in range(5):  # or however many random tests you want to run
             volume = np.random.choice((random_sphere(), random_cylinder(), random_box()))
 
             # Compare the result of your is_convex_sampling with the volume's internal check
