@@ -7,42 +7,37 @@ from timor.Volume import Volume, BoxVolume, CylinderVolume, SphereVolume
 from timor.utilities.transformation import Transformation
 
 
-def is_convex_sampling(num_samples: int, intersection: int, vol: Volume) -> bool:
+def is_convex_sampling(num_samples: int, num_interpolation_steps: int, vol: Volume) -> bool:
     """
     Check whether the volume is convex based on sampling approach.
 
     :param num_samples: The number of uniformly sampled points within the volume.
-    :param intersection: The number of line segments between two points to check.
-    :param vol: The volume to check.
+    :param num_interpolation_steps: The number of intermediate points between two samples to check.
+    :param vol: The volume instance to check.
     :return: True if the volume is convex, False otherwise.
     """
-    flag = 0
     samples = []
-    lambda_ = np.linspace(0, 1, intersection)
+    steps = np.linspace(0, 1, num_interpolation_steps)
     for _ in range(num_samples):
         samples.append(vol.sample_uniform())
-    s = len(samples)
 
-    for (i, j) in itertools.product(range(s), range(s)):
-        if i < j:
-            for la in lambda_:
-                if not vol.contains(samples[i] * la + samples[j] * (1 - la)):
-                    return False
-                else:
-                    flag += 1
-    if flag == s * (s - 1) / 2 * intersection:
-        return True
+    for (i, j) in itertools.combinations(range(num_samples), 2):
+        for step in steps:
+            if not vol.contains(samples[i] * step + samples[j] * (1 - step)):
+                return False
+    return True
 
 
-def random_limit(min_val, max_val):
+def random_limit(min_val, max_val, rng: np.random.Generator):
     """
-    Generate a random limit tuple (lower_limit, upper_limit). Serves as a helper function for the randomness.
+    Generate a random limit tuple (lower_limit, upper_limit). Serves as a helper function.
 
     :param min_val: Minimum possible value for the limits.
     :param max_val: Maximum possible value for the limits.
+    :param rng: Random number generator.
     :return: Tuple (lower_limit, upper_limit)
     """
-    random_vals = np.random.rand(2) * (max_val - min_val) + min_val
+    random_vals = rng.random((2,)) * (max_val - min_val) + min_val
     lower_limit, upper_limit = np.sort(random_vals)
     return lower_limit, upper_limit
 
@@ -51,7 +46,7 @@ class TestVolumeProperties(unittest.TestCase):
     """Test different volume properties"""
 
     def setUp(self) -> None:
-        np.random.seed(2022)
+        self.rng = np.random.default_rng(42)
         self.r_default = 2
         self.dz_default = 2
 
@@ -129,7 +124,7 @@ class TestVolumeProperties(unittest.TestCase):
 
         # test partial sphere
         for _ in range(50):
-            point = np.random.random((3,)) * self.r_default
+            point = self.rng.random((3,)) * self.r_default
             self.assertEqual(self.s_1.contains(point), self.s_2.contains(point))
             self.assertEqual(self.c_1.contains(point), self.c_2.contains(point))
 
@@ -175,48 +170,44 @@ class TestVolumeProperties(unittest.TestCase):
 
     def test_convexity(self):
         """Testing the convexity of the volume."""
-        # Several manual checks for corner cases of the sampling-based method.
-        self.assertEqual(is_convex_sampling(10, 10, self.sphere), True)
-        self.assertEqual(is_convex_sampling(10, 10, self.cylinder), True)
-        self.assertEqual(is_convex_sampling(10, 10, self.box), True)
+        num_samples_per_volume = 15
+        num_interpolation_steps = 15
+        num_random_tests = 50
 
-        self.assertEqual(is_convex_sampling(10, 10, self.s_1), True)
-        self.assertEqual(is_convex_sampling(10, 10, self.s_2), True)
-        self.assertEqual(is_convex_sampling(10, 10, self.s_3), True)
-        self.assertEqual(is_convex_sampling(10, 10, self.s_4), True)
-        self.assertEqual(is_convex_sampling(10, 10, self.c_1), True)
-        self.assertEqual(is_convex_sampling(10, 10, self.c_2), True)
-
-        self.assertEqual(is_convex_sampling(10, 10, self.c_3_4), False)
-        self.assertEqual(is_convex_sampling(10, 10, self.c_2_3), False)
+        for vol in (self.sphere, self.cylinder, self.box, self.s_1, self.s_2, self.s_3, self.s_4, self.c_1, self.c_2,
+                    self.c_3_4, self.c_2_3):
+            self.assertEqual(vol.is_convex(), is_convex_sampling(num_samples_per_volume, num_interpolation_steps, vol))
 
         # Randomized checks
         def random_sphere() -> SphereVolume:
             """Generate a random sphere volume."""
-            lim_r = random_limit(0, self.r_default)
-            lim_theta = random_limit(0, np.pi)
-            lim_phi = random_limit(-np.pi, np.pi)
+            lim_r = random_limit(0, self.r_default, self.rng)
+            lim_theta = random_limit(0, np.pi, self.rng)
+            lim_phi = random_limit(-np.pi, np.pi, self.rng)
             return SphereVolume(limits=np.array((lim_r, lim_theta, lim_phi)))
 
         def random_cylinder() -> CylinderVolume:
             """Generate a random cylinder volume."""
-            lim_r = random_limit(0, self.r_default)
-            lim_phi = random_limit(-np.pi, np.pi)
-            dz = np.random.uniform(0.1, self.dz_default)
+            lim_r = random_limit(0, self.r_default, self.rng)
+            lim_phi = random_limit(-np.pi, np.pi, self.rng)
+            dz = self.rng.uniform(0.1, self.dz_default)
             return CylinderVolume(limits=np.array((lim_r, lim_phi, (-dz, dz))))
 
         def random_box() -> BoxVolume:
             """Generate a random box volume."""
-            x = np.random.uniform(0.1, self.dz_default)
-            y = np.random.uniform(0.1, self.dz_default)
-            z = np.random.uniform(0.1, self.dz_default)
+            x = self.rng.uniform(0.1, self.dz_default)
+            y = self.rng.uniform(0.1, self.dz_default)
+            z = self.rng.uniform(0.1, self.dz_default)
             return BoxVolume(limits=np.array(((-x, x), (-y, y), (-z, z))))
 
-        for _ in range(5):  # or however many random tests you want to run
-            volume = np.random.choice((random_sphere(), random_cylinder(), random_box()))
+        for _ in range(num_random_tests):
+            constructor = self.rng.choice((random_sphere, random_cylinder, random_box))
+            volume = constructor()
 
-            # Compare the result of your is_convex_sampling with the volume's internal check
-            self.assertEqual(is_convex_sampling(200, 20, volume), volume.is_convex())
+            # We can't guarantee that a volume is convex just by sampling, but we can falsify convexity.
+            samples_are_convex = is_convex_sampling(num_samples_per_volume, num_interpolation_steps, volume)
+            if not samples_are_convex:
+                self.assertFalse(volume.is_convex())
 
 
 if __name__ == '__main__':

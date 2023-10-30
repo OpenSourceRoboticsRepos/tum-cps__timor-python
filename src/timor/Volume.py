@@ -37,15 +37,6 @@ class Volume(abc.ABC):
 
     @property
     @abc.abstractmethod
-    def sample_uniform(self) -> np.ndarray:
-        """
-        Uniformly sample a point inside the volume.
-
-        :return: A point as a (3,) np array
-        """
-
-    @property
-    @abc.abstractmethod
     def vol(self) -> float:
         """Calculate the actual volume of the sampling space"""
 
@@ -57,6 +48,14 @@ class Volume(abc.ABC):
     @abc.abstractmethod
     def is_convex(self) -> bool:
         """Determines whether the volume is convex by checking different combinations of lower and upper limits."""
+
+    @abc.abstractmethod
+    def sample_uniform(self) -> np.ndarray:
+        """
+        Uniformly sample a point inside the volume.
+
+        :return: A point as a (3,) np array
+        """
 
     def contains(self, r_point: Union[Sequence[float], Transformation]) -> bool:
         """Check whether a given point (3,) locates within the volume"""
@@ -139,11 +138,12 @@ class SphereVolume(Volume):
 
     def is_convex(self) -> bool:
         """Check whether the sphere volume is convex."""
-        requirement_r_phi = self.lim_r[0] == 0 and self.lim_phi[1] - self.lim_phi[0] < np.pi
-        case1 = self.lim_theta == [0, np.pi]
+        requirement_r = self.lim_r[0] == 0
+        requirement_phi = self.lim_phi[1] - self.lim_phi[0] <= np.pi or self.lim_phi[1] - self.lim_phi[0] == 2 * np.pi
+        case1 = (self.lim_theta == np.array([0, np.pi])).all()
         case2 = self.lim_theta[0] == 0 and self.lim_theta[1] <= np.pi / 2
         case3 = self.lim_theta[1] == np.pi and self.lim_theta[0] >= np.pi / 2
-        if requirement_r_phi and case1 or case2 or case3:
+        if requirement_r and requirement_phi and (case1 or case2 or case3):
             return True
         else:
             return False
@@ -235,7 +235,7 @@ class CylinderVolume(Volume):
 
     def is_convex(self) -> bool:
         """Check whether the cylinder volume is convex."""
-        if self.lim_r[0] != 0 or self.lim_phi[1] - self.lim_phi[0] > np.pi:
+        if self.lim_r[0] != 0 or np.pi < self.lim_phi[1] - self.lim_phi[0] < 2 * np.pi:
             return False
         else:
             return True
