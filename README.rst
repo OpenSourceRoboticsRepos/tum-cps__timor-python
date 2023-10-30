@@ -117,13 +117,13 @@ Citing Timor
 ------------
 If you want to cite Timor for your academic research, please use the following bibtex entry::
 
-@InProceedings{Kuelz2023,
-  author     = {Külz, Jonathan and Mayer, Matthias and Althoff, Matthias},
-  booktitle  = {International Conference on Intelligent Robots and Systems},
-  title      = {{Timor Python}: A Toolbox for Industrial Modular Robotics},
-  year       = {2023},
-  publisher  = {IEEE},
-}
+	@InProceedings{Kuelz2023,
+	  author     = {Külz, Jonathan and Mayer, Matthias and Althoff, Matthias},
+	  booktitle  = {International Conference on Intelligent Robots and Systems},
+	  title      = {{Timor Python}: A Toolbox for Industrial Modular Robotics},
+	  year       = {2023},
+	  publisher  = {IEEE},
+	}
 
 
 
