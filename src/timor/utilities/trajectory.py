@@ -365,7 +365,10 @@ class Trajectory(JSONable_mixin):
         for k in ("t", "q", "dq", "ddq"):
             if hasattr(self, k) and isinstance(getattr(self, k), np.ndarray):
                 ret[k] = getattr(self, k).tolist()
-        ret["goal2time"] = self.goal2time
+
+        if len(self.goal2time) > 0:
+            ret["goal2time"] = self.goal2time
+
         if self.has_poses:
             ret["pose"] = tuple(p.to_json_data() for p in self.pose)
         for k, v in self.__dict__.items():
