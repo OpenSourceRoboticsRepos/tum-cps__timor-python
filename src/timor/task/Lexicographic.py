@@ -5,8 +5,25 @@ class Lexicographic:
         """Create a new Lexicographic object."""
         self.attr = tuple(args)
 
+    def odd_count(self):
+        """Return the number of odd numbers in the tuple."""
+        return sum(1 for num in self.attr if num % 2 == 1)
+
     def __lt__(self, other):
-        """Return True if self < other, False otherwise."""
+        """
+        Return True if self < other, False otherwise.
+
+        self < other if self has fewer odd numbers than other, or if they have the same number of odd numbers
+        and self is lexicographically less than other.
+        """
+        self_odd_count = self.odd_count()
+        other_odd_count = other.odd_count()
+
+        if self_odd_count > other_odd_count:
+            return False
+        elif self_odd_count < other_odd_count:
+            return True
+
         for a, b in zip(self.attr, other.attr):
             if a < b:
                 return True
@@ -14,13 +31,13 @@ class Lexicographic:
                 return False
         return len(self.attr) < len(other.attr)
 
-    def __le__(self, other):
-        """Return True if self <= other, False otherwise."""
-        return self < other or self == other
-
     def __eq__(self, other):
         """Return True if self == other, False otherwise."""
         return self.attr == other.attr
+
+    def __le__(self, other):
+        """Return True if self <= other, False otherwise."""
+        return self < other or self == other
 
 
 if __name__ == '__main__':
