@@ -85,13 +85,17 @@ class RobotBase(abc.ABC):
                  *,
                  name: str,
                  home_configuration: np.ndarray = None,
-                 base_placement: Optional[TransformationLike] = None
+                 base_placement: Optional[TransformationLike] = None,
+                 rng: Optional[np.random.Generator] = None
                  ):
         """
         RobotBase Constructor
 
         :param home_configuration: Home configuration of the robot (default pin.neutral)
         :param base_placement: Home configuration of the robot (default pin.neutral)
+        :param rng: Optionally, a numpy random number generator to use for anything randomized happening with this
+            robot can be provided. This rng will be the default, but can be overridden by users explicitly desiring to
+            use another one at times.
         """
         self._name: str = name
         if home_configuration is None:
@@ -106,6 +110,8 @@ class RobotBase(abc.ABC):
             self.move(base_placement)
         else:
             self._base_placement = Transformation.neutral()
+
+        self._rng: np.random.Generator = np.random.default_rng() if rng is None else rng
 
     # ---------- Static- and Classmethods ----------
     @classmethod
@@ -231,12 +237,6 @@ class RobotBase(abc.ABC):
         Moves the whole robot by displacement
 
         :param displacement: A 4x4 Transformation
-        """
-
-    @abc.abstractmethod
-    def random_configuration(self) -> np.ndarray:
-        """
-        Returns a random configuration for the robot
         """
 
     @abc.abstractmethod
@@ -384,7 +384,7 @@ class RobotBase(abc.ABC):
 
         previous_config = self.configuration
         if q_init is None:
-            q_start = self.random_configuration()
+            q_start = self.random_configuration(rng=self._rng)
         else:
             q_start = q_init
 
@@ -409,7 +409,7 @@ class RobotBase(abc.ABC):
             """
             if not kwargs.get("allow_random_restart", True) or iter_left <= 0:
                 return lowest_cost.q, False
-            new_init = self.random_configuration()
+            new_init = self.random_configuration(rng=self._rng)
             if 'joint_mask' in kwargs:
                 inverted_mask = ~kwargs['joint_mask'].astype(bool)
                 new_init[inverted_mask] = q_init[inverted_mask]
@@ -442,8 +442,7 @@ class RobotBase(abc.ABC):
         elif success and 'task' in kwargs and self.has_collisions(kwargs['task']):
             success = False
         elif success and kwargs.get('check_static_torques', False):
-            tau = self.static_torque(q_sol)
-            success = (np.abs(tau) <= self.joint_torque_limits).all()
+            success = self.tau_in_torque_limits(self.static_torque(q_sol))
         elif success and not kwargs.get('termination_constraint', lambda *args: True)(self, q_sol):
             success = False
             logging.debug("Termination constraint was not fulfilled")
@@ -459,6 +458,28 @@ class RobotBase(abc.ABC):
             logging.debug("Scipy IK failed, using lowest cost solution from all tries")
             q = lowest_cost.q
         return q, success
+
+    def random_configuration(self, rng: Optional[np.random.Generator] = None) -> np.ndarray:
+        """
+        Generates a random configuration.
+
+        :param rng: Random number generator to use. If not given, this method uses the robot default rng.
+        """
+        if rng is None:
+            rng = self._rng
+        lower = np.maximum(self.joint_limits[0, :], -2 * np.pi)
+        upper = np.minimum(self.joint_limits[1, :], 2 * np.pi)
+        return (upper - lower) * rng.random(self.njoints) + lower
+
+    def tau_in_torque_limits(self, tau: np.ndarray) -> bool:
+        """
+        Returns true if the torque vector tau is within the torque limits of the robot.
+
+        We assume that the torque limits of the robot are symmetric (tau_min = -tau_max)
+
+        :param tau: A torque vector of dimension njoints x 1. The limits will be checked against abs(tau)
+        """
+        return bool((np.abs(tau) <= self.joint_torque_limits).all())  # bool() to convert np.bool to python bool
 
     def q_in_joint_limits(self, q: np.ndarray) -> bool:
         """Returns true if a configuration q is within the joint limits of the robot"""
@@ -945,11 +966,15 @@ class PinRobot(RobotBase):
             J = pin.computeJointJacobian(self.model, self.data, q, joint_idx_pin)
             try:
                 if kind == 'damped_ls_inverse':
-                    q_dot = np.linalg.lstsq(J, error_twist, rcond=damp)[0]  # Damped least squares
+                    try:
+                        q_dot = np.linalg.lstsq(J, error_twist, rcond=damp)[0]  # Damped least squares
+                    except SystemError as exe:
+                        logging.warning(exe)
+                        return random_restart(max_iter - i)
                 else:
                     J_inv = inv(J)  # Analytical Jacobian "pseudo inverse" (or transpose)
                     q_dot = J_inv.dot(gain).dot(error_twist)
-            except np.linalg.LinAlgError:
+            except (np.linalg.LinAlgError, SystemError):
                 logging.debug(f"Jacobian ik break due to singularity after {i} iter for q={q}. Trying again.")
                 kwargs['closest_translation_q'] = closest_translation
                 return random_restart(max_iter - i)
@@ -962,8 +987,8 @@ class PinRobot(RobotBase):
             # Keep joint angles (for revolute joints) in interval (-2pi, 2pi)
             q[rot_joint_mask] = q[rot_joint_mask] % (2 * np.pi) - sign_preserve[rot_joint_mask]
 
-            if np.inf in q:
-                logging.debug(f"Jacobian ik break due to q approaching inf after {i} iter. Trying again.")
+            if any(bad_val in q for bad_val in [np.nan, np.inf, -np.inf]):
+                logging.debug(f"Jacobian ik break due to bad q: {q} after {i} iter. Trying again.")
                 kwargs['closest_translation_q'] = closest_translation
                 return random_restart(max_iter - i)
             if i >= max_iter:
@@ -992,7 +1017,7 @@ class PinRobot(RobotBase):
 
         if kwargs.get('check_static_torques', False):
             tau = self.static_torque(q)
-            if not (np.abs(tau) <= self.joint_torque_limits).all():
+            if not self.tau_in_torque_limits(tau):
                 logging.debug("IK was out of joint torque limits, re-try")
                 kwargs['closest_translation_q'] = closest_translation
                 return random_restart(max_iter - i)
@@ -1050,15 +1075,18 @@ class PinRobot(RobotBase):
         self._base_placement = Transformation(self.placement.multiply_from_left(displacement.homogeneous),
                                               set_safe=True)
 
-    def random_configuration(self) -> np.ndarray:
-        """Generates a random configuration."""
-        try:
-            return pin.randomConfiguration(self.model)
-        except RuntimeError:
-            logging.debug('Random configuration failed due to infinite joint limits - setting to (-2pi, 2pi)')
-            lower = np.maximum(self.joint_limits[0, :], -2 * np.pi)
-            upper = np.minimum(self.joint_limits[1, :], 2 * np.pi)
-            return (upper - lower) * np.random.rand(self.njoints) + lower
+    def random_configuration(self, rng: Optional[np.random.Generator] = None) -> np.ndarray:
+        """
+        Generates a random configuration.
+
+        :param rng: Random number generator to use. If not given, this method uses the pinocchio default.
+        """
+        if rng is None:
+            try:
+                return pin.randomConfiguration(self.model)
+            except RuntimeError:
+                logging.debug('Random configuration failed due to infinite joint limits - setting to (-2pi, 2pi)')
+        return super().random_configuration(rng)
 
     def set_base_placement(self, placement: TransformationLike) -> None:
         """Moves the base to desired position"""
@@ -1429,7 +1457,7 @@ class PinRobot(RobotBase):
                                  "if fixed joints are provided")
 
         kwargs.setdefault('joint_placement', pin.SE3.Identity())
-        kwargs.setdefault('joint_name', 'Joint_' + ''.join(np.random.choice(list(string.ascii_letters), 5)))
+        kwargs.setdefault('joint_name', 'Joint_' + ''.join(self._rng.choice(list(string.ascii_letters), 5)))
 
         for eigen_val in ['max_effort', 'max_velocity', 'min_config', 'max_config', 'friction', 'damping']:
             if eigen_val in kwargs:
