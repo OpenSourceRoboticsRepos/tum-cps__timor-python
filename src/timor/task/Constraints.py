@@ -7,6 +7,7 @@ from typing import Any, Dict, Iterable, Optional, Tuple, Union
 import numpy as np
 import pinocchio
 
+from timor import PinRobot
 from timor.task import Solution, Tolerance
 from timor.utilities import logging
 from timor.utilities.jsonable import JSONable_mixin
@@ -49,17 +50,17 @@ class ConstraintBase(ABC, JSONable_mixin):
         # Shortcut to _from_json_data if used on subclasses to return Error or expected type if possible
         if cls is not ConstraintBase:
             if cls is type2class[constraint_type]:
-                return cls._from_json_data(d)
+                return cls._from_json_data(d, *args, **kwargs)
             raise ValueError(f"Want to create {type(cls)} with description of type {constraint_type}.")
         try:
             class_ref = type2class[constraint_type]
         except KeyError as e:
             raise AttributeError(f"Unknown constraint of type {constraint_type}!") from e
 
-        return class_ref._from_json_data(d)
+        return class_ref._from_json_data(d, *args, **kwargs)
 
     @classmethod
-    def _from_json_data(cls, description: Dict[str, any]) -> ConstraintBase:
+    def _from_json_data(cls, description: Dict[str, any], *args, **kwargs) -> ConstraintBase:
         """
         Default constraints can just be constructed from using json fields as constructor inputs.
 
@@ -316,9 +317,12 @@ class BasePlacement(ConstraintBase):
         self.base_pose = base_pose
 
     @classmethod
-    def _from_json_data(cls, description: Dict[str, any]) -> ConstraintBase:
+    def _from_json_data(cls, description: Dict[str, any], *args, **kwargs) -> ConstraintBase:
         """Create Base placement constraint from json data."""
-        base_pose = ToleratedPose.from_json_data(description['pose'])
+        frame_name = 'constraint.base'
+        if 'frameName' in kwargs:
+            frame_name = f"{kwargs.pop('frameName', None)}.{frame_name}"
+        base_pose = ToleratedPose.from_json_data(description['pose'], **kwargs, frameName=frame_name)
         return cls(base_pose)
 
     @property
@@ -389,7 +393,7 @@ class CoterminalJointAngles(ConstraintBase):
 
     def __init__(self, limits: np.ndarray):
         """
-        :param limits: A 2xdof array of joint limits: [[upper_limits], [lower_limimts]]
+        :param limits: A 2xdof array of joint limits: [[lower_limits], [upper_limimts]]
         """
         if not limits.shape[0] == 2:
             raise ValueError("Joint limits must be given as array in (2, #dof) shape")
@@ -432,7 +436,7 @@ class JointAngles(CoterminalJointAngles):
 
     def __init__(self, limits: np.ndarray):
         """
-        limits: A 2xdof array of joint limits: [[upper_limits], [lower_limimts]]
+        limits: A 2xdof array of joint limits: [[lower_limits], [upper_limimts]]
         """
         super().__init__(limits)
 
@@ -507,29 +511,34 @@ class EndEffector(ConstraintBase):
                             "eef_constraint will always be invalid.")
 
     @classmethod
-    def _from_json_data(cls, description: Dict[str, any]) -> ConstraintBase:
-        pose = ToleratedPose.from_json_data(description.pop('pose')) if "pose" in description else None
+    def _from_json_data(cls, description: Dict[str, any], *args, **kwargs) -> ConstraintBase:
+        frame_name = 'constraint.eef'
+        if 'frameName' in kwargs:
+            frame_name = f"{kwargs.pop('frameName', None)}.{frame_name}"
+        pose = ToleratedPose.from_json_data(description.pop('pose'), frameName=frame_name, **kwargs) \
+            if "pose" in description else None
         velocity_lim = np.asarray((description.pop('v_min', -math.inf), description.pop('v_max', math.inf)))
         rotation_velocity_lim = np.asarray((description.pop('o_min', -math.inf), description.pop('o_max', math.inf)))
         return cls(pose=pose, velocity_lim=velocity_lim, rotation_velocity_lim=rotation_velocity_lim)
+
+    def check_single_state(self, robot: PinRobot, q: np.ndarray, dq: np.ndarray) -> bool:
+        """Can be used to check this constraint against a single, existing robot state."""
+        robot.update_configuration(q, dq)
+        v_robot = robot.tcp_velocity
+        v_robot, o_robot = np.linalg.norm(v_robot[:3]), np.linalg.norm(v_robot[3:])
+        if v_robot < self.velocity_lim[0] or self.velocity_lim[1] < v_robot or \
+                o_robot < self.rotation_velocity_lim[0] or self.rotation_velocity_lim[1] < o_robot:
+            return False
+        # Check eef pose
+        if self.pose is None:
+            return True
+        return self.pose.valid(robot.fk())
 
     def is_valid_at(self, solution: Solution.SolutionBase, t: float) -> bool:
         """Checks whether the robot obeys eef velocity and pose constraints at time t."""
         q = solution.q[solution.get_time_id(t)]
         dq = solution.dq[solution.get_time_id(t)]
-
-        # Check eef velocities
-        solution.robot.update_configuration(q, dq)
-        v_robot = solution.robot.tcp_velocity
-        v_robot, o_robot = np.linalg.norm(v_robot[:3]), np.linalg.norm(v_robot[3:])
-        if v_robot < self.velocity_lim[0] or self.velocity_lim[1] < v_robot or \
-                o_robot < self.rotation_velocity_lim[0] or self.rotation_velocity_lim[1] < o_robot:
-            return False
-
-        # Check eef pose
-        if self.pose is None:
-            return True
-        return self.pose.valid(solution.robot.fk())
+        return self.check_single_state(solution.robot, q, dq)
 
     def to_json_data(self) -> Dict[str, any]:
         """Dumps this constraint to a dictionary."""
@@ -546,3 +555,8 @@ class EndEffector(ConstraintBase):
     def _equality_parameters(self) -> Tuple[any, ...]:
         """End-effector constraints are equal if they have the same pose and limits"""
         return (self.pose,) + tuple(self.velocity_lim.flat) + tuple(self.rotation_velocity_lim.flat)
+
+
+DEFAULT_CONSTRAINTS = (JointLimits(('q', 'dq', 'tau')),
+                       CollisionFree(),
+                       AllGoalsFulfilled())
