@@ -48,3 +48,5 @@ if __name__ == '__main__':
     print(x <= y)
     print(x != y)
     print(x > y)
+    print(x < z)
+    print(y > z)
