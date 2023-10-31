@@ -7,19 +7,20 @@ from timor.Volume import Volume, BoxVolume, CylinderVolume, SphereVolume
 from timor.utilities.transformation import Transformation
 
 
-def is_convex_sampling(num_samples: int, num_interpolation_steps: int, vol: Volume) -> bool:
+def is_convex_sampling(num_samples: int, num_interpolation_steps: int, rng: np.random.Generator, vol: Volume) -> bool:
     """
     Check whether the volume is convex based on sampling approach.
 
     :param num_samples: The number of uniformly sampled points within the volume.
     :param num_interpolation_steps: The number of intermediate points between two samples to check.
+    :param rng: Random number generator.
     :param vol: The volume instance to check.
     :return: True if the volume is convex, False otherwise.
     """
     samples = []
     steps = np.linspace(0, 1, num_interpolation_steps)
     for _ in range(num_samples):
-        samples.append(vol.sample_uniform())
+        samples.append(vol.sample_uniform(rng))
 
     for (i, j) in itertools.combinations(range(num_samples), 2):
         for step in steps:
@@ -176,7 +177,8 @@ class TestVolumeProperties(unittest.TestCase):
 
         for vol in (self.sphere, self.cylinder, self.box, self.s_1, self.s_2, self.s_3, self.s_4, self.c_1, self.c_2,
                     self.c_3_4, self.c_2_3):
-            self.assertEqual(vol.is_convex(), is_convex_sampling(num_samples_per_volume, num_interpolation_steps, vol))
+            self.assertEqual(vol.is_convex(), is_convex_sampling(num_samples_per_volume, num_interpolation_steps,
+                                                                 self.rng, vol))
 
         # Randomized checks
         def random_sphere() -> SphereVolume:
@@ -205,7 +207,7 @@ class TestVolumeProperties(unittest.TestCase):
             volume = constructor()
 
             # We can't guarantee that a volume is convex just by sampling, but we can falsify convexity.
-            samples_are_convex = is_convex_sampling(num_samples_per_volume, num_interpolation_steps, volume)
+            samples_are_convex = is_convex_sampling(num_samples_per_volume, num_interpolation_steps, self.rng, volume)
             if not samples_are_convex:
                 self.assertFalse(volume.is_convex())
 

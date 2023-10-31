@@ -1,7 +1,7 @@
 import abc
 import itertools
 import math
-from typing import Sequence, Union
+from typing import Optional, Sequence, Union
 
 import numpy as np
 
@@ -167,24 +167,27 @@ class SphereVolume(Volume):
         max_hyperrectangle_sphere = np.ones((3,)) * self._limits[0, 1]
         return np.array((min_hyperrectangle_sphere, max_hyperrectangle_sphere)).T
 
-    def sample_uniform(self) -> np.ndarray:
+    def sample_uniform(self, rng: Optional[np.random.Generator] = None) -> np.ndarray:
         """
         Sample points within the partial sphere which are defined by [r, theta, phi] uniformly.
 
         :source: stats.stackexchange.com/questions/8021
         :return: A point which is sampled uniformly inside the volume
         """
+        if rng is None:
+            rng = np.random.default_rng()
+
         # r³ is uniformly distributed for a point inside the ball.
         # The cubic root of a Uniform Variable has the same distribution.
-        r = np.random.uniform(self.lim_r[0] ** 3, self.lim_r[1] ** 3) ** (1 / 3)
+        r = rng.uniform(self.lim_r[0] ** 3, self.lim_r[1] ** 3) ** (1 / 3)
 
         # The probability that a point lies in a spherical cone is defined by (1-cos(theta))/2.
         # Minus the arc-cosine of a Uniform Variable has the same distribution.
-        cos_theta = np.random.uniform(-1 + 2 * (np.pi - self.lim_theta[1]) / np.pi, 1 - 2 * self.lim_theta[0] / np.pi)
+        cos_theta = rng.uniform(-1 + 2 * (np.pi - self.lim_theta[1]) / np.pi, 1 - 2 * self.lim_theta[0] / np.pi)
         theta = np.arccos(cos_theta)
 
         # phi is uniformly distributed in (-np.pi, np.pi)
-        phi = np.random.uniform(self.lim_phi[0], self.lim_phi[1])
+        phi = rng.uniform(self.lim_phi[0], self.lim_phi[1])
 
         # transform points from spherical to cartesian coordinate system
         sample_init = spatial.spherical2cartesian(np.array((r, theta, phi)))
