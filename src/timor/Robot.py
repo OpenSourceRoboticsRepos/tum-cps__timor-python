@@ -645,7 +645,7 @@ class PinRobot(RobotBase):
 
     @property
     def joint_velocity_limits(self) -> np.ndarray:
-        """Numpy array where arr[0,:] are the lower joint limits and arr[1,:] are the upper velocity limits."""
+        """Numpy array with upper bound joint velocity limits."""
         return self.model.velocityLimit
 
     @property
@@ -1127,6 +1127,9 @@ class PinRobot(RobotBase):
         """
         if dq is None and ddq is not None:
             raise ValueError("If ddq is specified, dq must be specified as well")
+
+        def squeeze(a: Optional[np.ndarray]): return np.squeeze(a) if a is not None else None
+        q, dq, ddq = map(squeeze, (q, dq, ddq))
         self.configuration = q
         if dq is not None:
             self.velocities = dq

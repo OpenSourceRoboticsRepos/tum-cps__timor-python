@@ -60,7 +60,7 @@ class SolutionBase(abc.ABC, JSONable_mixin):
                  header: Union[Dict, SolutionHeader],
                  task: Task.Task,
                  assembly: ModuleAssembly,
-                 cost_function: CostFunctions.CostFunctionBase,
+                 cost_function: Optional[CostFunctions.CostFunctionBase] = None,
                  base_pose: TransformationLike = Transformation.neutral(),
                  ):
         """
@@ -74,6 +74,8 @@ class SolutionBase(abc.ABC, JSONable_mixin):
         :param base_pose: The base placement of the assembly
         """
         self.header: SolutionHeader = header if isinstance(header, SolutionHeader) else SolutionHeader(**header)
+        if cost_function is None:
+            cost_function = CostFunctions.CostFunctionBase.empty()
         self.cost_function: CostFunctions.CostFunctionBase = cost_function
         self._module_assembly: ModuleAssembly = assembly
         self._base_pose: Transformation = Transformation(base_pose)
@@ -347,7 +349,7 @@ class SolutionTrajectory(SolutionBase):
                  header: Union[Dict, SolutionHeader],
                  task: Task.Task,
                  assembly: ModuleAssembly,
-                 cost_function: CostFunctions.CostFunctionBase,
+                 cost_function: Optional[CostFunctions.CostFunctionBase] = None,
                  base_pose: TransformationLike = Transformation.neutral(),
                  ):
         """Build a solution based on a given trajectory

@@ -2,16 +2,17 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 import math
-from typing import Any, Dict, Iterable, Optional, Tuple, Union
+from typing import Any, Dict, Iterable, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import pinocchio
 
-from timor import PinRobot
-from timor.task import Solution, Tolerance
+from timor import ModuleAssembly, PinRobot
+from timor.task import Solution, Task, Tolerance
 from timor.utilities import logging
 from timor.utilities.jsonable import JSONable_mixin
 from timor.utilities.tolerated_pose import ToleratedPose
+from timor.utilities.trajectory import Trajectory
 from timor.utilities.transformation import Transformation
 
 
@@ -109,10 +110,54 @@ class ConstraintBase(ABC, JSONable_mixin):
         return self._equality_parameters == other._equality_parameters
 
 
-class AlwaysTrueConstraint(ConstraintBase):
+class RobotConstraint(ABC):
+    """
+    This is a mixin for constraints that can be verified given a task, a robot, and its joint positions and velocities.
+
+    They are not necessarily to be used only in tasks, but can be used to check whether a robot is in a valid state for
+    downstream tasks like the computation of the inverse kinematics.
+    """
+
+    def check_single_state(self,
+                           task: Optional[Task.Task],
+                           robot: PinRobot,
+                           q: Sequence[float],
+                           dq: Sequence[float]) -> bool:
+        """
+        Checks whether the constraint is fulfilled for a single state of the robot.
+
+        :param task: The task that is being solved -- if not provided, an empty task will be generated.
+        :param robot: The robot that is used to solve the task.
+        :param q: The joint positions of the robot.
+        :param dq: The joint velocities of the robot.
+        """
+
+        def reshape(arr: Sequence[float]) -> np.ndarray:
+            """Helper to reshape arrays to (1, dof)"""
+            ret = np.reshape(arr, (1, -1))
+            if not ret.shape[1] == robot.njoints:
+                raise ValueError(f"Invalid shape of input argument q and/or dq: {np.asarray(arr).shape}")
+            return ret
+
+        q, dq = map(reshape, (q, dq))
+        task = task if task is not None else Task.Task.empty()
+        return self._check_single_state(task, robot, q, dq)
+
+    @abstractmethod
+    def _check_single_state(self, task: Optional[Task.Task], robot: PinRobot, q: np.ndarray, dq: np.ndarray) -> bool:
+        """
+        This method needs to be implemented by all constraints that inherit from this mixin.
+        """
+
+
+class AlwaysTrueConstraint(ConstraintBase, RobotConstraint):
     """
     This constraint is always true and can be used for constraints ensured by the software library before evaluation.
     """
+
+    def _check_single_state(self, task: Optional[Task.Task], robot: PinRobot, q: np.ndarray, dq: np.ndarray) -> bool:
+        """As the name says, this constraint is always valid"""
+        return True
 
     def is_valid_at(self, solution: Solution.SolutionBase, t: float) -> bool:
         """As the name says, this constraint is always valid"""
@@ -244,7 +289,7 @@ class AllGoalsFulfilled(ConstraintBase):
         return tuple()
 
 
-class JointLimits(ConstraintBase):
+class JointLimits(ConstraintBase, RobotConstraint):
     """Holds constraints on the robots (hardware) limits like position, velocity, torques, etc."""
 
     robot_limit_types = ('q', 'dq', 'ddq', 'tau')
@@ -265,6 +310,26 @@ class JointLimits(ConstraintBase):
         self.dq = 'dq' in parts
         self.ddq = 'ddq' in parts
         self.tau = 'tau' in parts
+
+    def _check_single_state(self, task: Task.Task, robot: PinRobot, q: np.ndarray, dq: np.ndarray) -> bool:
+        """
+        Checks whether the limits of the robot are held for q, dq.
+
+        :param task: The task is not being used in this check.
+        :param robot: The robot for which the limits are checked.
+        :param q: The joint positions of the robot.
+        :param dq: The joint velocities of the robot.
+        """
+        if self.ddq:
+            logging.warning("Joint acceleration limits are not to be checked on a single state - assuming ddq=0")
+        solution = Solution.SolutionTrajectory(
+            trajectory=Trajectory(q=q, dq=dq, t=np.array([0.])),
+            header=Solution.SolutionHeader.empty(),
+            task=task,
+            assembly=ModuleAssembly.from_monolithic_robot(robot),
+            cost_function=None
+        )
+        return self.is_valid_until(solution, solution.time_steps[-1])
 
     def is_valid_at(self, solution: Solution.SolutionBase, t: float) -> bool:
         """Evaluates the solution at time t"""
@@ -381,7 +446,7 @@ class BasePlacement(ConstraintBase):
         return (self.base_pose,)
 
 
-class CoterminalJointAngles(ConstraintBase):
+class CoterminalJointAngles(ConstraintBase, RobotConstraint):
     """Constrains a robot can reach a certain pose, being ignorant about full circle rotation deviations
 
     This constraint checks whether given joint position, given by joint angles, can be reached in general.
@@ -403,6 +468,10 @@ class CoterminalJointAngles(ConstraintBase):
     def map(q: Union[float, np.ndarray]) -> Union[float, np.ndarray]:
         """Maps the input q to the range [-pi, pi)."""
         return np.mod(q + np.pi, 2 * np.pi) - np.pi
+
+    def _check_single_state(self, task: Optional[Task.Task], robot: PinRobot, q: np.ndarray, dq: np.ndarray) -> bool:
+        """Checks if q is within the joint limits, ignoring all other arguments."""
+        return self._validate(q)
 
     def _validate(self, q: np.ndarray) -> bool:
         """
@@ -447,8 +516,13 @@ class JointAngles(CoterminalJointAngles):
         raise NotImplementedError("Use JointAnglesRobot - independent joint angles constraint not yet defined")
 
 
-class CollisionFree(ConstraintBase):
+class CollisionFree(ConstraintBase, RobotConstraint):
     """A constraint that checks whether the robot is in collision with the environment or itself."""
+
+    def _check_single_state(self, task: Optional[Task.Task], robot: PinRobot, q: np.ndarray, dq: np.ndarray) -> bool:
+        """Checks the constraint for the given task in configuration q."""
+        robot.update_configuration(q)
+        return not robot.has_collisions(task, safety_margin=0.)
 
     def is_valid_at(self, solution: Solution.SolutionBase, t: float) -> bool:
         """Checks whether the robot is in collision with the environment or itself at time t."""
@@ -466,8 +540,12 @@ class CollisionFree(ConstraintBase):
         return ()
 
 
-class SelfCollisionFree(CollisionFree):
+class SelfCollisionFree(CollisionFree, RobotConstraint):
     """A constraint that checks whether the robot is in collision with itself."""
+
+    def _check_single_state(self, task: Optional[Task.Task], robot: PinRobot, q: np.ndarray, dq: np.ndarray) -> bool:
+        """Checks the constraint for the given task in configuration q."""
+        return not robot.has_self_collision(q)
 
     def is_valid_at(self, solution: Solution.SolutionBase, t: float) -> bool:
         """Checks whether the robot is in collision with itself at time t."""
@@ -479,7 +557,7 @@ class SelfCollisionFree(CollisionFree):
         return {'type': 'selfCollisionFree'}
 
 
-class EndEffector(ConstraintBase):
+class EndEffector(ConstraintBase, RobotConstraint):
     """A constraint that checks whether the end-effector (eef) keeps a certain pose and/or velocity."""
 
     default_velocity_limits = np.asarray((-math.inf, math.inf))
@@ -514,8 +592,8 @@ class EndEffector(ConstraintBase):
         rotation_velocity_lim = np.asarray((description.pop('o_min', -math.inf), description.pop('o_max', math.inf)))
         return cls(pose=pose, velocity_lim=velocity_lim, rotation_velocity_lim=rotation_velocity_lim)
 
-    def check_single_state(self, robot: PinRobot, q: np.ndarray, dq: np.ndarray) -> bool:
-        """Can be used to check this constraint against a single, existing robot state."""
+    def _check_single_state(self, task: Task, robot: PinRobot, q: np.ndarray, dq: np.ndarray) -> bool:
+        """Can be used to check this constraint against a single, existing robot state. The task is ignored."""
         robot.update_configuration(q, dq)
         v_robot = robot.tcp_velocity
         v_robot, o_robot = np.linalg.norm(v_robot[:3]), np.linalg.norm(v_robot[3:])
