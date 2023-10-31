@@ -9,6 +9,10 @@ class Lexicographic:
         """Return the number of odd numbers in the tuple."""
         return sum(1 for num in self.attr if num % 2 == 1)
 
+    def prime_count(self):
+        """Return the number of prime numbers in the tuple."""
+        return sum(1 for num in self.attr if num > 1 and all(num % i != 0 for i in range(2, num)))
+
     def __lt__(self, other):
         """
         Return True if self < other, False otherwise.
@@ -16,6 +20,7 @@ class Lexicographic:
         self < other if self has fewer odd numbers than other, or if they have the same number of odd numbers
         and self is lexicographically less than other.
         """
+        # First preference: odd_count
         self_odd_count = self.odd_count()
         other_odd_count = other.odd_count()
 
@@ -24,11 +29,23 @@ class Lexicographic:
         elif self_odd_count < other_odd_count:
             return True
 
+        # Second preference: prime_count
+        self_prime_count = self.prime_count()
+        other_prime_count = other.prime_count()
+
+        if self_prime_count < other_prime_count:
+            return True
+        elif self_prime_count > other_prime_count:
+            return False
+
+        # Third preference: lexicographic order
         for a, b in zip(self.attr, other.attr):
             if a < b:
                 return True
             elif a > b:
                 return False
+
+        # Fourth preference: length
         return len(self.attr) < len(other.attr)
 
     def __eq__(self, other):
