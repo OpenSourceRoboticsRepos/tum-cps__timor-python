@@ -8,6 +8,7 @@ from timor.configuration_search.AssemblyFilter import default_filters
 from timor.task import Task
 from timor.configuration_search.GA import GA
 from timor.utilities import file_locations
+from timor.utilities.dtypes import Lexicographic
 
 
 class TestGAProperties(unittest.TestCase):
@@ -34,6 +35,25 @@ class TestGAProperties(unittest.TestCase):
         """Fitness function for the genetic algorithm which is fast du evaluate."""
         self.fitness_func_calls += 1
         return assembly.mass
+
+    def test_lexicographic_fitness(self):
+        """Test if the lexicographic fitness function works as expected."""
+
+        def lexi_fitness_func(assembly: ModuleAssembly, ga_instance: pygad.GA, solution_idx: int) -> Lexicographic:
+            """
+            Fitness function that considers the number of modules first, then the mass
+
+            That means: The more modules an assembly has, the better it is. If two assemblies have the same number of
+            modules, the one with the lower mass is better.
+            """
+            mass = assembly.mass
+            num_modules = len(assembly.internal_module_ids)
+            return Lexicographic(num_modules, -mass)
+
+        ga = GA(self.db)
+        ga_ins = ga.optimize(lexi_fitness_func, hp=self.hp)  # TODO: overwrite selection function to make this work
+        for i in range(len(ga_ins.best_solutions) - 1):
+            self.assertLessEqual(ga_ins.best_solutions[i].fitness, ga_ins.best_solutions[i + 1].fitness)
 
     def test_ga_setup(self):
         """Test that setting up a GA instance works as expected."""

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from abc import abstractmethod
 from collections import namedtuple, OrderedDict
 from collections.abc import MutableMapping
 from contextlib import contextmanager
@@ -9,8 +10,9 @@ import random
 import re
 import signal
 from threading import Lock
-from typing import Any, Callable, Collection, Dict, Generator, Generic, Iterable, List, Optional, Tuple, Type, \
-    TypeVar, Union, get_type_hints
+from typing import Any, Callable, Collection, Dict, Generator, Generic, Iterable, List, Optional, Protocol, \
+    Tuple, Type, \
+    TypeVar, Union, get_type_hints, runtime_checkable
 
 from hppfcl import hppfcl
 import numpy as np
@@ -104,6 +106,90 @@ class Lazy(Generic[T]):
         lazy_variable = cls(ret)
         lazy_variable.value = variable
         return lazy_variable
+
+
+@runtime_checkable
+class Comparable(Protocol):
+    """
+    A protocol for comparable objects that support < and ==
+
+    :source: https://stackoverflow.com/questions/68372599/how-to-type-hint-supportsordering-in-a-function-parameter
+    """
+
+    @abstractmethod
+    def __lt__(self: SupportsOrdering, other: SupportsOrdering) -> bool:
+        """TODO"""
+        pass
+
+    @abstractmethod
+    def __le__(self: SupportsOrdering, other: SupportsOrdering) -> bool:
+        """TODO"""
+        pass
+
+    @abstractmethod
+    def __eq__(self: SupportsOrdering, other: object) -> bool:
+        """TODO"""
+        pass
+
+
+SupportsOrdering = TypeVar("SupportsOrdering", bound=Comparable)
+
+
+class Lexicographic:
+    """A class for comparing tuples lexicographically."""
+
+    length_exception = ValueError("Lexicographic objects must have the same length to compare them.")
+
+    def __init__(self, *args: Comparable):
+        """Create a new Lexicographic object."""
+        self.values: Tuple[Comparable] = tuple(args)
+
+    def __lt__(self, other):
+        """
+        Return True if self < other, False otherwise.
+        """
+        if not isinstance(other, Lexicographic):
+            return NotImplemented
+
+        if len(self.values) != len(other.values):
+            raise self.length_exception
+
+        for a, b in zip(self.values, other.values):
+            if a < b:
+                return True
+            elif a > b:
+                return False
+        return False
+
+    def __eq__(self, other):
+        """Return True if self == other, False otherwise."""
+        if not isinstance(other, Lexicographic):
+            return NotImplemented
+
+        if len(self.values) != len(other.values):
+            raise self.length_exception
+
+        return self.values == other.values
+
+    def __le__(self, other):
+        """Return True if self <= other, False otherwise."""
+        return self < other or self == other
+
+
+class DictLexicographic:
+    """A dictionary-based version of Lexicographic values."""
+
+    def __init__(self, values: Dict[str, Comparable]):
+        """Set up the order in which elements are compared and create the according lexicographic object"""
+        # TODO: implement
+
+    def less_than(self, other, order: Collection[str]) -> bool:
+        """Compare two dictionaries lexicographically"""
+        return False  # TODO
+
+    def equal_to(self, other, order: Collection[str]) -> bool:
+        """Compare two dictionaries lexicographically"""
+        return False  # TODO
 
 
 class LimitedSizeMap(MutableMapping):
