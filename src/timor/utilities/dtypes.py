@@ -118,17 +118,17 @@ class Comparable(Protocol):
 
     @abstractmethod
     def __lt__(self: SupportsOrdering, other: SupportsOrdering) -> bool:
-        """TODO"""
+        """less than"""
         pass
 
     @abstractmethod
     def __le__(self: SupportsOrdering, other: SupportsOrdering) -> bool:
-        """TODO"""
+        """less than or equal to"""
         pass
 
     @abstractmethod
     def __eq__(self: SupportsOrdering, other: object) -> bool:
-        """TODO"""
+        """equal to"""
         pass
 
 
@@ -181,15 +181,23 @@ class DictLexicographic:
 
     def __init__(self, values: Dict[str, Comparable]):
         """Set up the order in which elements are compared and create the according lexicographic object"""
-        # TODO: implement
+        self.values = values
 
     def less_than(self, other, order: Collection[str]) -> bool:
         """Compare two dictionaries lexicographically"""
-        return False  # TODO
+        for key in order:
+            if self.values[key] < other.values[key]:
+                return True
+            elif self.values[key] > other.values[key]:
+                return False
+        return False
 
     def equal_to(self, other, order: Collection[str]) -> bool:
         """Compare two dictionaries lexicographically"""
-        return False  # TODO
+        for key in order:
+            if self.values[key] != other.values[key]:
+                return False
+        return True
 
 
 class LimitedSizeMap(MutableMapping):
