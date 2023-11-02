@@ -17,7 +17,8 @@ class TestJupyterTutorials(unittest.TestCase):
         self.work_dir = Path(__file__).parent.parent.joinpath("tutorials")
 
     def test_all_tutorials(self):
-        exclude = {'experiment_one.ipynb'}
+        """Tests all tutorials that are not excluded due to time or visual interface constraints."""
+        exclude = {'experiment_one.ipynb', 'visualize_multiple_robots.ipynb'}
         tutorials = set(
             f for f in self.work_dir.glob("*.ipynb") if f.name not in exclude)
         for nb in tutorials:
