@@ -18,11 +18,14 @@ class TestJupyterTutorials(unittest.TestCase):
 
     def test_all_tutorials(self):
         """Tests all tutorials that are not excluded due to time or visual interface constraints."""
-        exclude = {'experiment_one.ipynb', 'visualize_multiple_robots.ipynb'}
+        exclude = {'experiment_one.ipynb'}
         tutorials = set(
             f for f in self.work_dir.glob("*.ipynb") if f.name not in exclude)
         for nb in tutorials:
             try:
                 self.preprocessor.preprocess(nbformat.read(nb, as_version=4), {'metadata': {'path': self.work_dir}})
+            except AttributeError as e:
+                if "'MeshcatVisualizerWithAnimation' object has no attribute 'static_objects'" == str(e):
+                    continue  # We can't continue testing, but this is not a failure in headless mode
             except nbclient.client.CellExecutionError as e:
                 self.fail(f"Error executing {nb}: {e}")
