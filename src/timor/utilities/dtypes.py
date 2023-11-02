@@ -9,9 +9,8 @@ import random
 import re
 import signal
 from threading import Lock
-from typing import Any, Callable, Collection, Dict, Generator, Generic, Iterable, List, Optional, Tuple, Type, \
-    TypeVar, Union, get_type_hints
-
+from typing import (Any, Callable, Collection, Dict, Generator, Generic, Iterable, List, Optional, Sequence, Tuple,
+                    Type, TypeVar, Union, get_type_hints)
 from hppfcl import hppfcl
 import numpy as np
 import pinocchio as pin
@@ -23,6 +22,7 @@ from timor.utilities.transformation import Transformation, TransformationLike
 
 T = TypeVar('T')
 IntermediateIkResult = namedtuple("IntermediateIkResult", ["q", "distance"])
+IKCallback: type = Callable[[np.ndarray], bool]
 
 
 class EternalDict(dict):
@@ -46,6 +46,29 @@ class EternalDict(dict):
     update = _immutable
     pop = _immutable
     popitem = _immutable
+
+
+@dataclass
+class IKMeta:
+    """Holds data for IK solvers"""
+
+    dof: int  # The number of degrees of freedom of the robot, necessary to initialize meaningful defaults
+    max_iter: int = 1000
+    allow_random_restart: bool = True
+    intermediate_result: Optional[IntermediateIkResult] = None
+    joint_mask: Optional[Union[bool, Sequence[bool]]] = None  # Optionally mask joints for IK
+    task: Optional['Task.Task'] = None  # A task with obstacles to avoid  # noqa: F821
+
+    def __post_init__(self):
+        """
+        Maxes sure the data has the desired types and that all attributes have meaningful values.
+        """
+        if self.intermediate_result is None:
+            self.intermediate_result = IntermediateIkResult(np.zeros(self.dof), np.inf)
+        if self.joint_mask is None:
+            self.joint_mask = np.ones(self.dof, dtype=bool)
+        else:
+            self.joint_mask = np.asarray(self.joint_mask, dtype=bool)
 
 
 class Lazy(Generic[T]):
@@ -386,6 +409,18 @@ class TorqueInput:
             self.t = np.arange(steps * self.t, dtype=float)
 
         assert len(np.unique(self.t)) == len(self.t), "There cannot be duplicate time steps in a Torque Input"
+
+
+def chain_callbacks(*callbacks: Callable[[any], bool]) -> Callable[[any], bool]:
+    """Chains any number of callback functions together. The chain is broken if one returns False."""
+    def chained_callback(*args, **kwargs) -> bool:
+        """The chained callback function"""
+        for callback in callbacks:
+            if not callback(*args, **kwargs):
+                return False
+        return True
+
+    return chained_callback
 
 
 def deep_iter_dict(d: Dict[any, any], max_depth=10, _prev=None) -> Generator[Tuple[List[any], any], None, None]:
