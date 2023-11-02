@@ -19,7 +19,7 @@ from timor import ModuleAssembly, ModulesDB, Task
 from timor.task import Goals
 from timor.utilities import logging, module_classification
 from timor.utilities.configurations import TIMOR_CONFIG
-from timor.utilities.dtypes import LimitedSizeMap, randomly
+from timor.utilities.dtypes import Lexicographic, LimitedSizeMap, randomly
 import timor.utilities.errors as err
 from timor.utilities.file_locations import map2path
 from timor.utilities.visualization import MeshcatVisualizer, clear_visualizer, color_visualization, \
@@ -418,6 +418,9 @@ class GA:
 
         on_generation = self._chain_callbacks(ga_kwargs.pop('on_generation', None), on_generation_cbs)
 
+        if False:  # TODO: We should only do this if we actually use a lexigraphic type
+            if Lexicographic not in pygad.GA.supported_int_float_types:
+                pygad.GA.supported_int_float_types.append(Lexicographic)
         ga_instance = pygad.GA(
             fitness_func=fitness,
             gene_space=gene_space,

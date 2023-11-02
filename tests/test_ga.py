@@ -51,9 +51,11 @@ class TestGAProperties(unittest.TestCase):
             return Lexicographic(num_modules, -mass)
 
         ga = GA(self.db)
-        ga_ins = ga.optimize(lexi_fitness_func, hp=self.hp)  # TODO: overwrite selection function to make this work
+        ga_ins = ga.optimize(lexi_fitness_func, hp=self.hp)
         for i in range(len(ga_ins.best_solutions) - 1):
-            self.assertLessEqual(ga_ins.best_solutions[i].fitness, ga_ins.best_solutions[i + 1].fitness)
+            self.assertLessEqual(ga_ins.best_solutions_fitness[i], ga_ins.best_solutions_fitness[i + 1])
+
+        # TODO: Check that the average #modules is increasing and the average mass is decreasing
 
     def test_ga_setup(self):
         """Test that setting up a GA instance works as expected."""
