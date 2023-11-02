@@ -500,7 +500,8 @@ class PinRobot(RobotBase):
                  *,
                  wrapper: pin.RobotWrapper,
                  home_configuration: np.ndarray = None,
-                 base_placement: TransformationLike = None
+                 base_placement: TransformationLike = None,
+                 rng: Optional[np.random.Generator] = None
                  ):
         """
         PinRobot Constructor
@@ -519,7 +520,8 @@ class PinRobot(RobotBase):
 
         super().__init__(name=self.model.name,
                          home_configuration=home_configuration,
-                         base_placement=None)
+                         base_placement=None,
+                         rng=rng)
 
         self._init_collision_pairs()
         self.collision_data: pin.GeometryData = self.collision.createData()
@@ -1128,7 +1130,7 @@ class PinRobot(RobotBase):
         if dq is None and ddq is not None:
             raise ValueError("If ddq is specified, dq must be specified as well")
 
-        def squeeze(a: Optional[np.ndarray]): return np.squeeze(a) if a is not None else None
+        def squeeze(a: Optional[np.ndarray]): return np.squeeze(a) if (a is not None and a.shape != (1,)) else a
         q, dq, ddq = map(squeeze, (q, dq, ddq))
         self.configuration = q
         if dq is not None:
