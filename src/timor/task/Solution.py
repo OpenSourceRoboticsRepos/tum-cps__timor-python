@@ -59,7 +59,7 @@ class SolutionBase(abc.ABC, JSONable_mixin):
     def __init__(self,
                  header: Union[Dict, SolutionHeader],
                  task: Task.Task,
-                 assembly: ModuleAssembly,
+                 assembly: Union[ModuleAssembly, RobotBase],
                  cost_function: Optional[CostFunctions.CostFunctionBase] = None,
                  base_pose: TransformationLike = Transformation.neutral(),
                  ):
@@ -77,6 +77,8 @@ class SolutionBase(abc.ABC, JSONable_mixin):
         if cost_function is None:
             cost_function = CostFunctions.CostFunctionBase.empty()
         self.cost_function: CostFunctions.CostFunctionBase = cost_function
+        if isinstance(assembly, RobotBase):
+            assembly = ModuleAssembly.from_monolithic_robot(assembly)
         self._module_assembly: ModuleAssembly = assembly
         self._base_pose: Transformation = Transformation(base_pose)
         self._cost: Union[Lazy, bool] = Lazy(self._evaluate_cost)
@@ -348,7 +350,7 @@ class SolutionTrajectory(SolutionBase):
                  trajectory: Trajectory,
                  header: Union[Dict, SolutionHeader],
                  task: Task.Task,
-                 assembly: ModuleAssembly,
+                 assembly: Union[ModuleAssembly, RobotBase],
                  cost_function: Optional[CostFunctions.CostFunctionBase] = None,
                  base_pose: TransformationLike = Transformation.neutral(),
                  ):

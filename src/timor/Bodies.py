@@ -16,9 +16,8 @@ import numpy as np
 import pinocchio as pin
 
 from timor.Geometry import ComposedGeometry, EmptyGeometry, Geometry
-from timor.Robot import PinBody
 from timor.utilities import logging
-from timor.utilities.dtypes import SingleSet, SingleSetWithID, hppfcl_collision2pin_geometry
+from timor.utilities.dtypes import PinBody, SingleSet, SingleSetWithID, hppfcl_collision2pin_geometry
 import timor.utilities.errors as err
 from timor.utilities.json_serialization_formatting import possibly_nest_as_list
 from timor.utilities.jsonable import JSONable_mixin

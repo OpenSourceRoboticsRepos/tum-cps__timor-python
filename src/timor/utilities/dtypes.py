@@ -5,6 +5,7 @@ from collections.abc import MutableMapping
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, fields
 import datetime
+from enum import Enum
 import random
 import re
 import signal
@@ -22,7 +23,42 @@ from timor.utilities.transformation import Transformation, TransformationLike
 
 T = TypeVar('T')
 IntermediateIkResult = namedtuple("IntermediateIkResult", ["q", "distance"])
-IKCallback: type = Callable[[np.ndarray], bool]
+
+
+class CallbackReturn(Enum):
+    """
+    Holds all possible return values of a callback function. None will be interpreted as TRUE.
+
+    This Enum can be used by iterative algorithms to give feedback to the caller about the status of the algorithm.
+    It's values can be interpreted as follows:
+
+        * TRUE: The callback was evaluated without any problems and the algorithm should continue.
+        * FALSE: The callback detected a problem (e.g., a constraint violation) that can potentially be resolved in
+            future iterations. However, the current state is not considered valid/successful.
+        * BREAK: The callback detected a problem that cannot be resolved in future iterations. Interrupt the algorithm.
+    """
+
+    TRUE = True
+    FALSE = False
+    BREAK = 'BREAK'
+
+    @classmethod
+    def _missing_(cls, value):
+        """Allow some aliases"""
+        if isinstance(value, str):
+            value = value.lower()
+            if value == 'break':
+                return cls.BREAK
+            elif value == 'true':
+                return cls.TRUE
+            elif value == 'false':
+                return cls.FALSE
+        if value is None:
+            return cls.TRUE
+        return super()._missing_(value)
+
+
+IKCallback: type = Callable[[np.ndarray], CallbackReturn]
 
 
 class EternalDict(dict):
@@ -185,6 +221,40 @@ class LimitedSizeMap(MutableMapping):
     def reset(self):
         """Reset the cache"""
         self.store: OrderedDict = OrderedDict()
+
+
+class PinBody:
+    """A wrapper for a body in pinocchio, which is usually represented only implicitly"""
+
+    def __init__(self, inertia: pin.Inertia, placement: pin.SE3, name: str,
+                 collision_geometries: List[pin.GeometryObject] = None,
+                 visual_geometries: List[pin.GeometryObject] = None
+                 ):
+        """
+        Set up a container for a pinocchio body.
+
+        :param inertia: the inertia of the body, as a pinocchio inertia object
+        :param placement: the placement of the body, as a pinocchio SE3 object
+        :param name: the name of the body, should be unique within the robot
+        :param collision_geometries: the collision geometries of the body
+        :param visual_geometries: the visual geometries of the body
+        """
+        self.inertia: pin.Inertia = inertia
+        self.placement: pin.SE3 = placement
+        self.name: str = name
+        self.collision_geometries: List[pin.GeometryObject] = collision_geometries if collision_geometries else []
+        self.visual_geometries: List[pin.GeometryObject] = visual_geometries if visual_geometries else []
+
+    def body_data(self, parent_joint_id: int):
+        """Returns a dictionary that can be used as kwargs for appendBodyToJoint (pinocchio)"""
+        return {'joint_id': parent_joint_id, 'body_inertia': self.inertia, 'body_placement': self.placement}
+
+    def body_frame_data(self, parent_joint_id: int, parent_frame_id: int):
+        """Returns a dictionary that can be used as kwargs for addBodyFrame (pinocchio)"""
+        return {'body_name': self.name,
+                'parentJoint': parent_joint_id,
+                'body_placement': self.placement,
+                'previous_frame': parent_frame_id}
 
 
 class SingletonMeta(type):
@@ -411,14 +481,28 @@ class TorqueInput:
         assert len(np.unique(self.t)) == len(self.t), "There cannot be duplicate time steps in a Torque Input"
 
 
-def chain_callbacks(*callbacks: Callable[[any], bool]) -> Callable[[any], bool]:
-    """Chains any number of callback functions together. The chain is broken if one returns False."""
-    def chained_callback(*args, **kwargs) -> bool:
-        """The chained callback function"""
+def chain_callbacks(*callbacks: Callable[[any], CallbackReturn]) -> Callable[[any], CallbackReturn]:
+    """
+    Chains any number of callback functions together.
+
+    The callbacks will be executed in order until either one returns BREAK or all have been evaluated. The chain method
+    casts all return values to a CallbackReturn automatically. Note that no return (None) will be considered as TRUE,
+    indicating a callback evaluation without problems. If zero callbacks are chained (i.e., the chain is empty), the
+    returned callback will always return TRUE.
+
+    :param callbacks: Any number of callbacks to be chained together. They should all return a CallbackReturn value.
+    :return: A callback function that chains all input callbacks together. It takes any number of arguments.
+    """
+    def chained_callback(*args, **kwargs) -> CallbackReturn:
+        """The chained callback function."""
+        ret = CallbackReturn.TRUE
         for callback in callbacks:
-            if not callback(*args, **kwargs):
-                return False
-        return True
+            ret = CallbackReturn(callback(*args, **kwargs))
+            if ret is CallbackReturn.FALSE:
+                ret = CallbackReturn.FALSE
+            elif ret is CallbackReturn.BREAK:
+                return CallbackReturn.FALSE
+        return ret
 
     return chained_callback
 

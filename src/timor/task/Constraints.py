@@ -7,7 +7,7 @@ from typing import Any, Dict, Iterable, Optional, Sequence, Tuple, Union
 import numpy as np
 import pinocchio
 
-from timor import ModuleAssembly, RobotBase
+from timor import RobotBase
 from timor.task import Solution, Task, Tolerance
 from timor.utilities import logging
 from timor.utilities.jsonable import JSONable_mixin
@@ -333,7 +333,7 @@ class JointLimits(ConstraintBase, RobotConstraint):
             trajectory=Trajectory(q=q, dq=dq, ddq=ddq, t=np.array([0.])),
             header=Solution.SolutionHeader.empty(),
             task=task,
-            assembly=ModuleAssembly.from_monolithic_robot(robot),
+            assembly=robot,
             cost_function=None
         )
         return self.is_valid_until(solution, solution.time_steps[-1])
@@ -479,7 +479,8 @@ class CoterminalJointAngles(ConstraintBase, RobotConstraint):
         """Maps the input q to the range [-pi, pi)."""
         return np.mod(q + np.pi, 2 * np.pi) - np.pi
 
-    def _check_single_state(self, task: Optional[Task.Task], robot: RobotBase, q: np.ndarray, dq: np.ndarray) -> bool:
+    def _check_single_state(self, task: Optional[Task.Task], robot: RobotBase, q: np.ndarray,
+                            dq: np.ndarray, ddq: Optional[np.ndarray] = None) -> bool:
         """Checks if q is within the joint limits, ignoring all other arguments."""
         return self._validate(q)
 
@@ -529,7 +530,8 @@ class JointAngles(CoterminalJointAngles):
 class CollisionFree(ConstraintBase, RobotConstraint):
     """A constraint that checks whether the robot is in collision with the environment or itself."""
 
-    def _check_single_state(self, task: Optional[Task.Task], robot: RobotBase, q: np.ndarray, dq: np.ndarray) -> bool:
+    def _check_single_state(self, task: Optional[Task.Task], robot: RobotBase, q: np.ndarray, dq: np.ndarray,
+                            ddq: Optional[np.ndarray] = None) -> bool:
         """Checks the constraint for the given task in configuration q."""
         robot.update_configuration(q)
         return not robot.has_collisions(task, safety_margin=0.)
@@ -552,7 +554,8 @@ class CollisionFree(ConstraintBase, RobotConstraint):
 class SelfCollisionFree(CollisionFree, RobotConstraint):
     """A constraint that checks whether the robot is in collision with itself."""
 
-    def _check_single_state(self, task: Optional[Task.Task], robot: RobotBase, q: np.ndarray, dq: np.ndarray) -> bool:
+    def _check_single_state(self, task: Optional[Task.Task], robot: RobotBase, q: np.ndarray, dq: np.ndarray,
+                            ddq: Optional[np.ndarray] = None) -> bool:
         """Checks the constraint for the given task in configuration q."""
         return not robot.has_self_collision(q)
 
@@ -605,7 +608,8 @@ class EndEffector(ConstraintBase, RobotConstraint):
         rotation_velocity_lim = np.asarray((description.pop('o_min', -math.inf), description.pop('o_max', math.inf)))
         return cls(pose=pose, velocity_lim=velocity_lim, rotation_velocity_lim=rotation_velocity_lim)
 
-    def _check_single_state(self, task: Task, robot: RobotBase, q: np.ndarray, dq: np.ndarray) -> bool:
+    def _check_single_state(self, task: Task, robot: RobotBase, q: np.ndarray, dq: np.ndarray,
+                            ddq: Optional[np.ndarray] = None) -> bool:
         """Can be used to check this constraint against a single, existing robot state. The task is ignored."""
         robot.update_configuration(q, dq)
         v_robot = robot.tcp_velocity
