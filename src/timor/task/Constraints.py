@@ -122,7 +122,8 @@ class RobotConstraint(ABC):
                            task: Optional[Task.Task],
                            robot: RobotBase,
                            q: Sequence[float],
-                           dq: Sequence[float]) -> bool:
+                           dq: Sequence[float],
+                           ddq: Optional[Sequence[float]] = None) -> bool:
         """
         Checks whether the constraint is fulfilled for a single state of the robot.
 
@@ -130,6 +131,7 @@ class RobotConstraint(ABC):
         :param robot: The robot that is used to solve the task.
         :param q: The joint positions of the robot.
         :param dq: The joint velocities of the robot.
+        :param ddq: The joint accelerations of the robot.
         """
 
         def reshape(arr: Sequence[float]) -> np.ndarray:
@@ -140,11 +142,13 @@ class RobotConstraint(ABC):
             return ret
 
         q, dq = map(reshape, (q, dq))
+        ddq = reshape(ddq) if ddq is not None else None
         task = task if task is not None else Task.Task.empty()
-        return self._check_single_state(task, robot, q, dq)
+        return self._check_single_state(task, robot, q, dq, ddq)
 
     @abstractmethod
-    def _check_single_state(self, task: Optional[Task.Task], robot: RobotBase, q: np.ndarray, dq: np.ndarray) -> bool:
+    def _check_single_state(self, task: Optional[Task.Task], robot: RobotBase, q: np.ndarray, dq: np.ndarray,
+                            ddq: Optional[np.ndarray] = None) -> bool:
         """
         This method needs to be implemented by all constraints that inherit from this mixin.
         """
@@ -155,7 +159,8 @@ class AlwaysTrueConstraint(ConstraintBase, RobotConstraint):
     This constraint is always true and can be used for constraints ensured by the software library before evaluation.
     """
 
-    def _check_single_state(self, task: Optional[Task.Task], robot: RobotBase, q: np.ndarray, dq: np.ndarray) -> bool:
+    def _check_single_state(self, task: Optional[Task.Task], robot: RobotBase, q: np.ndarray, dq: np.ndarray,
+                            ddq: Optional[np.ndarray]) -> bool:
         """As the name says, this constraint is always valid"""
         return True
 
@@ -311,7 +316,8 @@ class JointLimits(ConstraintBase, RobotConstraint):
         self.ddq = 'ddq' in parts
         self.tau = 'tau' in parts
 
-    def _check_single_state(self, task: Task.Task, robot: RobotBase, q: np.ndarray, dq: np.ndarray) -> bool:
+    def _check_single_state(self, task: Task.Task, robot: RobotBase, q: np.ndarray, dq: np.ndarray,
+                            ddq: Optional[np.ndarray] = None) -> bool:
         """
         Checks whether the limits of the robot are held for q, dq.
 
@@ -319,11 +325,12 @@ class JointLimits(ConstraintBase, RobotConstraint):
         :param robot: The robot for which the limits are checked.
         :param q: The joint positions of the robot.
         :param dq: The joint velocities of the robot.
+        :param ddq: The joint accelerations of the robot.
         """
-        if self.ddq:
-            logging.warning("Joint acceleration limits are not to be checked on a single state - assuming ddq=0")
+        if ddq is None:
+            ddq = np.zeros_like(dq)
         solution = Solution.SolutionTrajectory(
-            trajectory=Trajectory(q=q, dq=dq, t=np.array([0.])),
+            trajectory=Trajectory(q=q, dq=dq, ddq=ddq, t=np.array([0.])),
             header=Solution.SolutionHeader.empty(),
             task=task,
             assembly=ModuleAssembly.from_monolithic_robot(robot),
@@ -529,9 +536,8 @@ class CollisionFree(ConstraintBase, RobotConstraint):
 
     def is_valid_at(self, solution: Solution.SolutionBase, t: float) -> bool:
         """Checks whether the robot is in collision with the environment or itself at time t."""
-        q = solution.q[solution.get_time_id(t)]
-        solution.robot.update_configuration(q)
-        return not solution.robot.has_collisions(solution.task, safety_margin=0.)
+        return self._check_single_state(solution.task, solution.robot, solution.q[solution.get_time_id(t)],
+                                        solution.dq[solution.get_time_id(t)])
 
     def to_json_data(self) -> Dict:
         """Dumps this constraint to a dictionary"""
@@ -552,8 +558,8 @@ class SelfCollisionFree(CollisionFree, RobotConstraint):
 
     def is_valid_at(self, solution: Solution.SolutionBase, t: float) -> bool:
         """Checks whether the robot is in collision with itself at time t."""
-        q = solution.q[solution.get_time_id(t)]
-        return not solution.robot.has_self_collision(q)
+        return self._check_single_state(solution.task, solution.robot, solution.q[solution.get_time_id(t)],
+                                        solution.dq[solution.get_time_id(t)])
 
     def to_json_data(self) -> Dict[str, any]:
         """Dumps this constraint to a dictionary"""
