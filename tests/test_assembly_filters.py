@@ -200,15 +200,15 @@ class TestFilterRobotsForTasks(unittest.TestCase):
                 self.assertTrue(self.panda_assembly.robot.has_collisions(task))
                 self.assertFalse(intermediate_result.collision_free_goal["1"])
 
-    def test_test_InverseKinematicSolvableWithTau(self, n_iter: int = 100):
+    def test_InverseKinematicSolvableWithTau(self, n_iter: int = 100):
         self.panda_assembly.robot.model.inertias[-1].mass *= 10  # Make eef heavier such that static fails
         for _ in range(n_iter):
             q_sample = self.panda_assembly.robot.random_configuration(self.rng)
             goal_pose = ToleratedPose(self.panda_assembly.robot.fk(q_sample))
             task = Task.Task(Task.TaskHeader("tmp"), obstacles=(),
-                             goals=(Goals.At("1", goal_pose),))
-            filter = AssemblyFilter.InverseKinematicsSolvable(check_static_torques=True, q_init=q_sample)
-
+                             goals=(Goals.At("1", goal_pose),),
+                             constraints=Constraints.DEFAULT_CONSTRAINTS + (Constraints.JointLimits(('tau',)),))
+            filter = AssemblyFilter.InverseKinematicsSolvable(q_init=q_sample, task=task)
             self.assertTrue(any(p is AssemblyFilter.ResultType.tau_static for p in filter.provides))
             self.panda_assembly.robot.update_configuration(q_sample)
             intermediate_result = AssemblyFilter.IntermediateFilterResults()

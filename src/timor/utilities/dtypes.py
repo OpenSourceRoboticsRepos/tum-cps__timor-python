@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections import namedtuple, OrderedDict
+from collections import OrderedDict
 from collections.abc import MutableMapping
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, fields
@@ -22,7 +22,6 @@ from timor.utilities.schema import DEFAULT_DATE_FORMAT
 from timor.utilities.transformation import Transformation, TransformationLike
 
 T = TypeVar('T')
-IntermediateIkResult = namedtuple("IntermediateIkResult", ["q", "distance"])
 
 
 class CallbackReturn(Enum):
@@ -82,6 +81,14 @@ class EternalDict(dict):
     update = _immutable
     pop = _immutable
     popitem = _immutable
+
+
+@dataclass
+class IntermediateIkResult:
+    """Holds data for the current best IK solution"""
+
+    q: np.ndarray
+    cost: float
 
 
 @dataclass
@@ -497,10 +504,10 @@ def chain_callbacks(*callbacks: Callable[[any], CallbackReturn]) -> Callable[[an
         """The chained callback function."""
         ret = CallbackReturn.TRUE
         for callback in callbacks:
-            ret = CallbackReturn(callback(*args, **kwargs))
-            if ret is CallbackReturn.FALSE:
+            cb_ret = CallbackReturn(callback(*args, **kwargs))
+            if cb_ret is CallbackReturn.FALSE:
                 ret = CallbackReturn.FALSE
-            elif ret is CallbackReturn.BREAK:
+            elif cb_ret is CallbackReturn.BREAK:
                 return CallbackReturn.FALSE
         return ret
 

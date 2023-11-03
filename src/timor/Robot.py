@@ -321,20 +321,23 @@ class RobotBase(abc.ABC):
             with self collisions will never be considered successful.
         :param inner_callbacks: Any number of callbacks that will be called after each iteration of the inner loop.
         :param ik_method: The method to use for the inner loop. Defaults to 'scipy'.
-        :param joint_mask: A boolean array that indicates which joints should be considered for the IK
+        :param joint_mask: A boolean array that indicates which joints should be considered for the IK. If an index
+            evaluates to False, the joint will not be moved.
         :param max_iter: The maximum number of iterations before the algorithm gives up.
         :param outer_callbacks: Any number of callbacks that will be called after each iteration of the outer loop.
         :param outer_constraints: Any number of constraints that must be satisfied by the solution but can not be
             incorporated in the inner optimization. The constraints are validated using the task provided to the ik
             and a joint velocity of zero. Joint limits and self collisions will always be considered. The constraints
             are internally converted to callbacks that return false if the constraint is hurt.
-        :param task: If a task is provided, any of the constraints defined in the task will be checked.
+        :param task: If a task is provided, any of the constraints defined in the task will be considered outer
+            constraints.
         :param q_init: The joint configuration to start with. If not given, it is up to the downstream method to
             determine a suitable initial configuration.
         :param kwargs: Any keyword arguments that are specific to the inner loop method.
         :return: A tuple of (q_solution, success [boolean])
         """
         from timor.task.Constraints import CollisionFree, SelfCollisionFree, RobotConstraint
+
         if self.njoints == 0:
             return self.configuration, eef_pose.valid(self.fk())
 
@@ -348,13 +351,13 @@ class RobotBase(abc.ABC):
             outer_constraints = list(outer_constraints)
 
         if task is not None:
-            outer_constraints.extend([c for c in task.constraints if isinstance(c, RobotConstraint)])  # TODO: check
+            outer_constraints.extend([c for c in task.constraints if isinstance(c, RobotConstraint)])
 
         if ignore_self_collisions:
             if any(isinstance(c, CollisionFree) for c in outer_constraints):
                 raise ValueError("You can not ignore self collisions and require collision free at the same time.")
             outer_constraints = list(filter(lambda c: not isinstance(c, SelfCollisionFree), outer_constraints))
-        elif not any(isinstance(c, SelfCollisionFree) for c in outer_constraints):
+        elif not any(isinstance(c, (CollisionFree, SelfCollisionFree)) for c in outer_constraints):
             outer_constraints.append(SelfCollisionFree())
 
         # Argument checks and preprocessing
@@ -390,14 +393,21 @@ class RobotBase(abc.ABC):
 
             if success:
                 if outer_callback(q) is CallbackReturn.TRUE:
-                    logging.info("IK successfully converged.")
+                    logging.debug("IK successfully converged.")
+                    outer_callback(q)
                     break
                 logging.debug("IK converged, but constraints are not satisfied. Restarting if possible.")
+                success = False
+            elif outer_callback(q) is CallbackReturn.BREAK:
+                logging.debug("IK was interrupted by a callback.")
+                break
 
             if allow_random_restart:
-                new_init = self.random_configuration()
-                new_init[~info.joint_mask] = q_init[~info.joint_mask]
-                q_init = new_init
+                if joint_mask is not None:
+                    q_new = self.random_configuration()
+                    q_init[info.joint_mask] = q_new[info.joint_mask]
+                else:
+                    q_init = None  # Allow downstream optimizer to set q_init
             else:
                 break
 
@@ -462,7 +472,7 @@ class RobotBase(abc.ABC):
             """
             ret = callback(unmask(intermediate_result.x))
             # Only if our inner constraints hold and the callback returns true, we update the intermediate result
-            if ret is CallbackReturn.TRUE and intermediate_result.fun < info.intermediate_result.distance:
+            if ret is CallbackReturn.TRUE and intermediate_result.fun < info.intermediate_result.cost:
                 info.intermediate_result.q = unmask(intermediate_result.x)
             if ret is CallbackReturn.BREAK:
                 raise StopIteration("Callback requested to break the optimization")  # The scipy way of breaking
@@ -881,9 +891,6 @@ class PinRobot(RobotBase):
             for robots with <6 dof.
         :return: A tuple of (q_solution, success [boolean])
         """
-        if kwargs.get('ignore_self_collision', False) and 'task' in kwargs:
-            raise ValueError("Checking for collisions in a task without checking for self-collisions is not supported.")
-
         if ik_method is None:
             if self.njoints < 6:
                 ik_method = 'scipy'
@@ -988,14 +995,16 @@ class PinRobot(RobotBase):
                 logging.debug(f"Jacobian ik break due to callback after {i} iter for q={q}.")
                 break
             elif cb_ret is CallbackReturn.TRUE:
-                cost = ik_cost_function(self, q, eef_pose.nominal.in_world_coordinates())
-                if cost < info.intermediate_result.distance:
-                    info.intermediate_result.q = q
-                    info.intermediate_result.distance = cost
                 if eef_pose.valid(self.fk(q)):
                     logging.debug(f"Jacobian ik terminated successfully after {i} iter for q={q}.")
+                    info.intermediate_result.q = q  # A new successful result is always considered the best result
                     success = True
                     break
+
+                cost = ik_cost_function(self, q, eef_pose.nominal.in_world_coordinates())
+                if cost < info.intermediate_result.cost:
+                    info.intermediate_result.q = q
+                    info.intermediate_result.cost = cost
             i += 1
         else:
             logging.debug(f"Jacobian ik not successful due to reaching the maximum number of iterations {i}")
