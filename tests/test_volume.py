@@ -171,8 +171,8 @@ class TestVolumeProperties(unittest.TestCase):
 
     def test_convexity(self):
         """Testing the convexity of the volume."""
-        num_samples_per_volume = 15
-        num_interpolation_steps = 15
+        num_samples_per_volume = 20
+        num_interpolation_steps = 20
         num_random_tests = 50
 
         for vol in (self.sphere, self.cylinder, self.box, self.s_1, self.s_2, self.s_3, self.s_4, self.c_1, self.c_2,
