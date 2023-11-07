@@ -20,9 +20,9 @@ import scipy.optimize as optimize
 from timor.Bodies import PinBody
 from timor.task.Obstacle import Obstacle
 from timor.utilities import logging, spatial
-from timor.utilities.configurations import SAFETY_MARGIN_COLLISION
-from timor.utilities.dtypes import CallbackReturn, IKCallback, IKMeta, IntermediateIkResult, chain_callbacks, \
-    float2array
+from timor.utilities.callbacks import CallbackReturn, IKCallback, chain_callbacks
+from timor.utilities.configurations import IK_RANDOM_CANDIDATES, SAFETY_MARGIN_COLLISION
+from timor.utilities.dtypes import IKMeta, IntermediateIkResult, float2array
 from timor.utilities.tolerated_pose import ToleratedPose
 from timor.utilities.transformation import Transformation, TransformationLike
 
@@ -293,15 +293,16 @@ class RobotBase(abc.ABC):
            eef_pose: ToleratedPose,
            *,
            allow_random_restart: bool = True,
-           current_best: IntermediateIkResult = None,
+           current_best: Optional[IntermediateIkResult] = None,
            ignore_self_collisions: bool = False,
+           ik_cost_function: Callable[[RobotBase, np.ndarray, TransformationLike], float] = default_ik_cost_function,  # noqa: E501
            ik_method: str = 'scipy',
-           inner_callbacks: Iterable[IKCallback] = None,
+           inner_callbacks: Optional[Iterable[IKCallback]] = None,
            joint_mask: Optional[Sequence[bool]] = None,
            max_iter: int = 1000,
-           outer_callbacks: Iterable[IKCallback] = None,
-           outer_constraints: Iterable['Constraints.RobotConstraint'] = None,  # noqa: F821
-           q_init: np.ndarray = None,
+           outer_callbacks: Optional[Iterable[IKCallback]] = None,
+           outer_constraints: Optional[Iterable['Constraints.RobotConstraint']] = None,  # noqa: F821
+           q_init: Optional[np.ndarray] = None,
            task: Optional['Task.Task'] = None,  # noqa: F821
            **kwargs) -> Tuple[np.ndarray, bool]:
         """
@@ -321,6 +322,9 @@ class RobotBase(abc.ABC):
         :param ignore_self_collisions: If True, self collisions will be ignored during the IK. By default, a solution
             with self collisions will never be considered successful.
         :param inner_callbacks: Any number of callbacks that will be called after each iteration of the inner loop.
+        :param ik_cost_function: A custom cost function that takes a robot, its joint angles, and a
+            TransformationLike and returns a scalar cost indicating the quality of the configuration in solving the ik
+            problem.
         :param ik_method: The method to use for the inner loop. Defaults to 'scipy'.
         :param joint_mask: A boolean array that indicates which joints should be considered for the IK. If an index
             evaluates to False, the joint will not be moved.
@@ -357,7 +361,6 @@ class RobotBase(abc.ABC):
         if ignore_self_collisions:
             if any(isinstance(c, CollisionFree) for c in outer_constraints):
                 raise ValueError("You can not ignore self collisions and require collision free at the same time.")
-            outer_constraints = list(filter(lambda c: not isinstance(c, SelfCollisionFree), outer_constraints))
         elif not any(isinstance(c, (CollisionFree, SelfCollisionFree)) for c in outer_constraints):
             outer_constraints.append(SelfCollisionFree())
 
@@ -368,6 +371,12 @@ class RobotBase(abc.ABC):
 
         if joint_mask is not None and q_init is None:
             raise ValueError("If you provide a joint mask, you need to provide a q_init as well.")
+
+        if q_init is None:
+            # Find an initial guess for the solution where the robot is close to the desired point in space
+            candidates = [self.random_configuration() for _ in range(IK_RANDOM_CANDIDATES)]
+            distances = [ik_cost_function(self, q, eef_pose.nominal.in_world_coordinates()) for q in candidates]
+            q_init = candidates[np.argmin(distances)]
 
         info = IKMeta(dof=self.njoints, max_iter=max_iter, intermediate_result=current_best, joint_mask=joint_mask,
                       task=task, allow_random_restart=allow_random_restart)
@@ -395,7 +404,6 @@ class RobotBase(abc.ABC):
             if success:
                 if outer_callback(q) is CallbackReturn.TRUE:
                     logging.debug("IK successfully converged.")
-                    outer_callback(q)
                     break
                 logging.debug("IK converged, but constraints are not satisfied. Restarting if possible.")
                 success = False
@@ -403,14 +411,15 @@ class RobotBase(abc.ABC):
                 logging.debug("IK was interrupted by a callback.")
                 break
 
-            if allow_random_restart:
-                if joint_mask is not None:
-                    q_new = self.random_configuration()
-                    q_init[info.joint_mask] = q_new[info.joint_mask]
-                else:
-                    q_init = None  # Allow downstream optimizer to set q_init
-            else:
+            if not allow_random_restart:
+                logging.debug("IK failed to converge and random restarts are disabled.")
                 break
+
+            q_new = self.random_configuration()
+            if joint_mask is not None:
+                q_init[info.joint_mask] = q_new[info.joint_mask]
+            else:
+                q_init = q_new
 
             if not info.max_iter < max_iter:
                 raise RuntimeError("Running the inner IK did not reduce the number of iterations left. Danger of"
@@ -436,9 +445,9 @@ class RobotBase(abc.ABC):
         Computes the inverse kinematics (joint angles for a given goal destination).
 
         :param eef_pose: Desired end effector pose with tolerances.
-        :param q_init: Initial joint angles to start searching from. If None, uses a random configuration
         :param info: An IKMeta object that contains relevant meta information about the IK problem and can be adapted
             during the inner IK process.
+        :param q_init: Initial joint angles to start searching from. If None, uses a random configuration
         :param callbacks: An iterable of callbacks that are called after each iteration during optimization.
         :param ik_cost_function: A custom cost function that takes a robot, its joint angles, and a
             TransformationLike and returns a scalar cost indicating the quality of the configuration in solving the ik
@@ -446,7 +455,8 @@ class RobotBase(abc.ABC):
         :param scipy_kwargs: Any keyword arguments that should be passed to the scipy minimize method. If not given, the
             'L-BFGS-B' method with defaults will be used.
         :return: A tuple of q_solution [np.ndarray], success [boolean]. If success is False, q_solution is the
-            configuration with minimal IK cost amongst all seen in between iterations if this method.
+            configuration with minimal IK cost amongst all seen in between iterations of this method. The IK is
+            successful if the tcp pose satisfies the tolerances of eef_pose and all callbacks return True.
         """
         if q_init is None:
             q_start = self.random_configuration(rng=self._rng)
@@ -467,9 +477,10 @@ class RobotBase(abc.ABC):
 
         def scipy_callback(intermediate_result: OptimizeResult):
             """
-            Transform the provided callback in a scipy callback
+            Transform the provided callback into a scipy callback
 
             :param intermediate_result: The name is enforced by scipy. It contains the current state of optimization.
+            :raise StopIteration: If further progress is impossible
             """
             if not isinstance(intermediate_result, OptimizeResult):
                 logging.warning("Using scipy<1.11 is deprecated for the Timor ik interface. If possible, update!")
@@ -507,7 +518,7 @@ class RobotBase(abc.ABC):
         q_sol = unmask(sol.x)
 
         # sol.success gives information about successful termination, but we are not interested in that
-        success = eef_pose.valid(self.fk(q_sol))
+        success = eef_pose.valid(self.fk(q_sol)) and callback(q_sol) is CallbackReturn.TRUE
 
         logging.debug("Scipy IK ends with message: %s", sol.message)
         return q_sol, success
@@ -702,7 +713,7 @@ class PinRobot(RobotBase):
 
     @property
     def joint_velocity_limits(self) -> np.ndarray:
-        """Numpy array with upper bound joint velocity limits."""
+        """Numpy array with upper bound absolute joint velocity limits."""
         return self.model.velocityLimit
 
     @property
@@ -762,6 +773,17 @@ class PinRobot(RobotBase):
         self._init_collision_pairs()
         self.data, self.collision_data, self.visual_data = pin.createDatas(self.model, self.collision, self.visual)
         self.update_configuration(self.configuration)  # Add new joint with q=0
+
+    def _resize_for_pinocchio(self, arr: Optional[np.ndarray]):
+        """
+        A helper function to make sure anything that can be expressed as (nDOF,) array is expressed as such.
+
+        Pinocchio can't handle (nDOF, 1) arrays, so we need to squeeze them.
+        :param arr: A numpy array. If this is None, this method will automatically return an array of zeros.
+        """
+        if arr is None:
+            return np.zeros((self.njoints,))
+        return np.reshape(arr, (self.njoints,))
 
     def friction(self, dq: np.ndarray) -> np.ndarray:
         """Computes the forces due to friction"""
@@ -863,6 +885,7 @@ class PinRobot(RobotBase):
         q = self.configuration if q is None else q
         dq = self.velocities if dq is None else dq
         ddq = self.accelerations if ddq is None else ddq
+        q, dq, ddq = map(self._resize_for_pinocchio, (q, dq, ddq))
         known_frames = {"world"}  # TODO : Extend with future frame definitions
         if eef_wrench_frame not in known_frames:
             raise ValueError(f"{eef_wrench_frame} not in known frames {known_frames}")
@@ -912,7 +935,7 @@ class PinRobot(RobotBase):
     def ik_jacobian(self,
                     eef_pose: ToleratedPose,
                     info: IKMeta,
-                    q_init: np.ndarray = None,
+                    q_init: np.ndarray,
                     callbacks: Iterable[IKCallback] = (),
                     damp: float = 1e-12,
                     ik_cost_function: Callable[[RobotBase, np.ndarray, TransformationLike], float] = default_ik_cost_function,  # noqa: E501
@@ -926,12 +949,12 @@ class PinRobot(RobotBase):
         desired pose (ignoring orientation offset) that was found during max_iter iterations.
 
         Reference: Robotics, Siciliano et al. [2009], Chapter 3.7
+        Reference: https://gepettoweb.laas.fr/doc/stack-of-tasks/pinocchio/master/doxygen-html/md_doc_b-examples_i-inverse-kinematics.html  # noqa: E501
 
         :param eef_pose: Desired end effector pose with tolerances.
         :param info: An IKMeta object that contains relevant meta information about the IK problem and can be adapted
             during the inner IK process.
-        :param q_init: The joint configuration to start with. If not given, will start the iterative optimization the
-            closest (according to timor.Robot.default_ik_cost_function) of five random configurations.
+        :param q_init: The joint configuration to start with.
         :param callbacks: An iterable of callbacks that are called after each iteration during optimization.
         :param damp: Damping for the damped least squares pseudoinverse method
         :param ik_cost_function: While this cost function is not directly minimized, it is used to determine the
@@ -943,16 +966,10 @@ class PinRobot(RobotBase):
             problems it is too inaccurate to converge (quickly) to a solution. Pseudo inverse and damped least squares
             pseudo-inverse are pretty similar, the latter one introduces a "punishment" for the norm of the joint
             velocities and is therefore more resistant against singularities.
-        :return: A tuple of q_solution [np.ndarray], success [boolean]
+        :return: A tuple of q_solution [np.ndarray], success [boolean]. If success is False, q_solution is the
+            configuration with minimal IK cost amongst all seen in between iterations of this method. The IK is
+            successfull if the tcp pose satisfies the tolerances of eef_pose and all callbacks return True.
         """
-        if q_init is None:
-            # Find an initial guess for the solution where the robot is close to the desired point in space
-            candidates = [self.random_configuration() for _ in range(5)]
-            distances = [ik_cost_function(self, q, eef_pose.nominal.in_world_coordinates()) for q in candidates]
-            q = candidates[np.argmin(distances)]
-        else:
-            q = q_init
-
         # For revolute joints, we enforce the joint angles to be in the interval (-2pi, 2pi)
         rot_joint_mask = np.array([jnt.shortname() == 'JointModelRZ' for jnt in self.model.joints[1:]], dtype=bool)
         rot_joint_mask = np.logical_and(rot_joint_mask, info.joint_mask)
@@ -972,10 +989,9 @@ class PinRobot(RobotBase):
             else:
                 raise ValueError("Unknown argument, kind={}".format(kind))
 
-        i = 1  # We already have an initial guess
         success = False
-
-        while info.max_iter > i:
+        q = q_init
+        for i in range(info.max_iter):
             joint_current = self.data.oMi[joint_idx_pin]
             diff = joint_current.actInv(joint_desired)
             error_twist = pin.log(diff).vector
@@ -997,7 +1013,7 @@ class PinRobot(RobotBase):
             sign_preserve[q >= 0] = 0
             q[rot_joint_mask] = q[rot_joint_mask] % (2 * np.pi) - sign_preserve[rot_joint_mask]
 
-            if any(bad_val in q for bad_val in [np.nan, np.inf, -np.inf]):
+            if np.any(np.logical_or(np.isnan(q), np.isinf(q))):
                 logging.debug(f"Jacobian ik break due to bad q: {q} after {i} iter. Trying again.")
                 break
 
@@ -1005,22 +1021,25 @@ class PinRobot(RobotBase):
             if cb_ret is CallbackReturn.BREAK:
                 logging.debug(f"Jacobian ik break due to callback after {i} iter for q={q}.")
                 break
-            elif cb_ret is CallbackReturn.TRUE:
-                if eef_pose.valid(self.fk(q)):
-                    logging.debug(f"Jacobian ik terminated successfully after {i} iter for q={q}.")
-                    info.intermediate_result.q = q  # A new successful result is always considered the best result
-                    success = True
-                    break
 
-                cost = ik_cost_function(self, q, eef_pose.nominal.in_world_coordinates())
-                if cost < info.intermediate_result.cost:
-                    info.intermediate_result.q = q
-                    info.intermediate_result.cost = cost
-            i += 1
+            if cb_ret is CallbackReturn.FALSE:
+                logging.debug(f"Jacobian ik continues due to callback after {i} iter for q={q} returning false.")
+                continue
+
+            if eef_pose.valid(self.fk(q)):
+                logging.debug(f"Jacobian ik terminated successfully after {i} iter for q={q}.")
+                info.intermediate_result.q = q  # A new successful result is always considered the best result
+                success = True
+                break
+
+            cost = ik_cost_function(self, q, eef_pose.nominal.in_world_coordinates())
+            if cost < info.intermediate_result.cost:
+                info.intermediate_result.q = q
+                info.intermediate_result.cost = cost
         else:
             logging.debug(f"Jacobian ik not successful due to reaching the maximum number of iterations {i}")
 
-        info.max_iter -= i
+        info.max_iter -= (i + 1)  # We start with an initial guess already
         return info.intermediate_result.q, success
 
     def move(self, displacement: TransformationLike):
@@ -1106,8 +1125,7 @@ class PinRobot(RobotBase):
         if dq is None and ddq is not None:
             raise ValueError("If ddq is specified, dq must be specified as well")
 
-        def squeeze(a: Optional[np.ndarray]): return np.squeeze(a) if (a is not None and a.shape != (1,)) else a
-        q, dq, ddq = map(squeeze, (q, dq, ddq))
+        q, dq, ddq = map(self._resize_for_pinocchio, (q, dq, ddq))
         self.configuration = q
         if dq is not None:
             self.velocities = dq

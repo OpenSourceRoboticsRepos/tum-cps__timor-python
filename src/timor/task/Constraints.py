@@ -12,7 +12,6 @@ from timor.task import Solution, Task, Tolerance
 from timor.utilities import logging
 from timor.utilities.jsonable import JSONable_mixin
 from timor.utilities.tolerated_pose import ToleratedPose
-from timor.utilities.trajectory import Trajectory
 from timor.utilities.transformation import Transformation
 
 
@@ -319,25 +318,27 @@ class JointLimits(ConstraintBase, RobotConstraint):
     def _check_single_state(self, task: Task.Task, robot: RobotBase, q: np.ndarray, dq: np.ndarray,
                             ddq: Optional[np.ndarray] = None) -> bool:
         """
-        Checks whether the limits of the robot are held for q, dq.
+        Checks whether the limits of the robot are held.
 
+        As a single state doesn't have a solution reference, this check assumes no external influences.
         :param task: The task is not being used in this check.
         :param robot: The robot for which the limits are checked.
         :param q: The joint positions of the robot.
         :param dq: The joint velocities of the robot.
         :param ddq: The joint accelerations of the robot.
         """
-        if ddq is None:
-            ddq = np.zeros_like(dq)
-        solution = Solution.SolutionTrajectory(
-            trajectory=Trajectory(q=q, dq=dq, ddq=ddq, t=np.array([0.])),
-            header=Solution.SolutionHeader.empty(),
-            task=task,
-            assembly=robot,
-            cost_function=None,
-            base_pose=robot.placement
-        )
-        return self.is_valid_until(solution, solution.time_steps[-1])
+        get_att = {'q': lambda: q, 'dq': lambda: dq, 'ddq': lambda: ddq if ddq is not None else np.zeros_like(q)}
+        get_att['tau'] = lambda: robot.id(q, dq, get_att['ddq']())
+        valid = True
+        for kind, robot_att in zip(self.robot_limit_types, self._robot_attributs):
+            if getattr(self, kind):  # Check what kinds of limits are tested
+                limits = getattr(robot, robot_att)  # Get the limits for the robot
+                state = get_att[kind]()
+                if len(limits.shape) == 2:  # Lower and upper limits
+                    valid = valid and np.all(limits[0, :] <= state) and np.all(limits[1, :] >= state)
+                else:
+                    valid = valid and np.all(np.abs(state) <= limits)
+        return valid
 
     def is_valid_at(self, solution: Solution.SolutionBase, t: float) -> bool:
         """Evaluates the solution at time t"""
