@@ -470,10 +470,20 @@ class RobotBase(abc.ABC):
 
             :param intermediate_result: The name is enforced by scipy. It contains the current state of optimization.
             """
-            ret = callback(unmask(intermediate_result.x))
+            if not isinstance(intermediate_result, OptimizeResult):
+                logging.warning("Using scipy<1.11 is deprecated for the Timor ik interface. If possible, update!")
+                if not isinstance(intermediate_result, np.ndarray):
+                    raise ValueError("Unknown callback return type for scipy IK: {}".format(type(intermediate_result)))
+                q_res = unmask(intermediate_result)
+                cost = ik_cost_function(self, q_res, eef_pose.nominal.in_world_coordinates())
+            else:
+                q_res = unmask(intermediate_result.x)
+                cost = intermediate_result.fun
+
+            ret = callback(q_res)
             # Only if our inner constraints hold and the callback returns true, we update the intermediate result
-            if ret is CallbackReturn.TRUE and intermediate_result.fun < info.intermediate_result.cost:
-                info.intermediate_result.q = unmask(intermediate_result.x)
+            if ret is CallbackReturn.TRUE and cost < info.intermediate_result.cost:
+                info.intermediate_result.q = q_res
             if ret is CallbackReturn.BREAK:
                 raise StopIteration("Callback requested to break the optimization")  # The scipy way of breaking
 
