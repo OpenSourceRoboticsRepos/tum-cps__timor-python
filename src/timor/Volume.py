@@ -50,10 +50,11 @@ class Volume(abc.ABC):
         """Determines whether the volume is convex by checking different combinations of lower and upper limits."""
 
     @abc.abstractmethod
-    def sample_uniform(self) -> np.ndarray:
+    def sample_uniform(self, rng: Optional[np.random.Generator] = None) -> np.ndarray:
         """
         Uniformly sample a point inside the volume.
 
+        :param rng: Random number generator
         :return: A point as a (3,) np array
         """
 
@@ -171,6 +172,7 @@ class SphereVolume(Volume):
         """
         Sample points within the partial sphere which are defined by [r, theta, phi] uniformly.
 
+        :param rng: Random number generator
         :source: stats.stackexchange.com/questions/8021
         :return: A point which is sampled uniformly inside the volume
         """
@@ -258,10 +260,11 @@ class CylinderVolume(Volume):
         max_hyperrectangle_cylinder = np.array((self._limits[0, 1], self._limits[0, 1], self._limits[2, 1]))
         return np.array((min_hyperrectangle_cylinder, max_hyperrectangle_cylinder)).T
 
-    def sample_uniform(self) -> np.ndarray:
+    def sample_uniform(self, rng: Optional[np.random.Generator] = None) -> np.ndarray:
         """
         Sample points within the partial cylinder which are defined by [r, theta, height] uniformly.
 
+        :param rng: Random number generator
         :return: A point which is sampled uniformly inside the volume
         """
         # r² is uniformly distributed for a point inside the circle.
@@ -330,10 +333,11 @@ class BoxVolume(Volume):
         max_hyperrectangle_box = np.array((self._limits[0, 1], self._limits[1, 1], self._limits[2, 1]))
         return np.array((min_hyperrectangle_box, max_hyperrectangle_box)).T
 
-    def sample_uniform(self) -> np.ndarray:
+    def sample_uniform(self, rng: Optional[np.random.Generator] = None) -> np.ndarray:
         """
         Sample points within the partial box which are defined by [x, y, z] uniformly.
 
+        :param rng: Random number generator
         :return: A point which is sampled uniformly inside the volume
         """
         sample_init = np.random.uniform(self._limits[:, 0], self._limits[:, 1], size=3)
