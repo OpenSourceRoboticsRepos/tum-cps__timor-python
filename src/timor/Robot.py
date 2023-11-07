@@ -327,8 +327,8 @@ class RobotBase(abc.ABC):
         :param outer_callbacks: Any number of callbacks that will be called after each iteration of the outer loop.
         :param outer_constraints: Any number of constraints that must be satisfied by the solution but can not be
             incorporated in the inner optimization. The constraints are validated using the task provided to the ik
-            and a joint velocity of zero. Joint limits and self collisions will always be considered. The constraints
-            are internally converted to callbacks that return false if the constraint is hurt.
+            and a joint velocity of zero. Joint limits and self collisions will always be considered if not explicitly
+            ignored. The constraints are internally converted to callbacks that return false if the constraint is hurt.
         :param task: If a task is provided, any of the constraints defined in the task will be considered outer
             constraints.
         :param q_init: The joint configuration to start with. If not given, it is up to the downstream method to
@@ -972,7 +972,7 @@ class PinRobot(RobotBase):
                 raise ValueError("Unknown argument, kind={}".format(kind))
 
         i = 1  # We already have an initial guess
-        success = True
+        success = False
 
         while info.max_iter > i:
             joint_current = self.data.oMi[joint_idx_pin]
