@@ -17,10 +17,11 @@ import pinocchio as pin
 from scipy.optimize import OptimizeResult
 import scipy.optimize as optimize
 
+from timor.Bodies import PinBody
 from timor.task.Obstacle import Obstacle
 from timor.utilities import logging, spatial
 from timor.utilities.configurations import SAFETY_MARGIN_COLLISION
-from timor.utilities.dtypes import CallbackReturn, IKCallback, IKMeta, IntermediateIkResult, PinBody, chain_callbacks, \
+from timor.utilities.dtypes import CallbackReturn, IKCallback, IKMeta, IntermediateIkResult, chain_callbacks, \
     float2array
 from timor.utilities.tolerated_pose import ToleratedPose
 from timor.utilities.transformation import Transformation, TransformationLike

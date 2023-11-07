@@ -69,7 +69,8 @@ class SolutionBase(abc.ABC, JSONable_mixin):
         :param header: The header of the solution, containing information about the task it was crafted for and
             some more distinctive meta-information.
         :param task: The task the solution was crafted for
-        :param assembly: The assembly that solves the task
+        :param assembly: The assembly that solves the task. Providing a robot instance is supported but disencouraged -
+            it will trigger an internal wrapping to assembly, which is not efficient.
         :param cost_function: The cost function used to evaluate the solution (usually the lower, the better)
         :param base_pose: The base placement of the assembly
         """

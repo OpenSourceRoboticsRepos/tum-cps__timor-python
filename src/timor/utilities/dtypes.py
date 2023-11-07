@@ -230,40 +230,6 @@ class LimitedSizeMap(MutableMapping):
         self.store: OrderedDict = OrderedDict()
 
 
-class PinBody:
-    """A wrapper for a body in pinocchio, which is usually represented only implicitly"""
-
-    def __init__(self, inertia: pin.Inertia, placement: pin.SE3, name: str,
-                 collision_geometries: List[pin.GeometryObject] = None,
-                 visual_geometries: List[pin.GeometryObject] = None
-                 ):
-        """
-        Set up a container for a pinocchio body.
-
-        :param inertia: the inertia of the body, as a pinocchio inertia object
-        :param placement: the placement of the body, as a pinocchio SE3 object
-        :param name: the name of the body, should be unique within the robot
-        :param collision_geometries: the collision geometries of the body
-        :param visual_geometries: the visual geometries of the body
-        """
-        self.inertia: pin.Inertia = inertia
-        self.placement: pin.SE3 = placement
-        self.name: str = name
-        self.collision_geometries: List[pin.GeometryObject] = collision_geometries if collision_geometries else []
-        self.visual_geometries: List[pin.GeometryObject] = visual_geometries if visual_geometries else []
-
-    def body_data(self, parent_joint_id: int):
-        """Returns a dictionary that can be used as kwargs for appendBodyToJoint (pinocchio)"""
-        return {'joint_id': parent_joint_id, 'body_inertia': self.inertia, 'body_placement': self.placement}
-
-    def body_frame_data(self, parent_joint_id: int, parent_frame_id: int):
-        """Returns a dictionary that can be used as kwargs for addBodyFrame (pinocchio)"""
-        return {'body_name': self.name,
-                'parentJoint': parent_joint_id,
-                'body_placement': self.placement,
-                'previous_frame': parent_frame_id}
-
-
 class SingletonMeta(type):
     """
     This is a thread-safe implementation of Singleton (a class that can only have one instance exactly).
