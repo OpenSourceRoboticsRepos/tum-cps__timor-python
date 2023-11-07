@@ -285,6 +285,12 @@ class TestConstraints(unittest.TestCase):
         self.assertTrue(c.check_single_state(None, self.robot, q_rand, dq0))
         self.assertTrue(c.check_single_state(None, self.robot, q_rand, dq_rand))
         self.assertFalse(c.check_single_state(None, self.robot, q_rand, self.robot.joint_velocity_limits + 1))
+        # Ensure that constraint check does not modify the robot's placement
+        old_placement = self.robot.placement
+        self.robot.set_base_placement(Transformation.from_translation((1., 2., 3.)))
+        c.check_single_state(None, self.robot, q_rand, dq_rand)
+        self.assertEqual(self.robot.placement, Transformation.from_translation((1., 2., 3.)))
+        self.robot.set_base_placement(old_placement)
 
         # Test collision
         c1 = Constraints.CollisionFree()

@@ -334,7 +334,8 @@ class JointLimits(ConstraintBase, RobotConstraint):
             header=Solution.SolutionHeader.empty(),
             task=task,
             assembly=robot,
-            cost_function=None
+            cost_function=None,
+            base_pose=robot.placement
         )
         return self.is_valid_until(solution, solution.time_steps[-1])
 
