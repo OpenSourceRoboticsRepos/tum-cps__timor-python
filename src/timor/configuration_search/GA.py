@@ -418,7 +418,7 @@ class GA:
 
         on_generation = self._chain_callbacks(ga_kwargs.pop('on_generation', None), on_generation_cbs)
 
-        if False:  # TODO: We should only do this if we actually use a lexigraphic type
+        if True:  # TODO: We should only do this if we actually use a lexigraphic type
             if Lexicographic not in pygad.GA.supported_int_float_types:
                 pygad.GA.supported_int_float_types.append(Lexicographic)
         ga_instance = pygad.GA(
@@ -494,6 +494,24 @@ class GA:
 
         offsprings = np.array(offsprings)
         return offsprings
+
+    def rank_based_selection(self, fitness, num_parents, ga_instance: pygad.GA):
+        """
+        Selects the parents using a rank-based selection process.
+
+        :param fitness: A list of fitness values of the current population.
+        :param num_parents: The number of parents to select.
+        :param ga_instance: An instance of the pygad.GA class.
+        :return: Indices of the selected parents.
+        """
+        fitness_ranks = np.argsort(np.array(fitness))
+
+        total_ranks = np.sum(range(1, len(fitness) + 1))
+        selection_prob = [(len(fitness) - rank) / total_ranks for rank in range(len(fitness))]
+
+        selected_parents_indices = np.random.choice(fitness_ranks, size=num_parents, replace=False,
+                                                    p=selection_prob)
+        return selected_parents_indices
 
     @staticmethod
     def _chain_callbacks(original_callback: Optional[Callable[[pygad.GA], any]] = None,
