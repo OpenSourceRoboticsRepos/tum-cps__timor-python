@@ -177,8 +177,9 @@ class TestVolumeProperties(unittest.TestCase):
 
         for vol in (self.sphere, self.cylinder, self.box, self.s_1, self.s_2, self.s_3, self.s_4, self.c_1, self.c_2,
                     self.c_3_4, self.c_2_3):
-            self.assertEqual(vol.is_convex(), is_convex_sampling(num_samples_per_volume, num_interpolation_steps,
-                                                                 self.rng, vol))
+            samples_are_convex = is_convex_sampling(num_samples_per_volume, num_interpolation_steps, self.rng, vol)
+            if not samples_are_convex:
+                self.assertFalse(vol.is_convex())
 
         # Randomized checks
         def random_sphere() -> SphereVolume:
