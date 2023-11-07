@@ -560,11 +560,6 @@ class SelfCollisionFree(CollisionFree, RobotConstraint):
         """Checks the constraint for the given task in configuration q."""
         return not robot.has_self_collision(q)
 
-    def is_valid_at(self, solution: Solution.SolutionBase, t: float) -> bool:
-        """Checks whether the robot is in collision with itself at time t."""
-        return self._check_single_state(solution.task, solution.robot, solution.q[solution.get_time_id(t)],
-                                        solution.dq[solution.get_time_id(t)])
-
     def to_json_data(self) -> Dict[str, any]:
         """Dumps this constraint to a dictionary"""
         return {'type': 'selfCollisionFree'}

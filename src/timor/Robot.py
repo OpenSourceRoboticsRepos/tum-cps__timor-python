@@ -327,8 +327,8 @@ class RobotBase(abc.ABC):
         :param outer_callbacks: Any number of callbacks that will be called after each iteration of the outer loop.
         :param outer_constraints: Any number of constraints that must be satisfied by the solution but can not be
             incorporated in the inner optimization. The constraints are validated using the task provided to the ik
-            and a joint velocity of zero. Joint limits and self collisions will always be considered. The constraints
-            are internally converted to callbacks that return false if the constraint is hurt.
+            and a joint velocity of zero. Joint limits and self collisions will always be considered if not explicitly
+            ignored. The constraints are internally converted to callbacks that return false if the constraint is hurt.
         :param task: If a task is provided, any of the constraints defined in the task will be considered outer
             constraints.
         :param q_init: The joint configuration to start with. If not given, it is up to the downstream method to
@@ -470,10 +470,20 @@ class RobotBase(abc.ABC):
 
             :param intermediate_result: The name is enforced by scipy. It contains the current state of optimization.
             """
-            ret = callback(unmask(intermediate_result.x))
+            if not isinstance(intermediate_result, OptimizeResult):
+                logging.warning("Using scipy<1.11 is deprecated for the Timor ik interface. If possible, update!")
+                if not isinstance(intermediate_result, np.ndarray):
+                    raise ValueError("Unknown callback return type for scipy IK: {}".format(type(intermediate_result)))
+                q_res = unmask(intermediate_result)
+                cost = ik_cost_function(self, q_res, eef_pose.nominal.in_world_coordinates())
+            else:
+                q_res = unmask(intermediate_result.x)
+                cost = intermediate_result.fun
+
+            ret = callback(q_res)
             # Only if our inner constraints hold and the callback returns true, we update the intermediate result
-            if ret is CallbackReturn.TRUE and intermediate_result.fun < info.intermediate_result.cost:
-                info.intermediate_result.q = unmask(intermediate_result.x)
+            if ret is CallbackReturn.TRUE and cost < info.intermediate_result.cost:
+                info.intermediate_result.q = q_res
             if ret is CallbackReturn.BREAK:
                 raise StopIteration("Callback requested to break the optimization")  # The scipy way of breaking
 
@@ -962,7 +972,7 @@ class PinRobot(RobotBase):
                 raise ValueError("Unknown argument, kind={}".format(kind))
 
         i = 1  # We already have an initial guess
-        success = True
+        success = False
 
         while info.max_iter > i:
             joint_current = self.data.oMi[joint_idx_pin]
