@@ -444,6 +444,10 @@ class RobotBase(abc.ABC):
         """
         Computes the inverse kinematics (joint angles for a given goal destination).
 
+        This method runs a single numerical IK until it converges or fails due to constraints or the maximum number of
+        iterations. As a user, usually you want to try multiple random restarts and use the generalized ik interface
+        that still allows you to choose the scipy minimize method for the inner loop.
+
         :param eef_pose: Desired end effector pose with tolerances.
         :param info: An IKMeta object that contains relevant meta information about the IK problem and can be adapted
             during the inner IK process.
@@ -944,6 +948,10 @@ class PinRobot(RobotBase):
                     ) -> Tuple[np.ndarray, bool]:
         """
         Implements numerics inverse kinematics solvers based on the jacobian.
+
+        This method runs a single numerical IK until it converges or fails due to constraints or the maximum number of
+        iterations. As a user, usually you want to try multiple random restarts and use the generalized ik interface
+        that still allows you to choose the jacobian method for the inner loop.
 
         If no solution is found, returns success=False and the configuration q with the lowest euclidean distance to the
         desired pose (ignoring orientation offset) that was found during max_iter iterations.

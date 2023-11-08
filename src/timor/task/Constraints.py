@@ -532,11 +532,24 @@ class JointAngles(CoterminalJointAngles):
 class CollisionFree(ConstraintBase, RobotConstraint):
     """A constraint that checks whether the robot is in collision with the environment or itself."""
 
+    def __init__(self, safety_margin: float = 0):
+        """
+        Initialize collision-free constraint
+
+        :param safety_margin: A safety margin to use for collision checking. The default is 0, which means that the
+            collision checking is done with the exact geometries. For any value larger than 0, the collision checking
+            is done with the inflated geometries.
+        """
+        super().__init__()
+        if safety_margin < 0:
+            raise ValueError("Safety margin must be non-negative.")
+        self.safety_margin: float = safety_margin
+
     def _check_single_state(self, task: Optional[Task.Task], robot: RobotBase, q: np.ndarray, dq: np.ndarray,
                             ddq: Optional[np.ndarray] = None) -> bool:
         """Checks the constraint for the given task in configuration q."""
         robot.update_configuration(q)
-        return not robot.has_collisions(task, safety_margin=0.)
+        return not robot.has_collisions(task, safety_margin=self.safety_margin)
 
     def is_valid_at(self, solution: Solution.SolutionBase, t: float) -> bool:
         """Checks whether the robot is in collision with the environment or itself at time t."""
@@ -555,6 +568,16 @@ class CollisionFree(ConstraintBase, RobotConstraint):
 
 class SelfCollisionFree(CollisionFree, RobotConstraint):
     """A constraint that checks whether the robot is in collision with itself."""
+
+    def __init__(self, safety_margin: float = 0):
+        """
+        Initialize self-collision-free constraint
+
+        :param safety_margin: For self collisions, this parameter is currently ignored.
+        """
+        super().__init__(safety_margin=safety_margin)
+        if safety_margin != 0:
+            logging.warning(f"The safety margin of {safety_margin} is currently ignored for self collision checking.")
 
     def _check_single_state(self, task: Optional[Task.Task], robot: RobotBase, q: np.ndarray, dq: np.ndarray,
                             ddq: Optional[np.ndarray] = None) -> bool:
