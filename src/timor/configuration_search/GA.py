@@ -428,6 +428,8 @@ class GA:
             initial_population=initial_population,
             crossover_type=self.single_valid_crossover,
             mutation_type=self.mutation,
+            # parent_selection_type=self.rank_based_selection_func,
+            parent_selection_type="rank",
             on_generation=on_generation,
             **run_hp,
             **ga_kwargs
@@ -495,23 +497,50 @@ class GA:
         offsprings = np.array(offsprings)
         return offsprings
 
-    def rank_based_selection(self, fitness, num_parents, ga_instance: pygad.GA):
+    def rank_based_selection_func(self, fitness: np.ndarray, num_parents: int, ga_instance: pygad.GA):
         """
         Selects the parents using a rank-based selection process.
 
+        #:param sp: The selection pressure, which is a value between 1.0 and 2.0.
         :param fitness: A list of fitness values of the current population.
         :param num_parents: The number of parents to select.
         :param ga_instance: An instance of the pygad.GA class.
         :return: Indices of the selected parents.
         """
-        fitness_ranks = np.argsort(np.array(fitness))
+        sp = 2.0
+        n = len(fitness)
+        fitness_ranks = np.argsort(np.argsort(fitness)) + 1
+        parents = np.empty((num_parents, ga_instance.population.shape[1]))
 
-        total_ranks = np.sum(range(1, len(fitness) + 1))
-        selection_prob = [(len(fitness) - rank) / total_ranks for rank in range(len(fitness))]
+        selection_prob = [(1 / n) * (sp - ((2 * sp - 2) * (rank - 1) / (n - 1))) for rank in fitness_ranks]
+        selected_parents_indices = np.random.choice(range(n), size=num_parents, replace=False, p=selection_prob)
 
-        selected_parents_indices = np.random.choice(fitness_ranks, size=num_parents, replace=False,
-                                                    p=selection_prob)
-        return selected_parents_indices
+        # i: current index in the selected_parents_indices
+        # idx: actual value, pointing to a specific individual in ga_instance.population
+        for i, idx in enumerate(selected_parents_indices):
+            parents[i, :] = ga_instance.population[idx, :].copy()
+        return parents, selected_parents_indices
+
+    def steady_state_selection_func(self, fitness: np.ndarray, num_parents: int, ga_instance: pygad):
+        """
+        Selects the parents using a steady state selection process.
+
+        :param fitness: A list of fitness values of the current population.
+        :param num_parents: The number of parents to select.
+        :param ga_instance: An instance of the pygad.GA class.
+        :return: 1. The selected parents as a numpy array. Its shape is (the number of selected parents, num_genes).
+        Note that the number of selected parents is equal to num_parents. 2. The indices of the selected parents inside
+        the population. It is a 1D list with length equal to the number of selected parents.
+        """
+        fitness_sorted = sorted(range(len(fitness)), key=lambda k: fitness[k])
+        fitness_sorted.reverse()
+
+        parents = np.empty((num_parents, ga_instance.population.shape[1]))
+
+        for i in range(num_parents):
+            parents[i, :] = ga_instance.population[fitness_sorted[i], :].copy()
+
+        return parents, np.array(fitness_sorted[:num_parents])
 
     @staticmethod
     def _chain_callbacks(original_callback: Optional[Callable[[pygad.GA], any]] = None,
