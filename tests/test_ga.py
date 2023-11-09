@@ -15,7 +15,7 @@ class TestGAProperties(unittest.TestCase):
     """Test properties of GA"""
 
     def setUp(self) -> None:
-        np.random.seed(2022)
+        self.rng = np.random.default_rng(1234)
         self.task_file = file_locations.test_data.joinpath("sample_tasks/simple/PTP_1.json")
         self.db = ModulesDB.from_name('modrob-gen2')
         self.task = Task.Task.from_json_file(self.task_file, self.task_file.parent)
@@ -55,7 +55,19 @@ class TestGAProperties(unittest.TestCase):
         for i in range(len(ga_ins.best_solutions) - 1):
             self.assertLessEqual(ga_ins.best_solutions_fitness[i], ga_ins.best_solutions_fitness[i + 1])
 
-        # TODO: Check that the average #modules is increasing and the average mass is decreasing
+        max_sanity_checks = 100
+        cached_assemblies = ga.fitness_cache
+        assemblies = sorted(cached_assemblies, key=lambda x: cached_assemblies[x])
+        better = None
+        for i in range(len(assemblies) - 1):
+            if better is None:
+                worse = ModuleAssembly.from_serial_modules(self.db, assemblies[i])
+            else:
+                worse = better
+            better = ModuleAssembly.from_serial_modules(self.db, assemblies[i + 1])
+            self.assertTrue(len(worse.internal_module_ids) <= len(better.internal_module_ids))
+            if len(worse.internal_module_ids) == len(better.internal_module_ids):
+                self.assertLessEqual(better.mass, worse.mass)
 
     def test_ga_setup(self):
         """Test that setting up a GA instance works as expected."""
@@ -141,6 +153,19 @@ class TestGAProperties(unittest.TestCase):
             # prob_joint=1 still means there only is a joint if there CAN be a joint, but sometimes a connection
             # between chosen base and end effector can only be achieved with using links
             self.assertTrue(len(joint_nums.intersection(genome)) > 0)
+
+    def test_selection(self):
+        """Test custom selection methods"""
+        fitness_values = self.rng.random(100)
+        sorted_fitness = np.sort(fitness_values)
+        ga = GA(self.db)
+        # TODO: add the following tests:
+        #   A steady state selection of n individuals should always return the n individuals with the highest fitness
+        #   For a sufficiently high n (e.g. 20), the rank-based selection with sp=2 should return individuals that are
+        #     at least a little bit worse than for the sss on average
+        #   Using a high selection pressure and a low selection pressure, the returned individuals for the lowe pressure
+        #     should be worse on average than for the high pressure
+        #   All of these should work with scalar AND lexicographic fitness values
 
 
 if __name__ == '__main__':

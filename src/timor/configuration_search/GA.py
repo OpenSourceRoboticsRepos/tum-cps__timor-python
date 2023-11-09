@@ -421,6 +421,13 @@ class GA:
         if True:  # TODO: We should only do this if we actually use a lexigraphic type
             if Lexicographic not in pygad.GA.supported_int_float_types:
                 pygad.GA.supported_int_float_types.append(Lexicographic)
+
+        parent_selection_type = ga_kwargs.pop('parent_selection_type', None)
+        # TODO: Add a check for the return type of the fitness function. If it is Lexicographic, we should also adapt
+        #   the parent selection if the default does not support lexicographic fitness functions.
+        if parent_selection_type == 'rank':
+            parent_selection_type = self.rank_based_selection_func
+
         ga_instance = pygad.GA(
             fitness_func=fitness,
             gene_space=gene_space,
@@ -428,7 +435,6 @@ class GA:
             initial_population=initial_population,
             crossover_type=self.single_valid_crossover,
             mutation_type=self.mutation,
-            # parent_selection_type=self.rank_based_selection_func,
             parent_selection_type="rank",
             on_generation=on_generation,
             **run_hp,
