@@ -617,8 +617,8 @@ class ParameterizedOrthogonalLink(ParameterizableModule):
         coordinate systems share origins with the connectors -- body coordinate systems are pointing inwards though.
 
         :param header: The module header for the generated link module
-        :param lengths: The lengths of the cylinders
-        :param radius: The radius of the cylinder
+        :param lengths: The lengths l1 and l2 of the cylinders
+        :param radius: The radius of the cylinders
         :param mass_density: The mass density of the link's material (kg/m^3) -- assumed to be uniform
         :param limits: Optional lower and upper bounds on the link's lengths and radius (r, l1, l2)
         :param connector_arguments: Mapping from keyword to 2-tuples of values for gender, size, type.
