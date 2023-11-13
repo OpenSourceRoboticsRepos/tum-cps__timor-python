@@ -335,6 +335,22 @@ class GA:
             gene_space.append([self.id2num[_id] for _id in self.joint_ids + self.link_ids])
         gene_space.append([self.id2num[_id] for _id in self.eef_ids])
 
+        def fitness_return_type_checker(fitness_func):
+            """Checks the return type of the fitness function and adds the Lexicographic type if necessary."""
+            has_checked = False
+
+            def wrapper(_ga, individual, individual_idx):
+                nonlocal has_checked
+                result = fitness_func(_ga, individual, individual_idx)
+                if not has_checked:
+                    if isinstance(result, Lexicographic):
+                        if Lexicographic not in pygad.GA.supported_int_float_types:
+                            pygad.GA.supported_int_float_types.append(Lexicographic)
+                    has_checked = True
+                return result
+            return wrapper
+
+        @fitness_return_type_checker
         def fitness(_ga: pygad.GA, individual: List[int], individual_idx: int) -> float:
             """Fitness function for the genetic algorithm."""
             individual = tuple(individual)
@@ -418,16 +434,6 @@ class GA:
 
         on_generation = self._chain_callbacks(ga_kwargs.pop('on_generation', None), on_generation_cbs)
 
-        if True:  # TODO: We should only do this if we actually use a lexigraphic type
-            if Lexicographic not in pygad.GA.supported_int_float_types:
-                pygad.GA.supported_int_float_types.append(Lexicographic)
-
-        parent_selection_type = ga_kwargs.pop('parent_selection_type', None)
-        # TODO: Add a check for the return type of the fitness function. If it is Lexicographic, we should also adapt
-        #   the parent selection if the default does not support lexicographic fitness functions.
-        if parent_selection_type == 'rank':
-            parent_selection_type = self.rank_based_selection_func
-
         ga_instance = pygad.GA(
             fitness_func=fitness,
             gene_space=gene_space,
@@ -435,7 +441,7 @@ class GA:
             initial_population=initial_population,
             crossover_type=self.single_valid_crossover,
             mutation_type=self.mutation,
-            parent_selection_type="rank",
+            parent_selection_type=self._rank_based_selection_func,
             on_generation=on_generation,
             **run_hp,
             **ga_kwargs
@@ -487,6 +493,7 @@ class GA:
         """
         offsprings = []
         split_positions = np.array(range(offspring_size[1]))
+        parents = parents.astype(np.int64)
 
         for p1, p2, s in randomly(itertools.product(parents, parents, split_positions)):
             child = np.concatenate((p1[:s], p2[s:]))
@@ -503,15 +510,21 @@ class GA:
         offsprings = np.array(offsprings)
         return offsprings
 
-    def rank_based_selection_func(self, fitness: np.ndarray, num_parents: int, ga_instance: pygad.GA):
+    @staticmethod
+    def _rank_based_selection_func(fitness: np.ndarray, num_parents: int, ga_instance: pygad.GA) \
+            -> Tuple[np.ndarray, np.ndarray]:
         """
         Selects the parents using a rank-based selection process.
 
+        :source: https://en.wikipedia.org/wiki/Selection_(genetic_algorithm)
         #:param sp: The selection pressure, which is a value between 1.0 and 2.0.
-        :param fitness: A list of fitness values of the current population.
+        :param fitness: A list of fitness values of the current population. Its shape is 1D array with length equal to
+        the number of individuals, while each element is a 'Lexicographic' object encompassing multiple values.
         :param num_parents: The number of parents to select.
         :param ga_instance: An instance of the pygad.GA class.
-        :return: Indices of the selected parents.
+        :return: 1. The selected parents as a numpy array. Its shape is (the number of selected parents, num_genes).
+        Note that the number of selected parents is equal to num_parents. 2. The indices of the selected parents inside
+        the population. It is a 1D list with length equal to the number of selected parents.
         """
         sp = 2.0
         n = len(fitness)
@@ -527,7 +540,9 @@ class GA:
             parents[i, :] = ga_instance.population[idx, :].copy()
         return parents, selected_parents_indices
 
-    def steady_state_selection_func(self, fitness: np.ndarray, num_parents: int, ga_instance: pygad):
+    @staticmethod
+    def _steady_state_selection_func(fitness: np.ndarray, num_parents: int, ga_instance: pygad.GA) \
+            -> Tuple[np.ndarray, np.ndarray]:
         """
         Selects the parents using a steady state selection process.
 

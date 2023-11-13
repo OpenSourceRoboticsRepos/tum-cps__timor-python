@@ -163,7 +163,7 @@ class TestGAProperties(unittest.TestCase):
         #   A steady state selection of n individuals should always return the n individuals with the highest fitness
         #   For a sufficiently high n (e.g. 20), the rank-based selection with sp=2 should return individuals that are
         #     at least a little bit worse than for the sss on average
-        #   Using a high selection pressure and a low selection pressure, the returned individuals for the lowe pressure
+        #   Using a high selection pressure and a low selection pressure, the returned individuals for the low pressure
         #     should be worse on average than for the high pressure
         #   All of these should work with scalar AND lexicographic fitness values
 
