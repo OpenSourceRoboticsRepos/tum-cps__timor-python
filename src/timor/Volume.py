@@ -47,7 +47,11 @@ class Volume(abc.ABC):
     @property
     @abc.abstractmethod
     def is_convex(self) -> bool:
-        """Determines whether the volume is convex by checking different combinations of lower and upper limits."""
+        """
+        Determines whether the volume is convex.
+
+        This should be implemented by subclasses based on their specific geometric properties.
+        """
 
     @abc.abstractmethod
     def sample_uniform(self, rng: Optional[np.random.Generator] = None) -> np.ndarray:
@@ -107,7 +111,7 @@ class SphereVolume(Volume):
         r"""
         The basic building block of a spherical volume.
 
-        :param limits: Defined by :math:(r, \theta, \phi) with shape (3,2),
+        :param limits: Defined by :math:(r, \theta, \phi) with shape (3,2) according to ISO 80000-2:2019 representation,
                        where, :math:`\theta` is in the range of :math:`(0, \pi).`
                        :math:`\phi` is in the range of :math:`(-\pi, \pi).`
         :param offset: Transformation offset of the volume, inherited from super class
@@ -267,15 +271,18 @@ class CylinderVolume(Volume):
         :param rng: Random number generator
         :return: A point which is sampled uniformly inside the volume
         """
+        if rng is None:
+            rng = np.random.default_rng()
+
         # r² is uniformly distributed for a point inside the circle.
         # The square root of a Uniform Variable has the same distribution.
-        r = np.random.uniform(self.lim_r[0] ** 2, self.lim_r[1] ** 2) ** (1 / 2)
+        r = rng.uniform(self.lim_r[0] ** 2, self.lim_r[1] ** 2) ** (1 / 2)
 
         # phi is uniformly distributed.
-        phi = np.random.uniform(self.lim_phi[0], self.lim_phi[1])
+        phi = rng.uniform(self.lim_phi[0], self.lim_phi[1])
 
         # z is uniformly distributed along the height.
-        z = np.random.uniform(self.lim_z[0], self.lim_z[1])
+        z = rng.uniform(self.lim_z[0], self.lim_z[1])
 
         # transform points from cylindrical to cartesian coordinate system
         sample_init = spatial.cylindrical2cartesian(np.array((r, phi, z)))
@@ -316,7 +323,7 @@ class BoxVolume(Volume):
         return self._limits[2]
 
     def is_convex(self) -> bool:
-        """A fully fulfilled box is always convex."""
+        """A fully filled box is always convex."""
         return True
 
     @property
@@ -340,7 +347,10 @@ class BoxVolume(Volume):
         :param rng: Random number generator
         :return: A point which is sampled uniformly inside the volume
         """
-        sample_init = np.random.uniform(self._limits[:, 0], self._limits[:, 1], size=3)
+        if rng is None:
+            rng = np.random.default_rng()
+
+        sample_init = rng.uniform(self._limits[:, 0], self._limits[:, 1], size=3)
         return self._offset.rotation @ sample_init + self._offset.translation
 
     def _projection(self, point: np.ndarray) -> np.ndarray:
