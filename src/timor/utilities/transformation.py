@@ -8,13 +8,10 @@ from hppfcl import Transform3f
 import numpy as np
 import pinocchio as pin
 from scipy.spatial.transform import Rotation
-from typing import TYPE_CHECKING
 
 from timor.utilities import logging, spatial
 from timor.utilities import errors as err
 from timor.utilities.jsonable import JSONable_mixin
-if TYPE_CHECKING:
-    from timor.utilities.frames import Frame
 _TransformationConvertable = Union[
     List[Union[List[float], Tuple[float, float, float, float]]],
     Tuple[Union[List[float], Tuple[float, float, float, float]],
@@ -27,7 +24,7 @@ _TransformationConvertable = Union[
     pin.SE3,
     hppfcl.Transform3f
 ]
-TransformationConvertable = Union[_TransformationConvertable, Iterable[_TransformationConvertable], Frame]
+TransformationConvertable = Union[_TransformationConvertable, Iterable[_TransformationConvertable], "Frame"]  # noqa: F821, E501
 
 
 class Norm:
