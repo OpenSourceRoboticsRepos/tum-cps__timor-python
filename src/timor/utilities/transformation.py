@@ -379,3 +379,6 @@ class Transformation(JSONable_mixin):
         if text:
             timor.utilities.visualization.place_billboard(
                 viz, text, f"{name}_text", self, text_color, background_color, scale)
+
+
+TransformationLike = Union[Transformation, TransformationConvertable]
