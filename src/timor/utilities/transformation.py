@@ -114,6 +114,23 @@ class Projection:
         """Returns the position in spherical coordinates [r, theta, phi]."""
         return spatial.cartesian2spherical(self.cartesian)
 
+    def matrix_to_rotation_6d(self) -> np.ndarray:
+        """
+        Converts rotation matrices to 6D rotation representation by dropping the last row.
+
+        :Returns:
+            6D rotation representation, of size (6, )
+
+        [1] Zhou, Y., Barnes, C., Lu, J., Yang, J., & Li, H.
+        On the Continuity of Rotation Representations in Neural Networks.
+        IEEE Conference on Computer Vision and Pattern Recognition, 2019.
+        Retrieved from https://arxiv.org/abs/1812.07035
+        """
+        return self.transformation[:3, :2].reshape(-1, order='F')
+
+    def matrix_to_rotation_5d(self) -> np.ndarray:
+        pass
+
 
 class Transformation(JSONable_mixin):
     """A transformation describes a translation and rotation in cartesian space."""
@@ -256,6 +273,33 @@ class Transformation(JSONable_mixin):
         """
         v = np.asarray(v, dtype=float)
         return cls.from_roto_translation(Rotation.from_rotvec(v[:3]).as_matrix(), v[3:])
+
+    @classmethod
+    def rotation_6d_to_matrix(cls, r6: np.ndarray) -> np.ndarray:
+        """
+        Converts 6D rotation representation by Zhou et al. [1] to rotation matrix
+        using Gram--Schmidt orthogonality in Section4.2, Case 3.
+
+        Returns:
+            rotation matrices of size (3, 3)
+
+        [1] Zhou, Y., Barnes, C., Lu, J., Yang, J., & Li, H.
+        On the Continuity of Rotation Representations in Neural Networks.
+        IEEE Conference on Computer Vision and Pattern Recognition, 2019.
+        Retrieved from https://arxiv.org/abs/1812.07035
+        """
+        r6 = r6.T
+        a1, a2 = r6[:3], r6[3:]
+        b1 = a1 / np.linalg.norm(a1)
+        b2 = a2 - np.dot(b1, a2) * b1
+        b2 = b2 / np.linalg.norm(b2)
+        b3 = np.cross(b1, b2)
+        b3 = b3 / np.linalg.norm(b3)
+        return np.vstack((b1, b2, b3)).transpose()
+
+    @classmethod
+    def rotation_5d_to_matrix(cls, r5: np.ndarray) -> np.ndarray:
+        pass
 
     @classmethod
     def neutral(cls) -> Transformation:
