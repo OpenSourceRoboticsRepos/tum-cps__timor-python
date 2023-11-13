@@ -822,7 +822,7 @@ class ParameterizedStraightJoint(ParameterizableModule):
     def _get_copy_args(self) -> Tuple:
         """Returns the arguments to use when copying this module."""
         return (self.length, self.radius, self.proximal_link.mass_density,
-                np.concatenate((self.proximal_link.parameter_limits, self.distal_link.parameter_limits)),
+                self.proximal_link.parameter_limits,  # Both bodies have the same limits
                 self.joint.type, self.__joint_parameters, self.__connector_arguments)
 
     def _update_connector_placements(self):

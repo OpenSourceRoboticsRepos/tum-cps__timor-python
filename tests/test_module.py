@@ -307,6 +307,12 @@ class TestModule(unittest.TestCase):
         self.assertEqual(straight.joint.type, TimorJointType.prismatic)
         self.assertEqual(orthogonal.joint.type, TimorJointType.revolute)
 
+        for module in (straight, orthogonal):
+            cpy = module.copy('cpy')
+            self.assertEqual(module.parameters, cpy.parameters)
+            for body in module.bodies:
+                self.assertTrue(np.all(body.parameter_limits == body.parameter_limits))
+
         Gs = straight.module_graph
         self.assertTrue(nx.is_weakly_connected(Gs))
         nodes = {n._id: n for n in Gs.nodes}
