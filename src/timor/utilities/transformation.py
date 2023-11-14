@@ -128,6 +128,16 @@ class Projection:
         """
         return self.transformation[:3, :2].reshape(-1, order='F')
 
+    def rotation_6d_translation_vector(self) -> np.ndarray:
+        """
+        Stacks the translation and 6D-rotation_representation parameters of a transformation in a (6,)-shaped vector.
+
+        :returns: A vector :math:`(6D representation of rotation, x, y, z)`, where the first six elements are the
+        rotation (in 6D representation) of the transformation and the last three elements are the translation of
+        the transformation.
+        """
+        return np.concatenate((self.matrix_to_rotation_6d, self.cartesian))
+
     def matrix_to_rotation_5d(self) -> np.ndarray:
         pass
 
