@@ -999,6 +999,7 @@ class PinRobot(RobotBase):
 
         success = False
         q = q_init
+        self.update_configuration(q, frames=True)
         for i in range(info.max_iter):
             joint_current = self.data.oMi[joint_idx_pin]
             diff = joint_current.actInv(joint_desired)
@@ -1130,14 +1131,17 @@ class PinRobot(RobotBase):
         :param geometry: If true, geometry (visual and collision) placements are updated
         :return: None
         """
-        if dq is None and ddq is not None:
+        velocity = dq is not None
+        acceleration = ddq is not None
+
+        if acceleration and not velocity:
             raise ValueError("If ddq is specified, dq must be specified as well")
 
         q, dq, ddq = map(self._resize_for_pinocchio, (q, dq, ddq))
         self.configuration = q
-        if dq is not None:
+        if velocity:
             self.velocities = dq
-            if ddq is None:
+            if acceleration:
                 pin.forwardKinematics(self.model, self.data, self.configuration, dq)
                 self.accelerations = np.zeros_like(self.q)
             else:
