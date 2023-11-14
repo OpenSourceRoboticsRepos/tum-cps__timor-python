@@ -173,7 +173,7 @@ class TestVolumeProperties(unittest.TestCase):
         """Testing the convexity of the volume."""
         num_samples_per_volume = 20
         num_interpolation_steps = 20
-        num_random_tests = 50
+        num_random_tests = 15
 
         for vol in (self.sphere, self.cylinder, self.box, self.s_1, self.s_2, self.s_3, self.s_4, self.c_1, self.c_2,
                     self.c_3_4, self.c_2_3):
@@ -203,14 +203,15 @@ class TestVolumeProperties(unittest.TestCase):
             z = self.rng.uniform(0.1, self.dz_default)
             return BoxVolume(limits=np.array(((-x, x), (-y, y), (-z, z))))
 
-        for _ in range(num_random_tests):
-            constructor = self.rng.choice((random_sphere, random_cylinder, random_box))
-            volume = constructor()
+        for constructor in (random_sphere, random_cylinder, random_box):
+            for _ in range(num_random_tests):
+                volume = constructor()
 
-            # We can't guarantee that a volume is convex just by sampling, but we can falsify convexity.
-            samples_are_convex = is_convex_sampling(num_samples_per_volume, num_interpolation_steps, self.rng, volume)
-            if not samples_are_convex:
-                self.assertFalse(volume.is_convex())
+                # We can't guarantee that a volume is convex just by sampling, but we can falsify convexity.
+                samples_are_convex = is_convex_sampling(num_samples_per_volume,
+                                                        num_interpolation_steps, self.rng, volume)
+                if not samples_are_convex:
+                    self.assertFalse(volume.is_convex())
 
 
 if __name__ == '__main__':
