@@ -1,6 +1,5 @@
 import numpy as np
 from timor import Transformation
-from timor.utilities import transformation
 from scipy.spatial.transform import Rotation
 import unittest
 
@@ -24,11 +23,9 @@ class TestTransformation_6D_RotationMatrix(unittest.TestCase):
 
             # Create two instances of the class in transformation.py
             transformation_instance = Transformation(transform_matrix)
-            projection_instance = transformation.Projection(transformation_instance)
 
             # Get 6D representations from randomly generated homogenous matrices
-            vector_6d = projection_instance.matrix_to_rotation_6d()
-
+            vector_6d = transformation_instance.projection.matrix_to_rotation_6d
             # Transform from 6D representations to rotation matrix
             """Test the matrix_to_rotation_6d and rotation_6d_to_matrix function"""
             output_matrix = transformation_instance.rotation_6d_to_matrix(vector_6d)
@@ -37,8 +34,7 @@ class TestTransformation_6D_RotationMatrix(unittest.TestCase):
             """Test the rotation_6d_translation_vector function"""
             # # Get 9D representations of a transformation matrix T from randomly generated homogenous matrices
             # 6D rotation representation + 3D translation
-            vector_9d = projection_instance.rotation_6d_translation_vector()
-
+            vector_9d = transformation_instance.projection.rotation_6d_translation_vector
             self.assertEqual(np.concatenate((vector_6d, transform_matrix[:3, 3])).all(), vector_9d.all())
 
 
