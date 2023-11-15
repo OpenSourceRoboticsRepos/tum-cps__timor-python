@@ -421,7 +421,7 @@ class RobotBase(abc.ABC):
             else:
                 q_init = q_new
 
-            if not info.max_iter < max_iter:
+            if not (info.max_iter < max_iter or success):
                 raise RuntimeError("Running the inner IK did not reduce the number of iterations left. Danger of"
                                    "infinite recursion")
             max_iter = info.max_iter
