@@ -1015,6 +1015,8 @@ class PinRobot(RobotBase):
                 logging.debug(f"Jacobian ik break due to singularity after {i} iter for q={q}. Trying again.")
                 break
             q_dot = q_dot * info.joint_mask
+            # For large angles, the linear approximation of revolute movements is not valid anymore
+            q_dot[rot_joint_mask] = np.clip(q_dot[rot_joint_mask], -np.pi / 4, np.pi / 4)
             q = pin.integrate(self.model, q, q_dot)
 
             # Keep joint angles (for revolute joints) in interval (-2pi, 2pi) while preserving q sign
