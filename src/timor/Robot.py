@@ -428,7 +428,8 @@ class RobotBase(abc.ABC):
                 raise RuntimeError("Running the inner IK did not reduce the number of iterations left. Danger of"
                                    "infinite recursion")
             max_iter = info.max_iter
-            logging.debug("Restarting IK with new initial configuration and {} iterations left".format(max_iter))
+            if max_iter > 0:
+                logging.debug("Restarting IK with new initial configuration and {} iterations left".format(max_iter))
 
         if not success:
             logging.info("IK failed to converge.")
@@ -951,7 +952,7 @@ class PinRobot(RobotBase):
                     callbacks: Iterable[IKCallback] = (),
                     damp: float = 1e-12,
                     ik_cost_function: Callable[[RobotBase, np.ndarray, TransformationLike], float] = default_ik_cost_function,  # noqa: E501
-                    gain: Union[float, np.ndarray] = .95,
+                    gain: Union[float, np.ndarray] = .5,
                     kind='damped_ls_inverse',
                     tolerance: float = 1e-8
                     ) -> Tuple[np.ndarray, bool]:
@@ -967,6 +968,7 @@ class PinRobot(RobotBase):
 
         Reference: Robotics, Siciliano et al. [2009], Chapter 3.7
         Reference: https://gepettoweb.laas.fr/doc/stack-of-tasks/pinocchio/master/doxygen-html/md_doc_b-examples_i-inverse-kinematics.html  # noqa: E501
+        Reference: https://scaron.info/robotics/inverse-kinematics.html
 
         :param eef_pose: Desired end effector pose with tolerances.
         :param info: An IKMeta object that contains relevant meta information about the IK problem and can be adapted
@@ -976,8 +978,7 @@ class PinRobot(RobotBase):
         :param damp: Damping for the damped least squares pseudoinverse method
         :param ik_cost_function: While this cost function is not directly minimized, it is used to determine the
             quality of intermediate solutions and initial guesses if q_init is not provided.
-        :param gain: Gain Matrix K for closed "control" of q. Higher K leads to faster, but instable solutions. This is
-            only used for "transpose" or "pseudo_inverse" methods.
+        :param gain: Gain Matrix K for closed "control" of q. Higher K leads to faster, but instable solutions.
         :param kind: One of "transpose", "pseudo_inverse", "damped_ls_inverse". The according variant of the Jacobian
             will be used to solve the ik problem. While the transpose is the fastest one to calculate, for complicated
             problems it is too inaccurate to converge (quickly) to a solution. Pseudo inverse and damped least squares
@@ -996,9 +997,7 @@ class PinRobot(RobotBase):
         callback = chain_callbacks(*callbacks)
 
         # We solve the IK for the last joint instead of the TCP to save computation time
-        joint_idx_pin = self.model.frames[self.tcp].parent
         desired = pin.SE3(eef_pose.nominal.in_world_coordinates().homogeneous)
-        joint_desired = desired.act(self.model.frames[self.tcp].placement.inverse())
 
         def inv(J: np.ndarray):
             if kind == 'transpose':
@@ -1011,13 +1010,15 @@ class PinRobot(RobotBase):
         success = False
         q = q_init
         for i in range(info.max_iter):
-            joint_current = self.data.oMi[joint_idx_pin]
-            diff = joint_current.actInv(joint_desired)
+            current = self.data.oMf[self.tcp]
+            diff = current.actInv(desired)
             error_twist = pin.log(diff).vector
-            J = pin.computeJointJacobian(self.model, self.data, q, joint_idx_pin)
+            frame_to_target = desired.inverse() * current
+            J = pin.computeFrameJacobian(self.model, self.data, q, self.tcp, pin.ReferenceFrame.LOCAL)
+            J = pin.Jlog6(diff.inverse()) @ J  # Transform the jacobian to the joint frame
             try:
                 if kind == 'damped_ls_inverse':
-                    q_dot = np.linalg.lstsq(J, error_twist, rcond=damp)[0]  # Damped least squares
+                    q_dot = np.linalg.lstsq(J, np.dot(gain, error_twist), rcond=damp)[0]  # Damped least squares
                 else:
                     J_inv = inv(J)  # Analytical Jacobian "pseudo inverse" (or transpose)
                     q_dot = J_inv.dot(gain).dot(error_twist)
@@ -1035,7 +1036,7 @@ class PinRobot(RobotBase):
             q[rot_joint_mask] = q[rot_joint_mask] % (2 * np.pi) - sign_preserve[rot_joint_mask]
 
             if not self.q_in_joint_limits(q):
-                logging.debug("Postprocessing jacobian solution candidate -- mapping to joint limis.")
+                logging.debug("Postprocessing jacobian solution candidate -- mapping to joint limits.")
                 q = np.clip(q, self.joint_limits[0, :], self.joint_limits[1, :])
 
             if np.any(np.logical_or(np.isnan(q), np.isinf(q))):
