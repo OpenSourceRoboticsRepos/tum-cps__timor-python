@@ -124,22 +124,22 @@ class RobotBase(abc.ABC):
     @property
     @abc.abstractmethod
     def joint_limits(self) -> np.ndarray:
-        """Returns an array of shape 2xnjoints containing the lower and upper joint position limits"""
+        """Returns an array of shape 2xdof containing the lower and upper joint position limits"""
 
     @property
     @abc.abstractmethod
     def joint_acceleration_limits(self) -> np.ndarray:
-        """Returns an array of shape 1xnjoints containing the absolute joint acceleration limits"""
+        """Returns an array of shape 1xdof containing the absolute joint acceleration limits"""
 
     @property
     @abc.abstractmethod
     def joint_torque_limits(self) -> np.ndarray:
-        """Returns an array of shape 1xnjoints containing the absolute joint torque limits"""
+        """Returns an array of shape 1xdof containing the absolute joint torque limits"""
 
     @property
     @abc.abstractmethod
     def joint_velocity_limits(self) -> np.ndarray:
-        """Returns an array of shape 1xnjoints containing the absolute joint velocity limits"""
+        """Returns an array of shape 1xdof containing the absolute joint velocity limits"""
 
     @property
     @abc.abstractmethod
@@ -233,7 +233,7 @@ class RobotBase(abc.ABC):
         """
         Updates the current joint angles/configuration.
 
-        :param q: Dimension njointsx1.
+        :param q: Dimension dofx1.
         :param dq: Velocities, optional
         :param ddq: Acceleration, optional
         """
@@ -681,8 +681,8 @@ class PinRobot(RobotBase):
 
     @property
     def dof(self) -> int:
-        """Number of actuated joints."""
-        return self.model.nq  # The universe is not really a joint
+        """Number of actuated degrees of freedom."""
+        return self.model.nq
 
     @property
     def parents(self) -> Dict[str, str]:
