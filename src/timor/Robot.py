@@ -1035,7 +1035,7 @@ class PinRobot(RobotBase):
             q[rot_joint_mask] = q[rot_joint_mask] % (2 * np.pi) - sign_preserve[rot_joint_mask]
 
             if not self.q_in_joint_limits(q):
-                logging.debug("Postprocessing jacobian solution candidate -- mapping to joint limits.")
+                # Can't log this, it happens too frequently
                 q = np.clip(q, self.joint_limits[0, :], self.joint_limits[1, :])
 
             if np.any(np.logical_or(np.isnan(q), np.isinf(q))):
