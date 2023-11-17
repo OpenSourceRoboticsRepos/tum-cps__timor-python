@@ -1013,7 +1013,6 @@ class PinRobot(RobotBase):
             current = self.data.oMf[self.tcp]
             diff = current.actInv(desired)
             error_twist = pin.log(diff).vector
-            frame_to_target = desired.inverse() * current
             J = pin.computeFrameJacobian(self.model, self.data, q, self.tcp, pin.ReferenceFrame.LOCAL)
             J = pin.Jlog6(diff.inverse()) @ J  # Transform the jacobian to the joint frame
             try:
