@@ -167,7 +167,7 @@ class TestSolution(unittest.TestCase):
         # Set up a couple of realistic constraints
         constraint_joints = Constraints.JointAngles(self.robot.joint_limits)
         pos_tolerance = Tolerance.CartesianXYZ(*[[-.1, .1]] * 3)
-        rot_tolerance = Tolerance.RotationAxisAngle.default()
+        rot_tolerance = Tolerance.RotationAbsolute.default()
         base_tolerance = pos_tolerance + rot_tolerance
         constraint_base = Constraints.BasePlacement(ToleratedPose(WORLD_FRAME, base_tolerance))
         all_goals = Constraints.AllGoalsFulfilled()
