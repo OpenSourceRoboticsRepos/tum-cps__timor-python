@@ -31,7 +31,9 @@ class Trajectory(JSONable_mixin):
 
     t: Optional[Union[np.ndarray, float]] = None
     q: Optional[np.ndarray] = None
+    dq: np.ndarray = None
     _dq: Union[Lazy, np.ndarray] = field(init=False, repr=False)
+    ddq: Optional[np.ndarray] = None
     _ddq: Union[Lazy, np.ndarray] = field(init=False, repr=False)
     pose: Optional[np.ndarray] = None
     goal2time: Dict[str, float] = field(default_factory=lambda: dict())
@@ -179,7 +181,7 @@ class Trajectory(JSONable_mixin):
             return cls(t=t, pose=np.asarray((pose, pose)))
 
     @property
-    def dq(self) -> Optional[np.ndarray]:
+    def dq(self) -> np.ndarray:
         """The joint velocities."""
         if isinstance(self._dq, Lazy):
             return self._dq()
@@ -197,7 +199,7 @@ class Trajectory(JSONable_mixin):
         self._dq = dq
 
     @property
-    def ddq(self) -> Optional[np.ndarray]:
+    def ddq(self) -> np.ndarray:
         """The joint accelerations."""
         if isinstance(self._ddq, Lazy):
             return self._ddq()
