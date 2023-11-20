@@ -83,13 +83,14 @@ class GA:
                                   'num_generations': 100,
                                   'num_genes': 12,
                                   'mutation_probability': 0.2,
+                                  'initial_prob_empty': 0,
                                   'initial_prob_joint': .5,
                                   'num_parents_mating': 5,
                                   'keep_parents': 4,
                                   'keep_elitism': 5,
                                   }
 
-    def __init__(self, db: Union[str, ModulesDB]):
+    def __init__(self, db: Union[str, ModulesDB], mutation_weights: Optional[Dict[str, float]] = None):
         """
         Initialize the GA optimizer by performing necessary pre-computations once a DB is provided.
 
@@ -99,6 +100,8 @@ class GA:
         :param db: Either the name of a ModulesDB or a ModulesDB instance that will be used for the GA. The operators
             for the genetic optimization expect each module to have exactly two connectors -- if the DB contains any
             modules with more or less connectors, this method will raise an error.
+        :param mutation_weights: Maps a module ID or the `EMPTY` ID to a weight that determines how likely it is to be
+            chosen as a replacement during mutation. If None, all modules have the same weight.
         """
         if isinstance(db, str):
             self.db: ModulesDB = ModulesDB.from_name(db)
@@ -149,6 +152,10 @@ class GA:
             for option in TIMOR_CONFIG.options('OPTIMIZERS.GA'):
                 self.hp[option] = TIMOR_CONFIG.get('OPTIMIZERS.GA', option)
         logging.debug(f"Class default Hyperparameters: {json.dumps(self.hp)}")
+
+        if mutation_weights is None:
+            mutation_weights = {m: 1. for m in self.all_modules}
+        self.mutation_weights: Dict[str, float] = mutation_weights
 
         self._last_ga_instance: Optional[pygad.GA] = None
 
@@ -234,7 +241,7 @@ class GA:
                         _, suc_goal = assembly.robot.ik(pose, task=task, max_iter=1000)
                         suc = suc and suc_goal
                     if suc:
-                        place_billboard(viz, text='🗸', name=goal.id, placement=poses[0].nominal,
+                        place_billboard(viz, text='🗸', name=goal.id, placement=poses[0].nominal.in_world_coordinates(),
                                         text_color='green', background_color='transparent', scale=.3)
 
             if save_at is not None:
@@ -266,9 +273,11 @@ class GA:
             # Check if gene is at the start or end of chromosome. We will never replace base and eef with empty module.
             if j != 0 and j != offspring.shape[1] - 1:
                 replacement_candidates.append(self.__empty_slot)
+            weights = np.array([self.mutation_weights[c] for c in replacement_candidates])
+            p_mutation = weights / weights.sum()
             valid_gene_found = False
             while not valid_gene_found:
-                gene_new_id = np.random.choice(replacement_candidates)
+                gene_new_id = np.random.choice(replacement_candidates, p=p_mutation)
                 offspring[i, j] = self.id2num[gene_new_id]
                 if self.check_individual(offspring[i]):
                     valid_gene_found = True
@@ -348,7 +357,8 @@ class GA:
 
         initial_population = self._get_initial_population((int(run_hp.pop('population_size')),
                                                            int(run_hp['num_genes'])),
-                                                          float(run_hp.pop('initial_prob_joint')))
+                                                          float(run_hp.pop('initial_prob_joint')),
+                                                          float(run_hp.pop('initial_prob_empty')))
 
         if 'logger' not in ga_kwargs:
             ga_kwargs['logger'] = logging.getLogger()
@@ -545,7 +555,8 @@ class GA:
 
     def _get_initial_population(self,
                                 population_size: Tuple[int, int],
-                                prob_joint: float = None
+                                prob_joint: float = None,
+                                prob_empty: float = None
                                 ) -> np.ndarray:
         """
         Generates the initial population for the genetic algorithm.
@@ -557,9 +568,14 @@ class GA:
 
         :param population_size: The size of the initial population as a tuple of (num_offsprings, num_genes).
         :param prob_joint: The probability of a joint being selected as a gene.
+        :param prob_joint: The probability of an empty module being selected as a gene.
         """
         if prob_joint is None:
             prob_joint = self.hp_default['initial_prob_joint']
+        if prob_empty is None:
+            prob_empty = self.hp_default['initial_prob_empty']
+        if not prob_joint + prob_empty <= 1:
+            raise ValueError("The sum of prob_joint and prob_empty must be less than or equal to 1!")
         initial_population = []
         for _ in range(population_size[0]):
             base = self.db.by_id[random.choice(self.base_ids)]
@@ -568,21 +584,31 @@ class GA:
             while len(path) < population_size[1]:
                 # return edge connecting the two modules in the randomly selected location
                 loc = random.randint(0, len(path) - 2)
-                if path[loc] is path[loc + 1]:
-                    num_edges = self.G.number_of_edges(path[loc], path[loc + 1])
+                if path[loc] == self.__empty_slot:
+                    continue
+                loc_next = loc + 1
+                while path[loc_next] == self.__empty_slot:
+                    loc_next = loc_next + 1
+                if path[loc] is path[loc_next]:
+                    num_edges = self.G.number_of_edges(path[loc], path[loc_next])
                     rand_edge = random.randint(0, num_edges - 1)
-                    shortest_path = [[(path[loc], path[loc + 1], rand_edge)]]
+                    shortest_path = [[(path[loc], path[loc_next], rand_edge)]]
                 else:
-                    shortest_path = list(nx.all_simple_edge_paths(self.G, path[loc], path[loc + 1], cutoff=1))
+                    shortest_path = list(nx.all_simple_edge_paths(self.G, path[loc], path[loc_next], cutoff=1))
+
                 connector_parent = self.G.edges[shortest_path[0][0]]['connectors'][0]
                 connector_child = self.G.edges[shortest_path[0][0]]['connectors'][1]
-                neighbors_parent = set(self.G.neighbors(path[0]))
-                neighbors_child = set(self.G.neighbors(path[1]))
+                neighbors_parent = set(self.G.neighbors(path[loc]))
+                neighbors_child = set(self.G.neighbors(path[loc_next]))
                 shared = [m for m in neighbors_parent.intersection(neighbors_child)
                           if not any(con.type in {'base', 'eef'} for con in m.available_connectors.values())]
                 random.shuffle(shared)
-                try_choose_joint = random.random() < prob_joint
-                if try_choose_joint:
+
+                what_to_choose = random.random()
+                if what_to_choose < prob_empty and connector_child.connects(connector_parent):
+                    path.insert(loc_next, self.__empty_slot)
+                    continue
+                elif prob_empty < what_to_choose < prob_empty + prob_joint:
                     _shared = {m for m in shared if m.num_joints > 0}
                     shared = randomly(_shared) if len(_shared) > 0 else shared
                 else:
@@ -594,10 +620,10 @@ class GA:
                     # check if the two connectors are compatible
                     if (connector_parent.connects(c_x2) and connector_child.connects(c_x1)) \
                             or (connector_parent.connects(c_x1) and connector_child.connects(c_x2)):
-                        path.insert(1, m)
+                        path.insert(loc_next, m)
                         break
             for i in range(len(path)):
-                path[i] = self.id2num[path[i].id]
+                path[i] = self.id2num[path[i].id if path[i] != self.__empty_slot else self.__empty_slot]
             initial_population.append(path)
 
         return np.array(initial_population)
