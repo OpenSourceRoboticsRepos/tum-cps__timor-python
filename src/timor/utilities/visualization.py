@@ -190,6 +190,7 @@ def clear_visualizer(visualizer: MeshcatVisualizer):
     visualizer.viewer.window.send(meshcat.commands.Delete('visuals'))
     visualizer.viewer.window.send(meshcat.commands.Delete('collisions'))
     visualizer.viewer.window.send(meshcat.commands.Delete('meshcat'))
+    visualizer.viewer.window.send(meshcat.commands.Delete('<object>'))
     center_camera(visualizer, [1.5, 0, 0])
 
 
