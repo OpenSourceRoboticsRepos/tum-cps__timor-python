@@ -1,6 +1,7 @@
 from copy import deepcopy
 from datetime import datetime
 from enum import Enum
+from functools import partial
 import itertools
 import json
 from pathlib import Path
@@ -89,7 +90,7 @@ class GA:
                                   'keep_elitism': 5,
                                   }
 
-    def __init__(self, db: Union[str, ModulesDB]):
+    def __init__(self, db: Union[str, ModulesDB], selection_type: str = "sss", sp: float = 2.0):
         """
         Initialize the GA optimizer by performing necessary pre-computations once a DB is provided.
 
@@ -151,6 +152,10 @@ class GA:
         logging.debug(f"Class default Hyperparameters: {json.dumps(self.hp)}")
 
         self._last_ga_instance: Optional[pygad.GA] = None
+
+        # Select the parent selection function based on the selection type.
+        self.sp = sp
+        self.selection_function = self._select_function_by_type(selection_type)
 
     def check_individual(self, individual: np.ndarray) -> bool:
         """
@@ -441,7 +446,7 @@ class GA:
             initial_population=initial_population,
             crossover_type=self.single_valid_crossover,
             mutation_type=self.mutation,
-            parent_selection_type=self._rank_based_selection_func,
+            parent_selection_type=self.selection_function,
             on_generation=on_generation,
             **run_hp,
             **ga_kwargs
@@ -511,17 +516,17 @@ class GA:
         return offsprings
 
     @staticmethod
-    def _rank_based_selection_func(fitness: np.ndarray, num_parents: int, ga_instance: pygad.GA) \
+    def _rank_based_selection_func(fitness: np.ndarray, num_parents: int, ga_instance: pygad.GA, sp: float) \
             -> Tuple[np.ndarray, np.ndarray]:
         """
         Selects the parents using a rank-based selection process.
 
         :source: https://en.wikipedia.org/wiki/Selection_(genetic_algorithm)
-        #:param sp: The selection pressure, which is a value between 1.0 and 2.0.
         :param fitness: A list of fitness values of the current population. Its shape is 1D array with length equal to
         the number of individuals, while each element is a 'Lexicographic' object encompassing multiple values.
         :param num_parents: The number of parents to select.
         :param ga_instance: An instance of the pygad.GA class.
+        :param sp: The selection pressure, which is a value between 1.0 and 2.0.
         :return: 1. The selected parents as a numpy array. Its shape is (the number of selected parents, num_genes).
         Note that the number of selected parents is equal to num_parents. 2. The indices of the selected parents inside
         the population. It is a 1D list with length equal to the number of selected parents.
@@ -562,6 +567,17 @@ class GA:
             parents[i, :] = ga_instance.population[fitness_sorted[i], :].copy()
 
         return parents, np.array(fitness_sorted[:num_parents])
+
+    def _select_function_by_type(self, selection_type: str):
+        """
+        Returns the appropriate selection function based on the selection type.
+        """
+        if selection_type == "sss":
+            return self._steady_state_selection_func
+        elif selection_type == "rank":
+            return partial(self._rank_based_selection_func, sp=self.sp)
+        else:
+            raise ValueError(f"Unknown selection type: {selection_type}")
 
     @staticmethod
     def _chain_callbacks(original_callback: Optional[Callable[[pygad.GA], any]] = None,

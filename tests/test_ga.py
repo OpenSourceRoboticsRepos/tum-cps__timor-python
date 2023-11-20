@@ -32,7 +32,7 @@ class TestGAProperties(unittest.TestCase):
         self.fitness_func_calls = 0
 
     def _fitness_func(self, assembly: ModuleAssembly, ga_instance: pygad.GA, solution_idx: int) -> float:
-        """Fitness function for the genetic algorithm which is fast du evaluate."""
+        """Fitness function for the genetic algorithm which is fast to evaluate."""
         self.fitness_func_calls += 1
         return assembly.mass
 
@@ -156,9 +156,6 @@ class TestGAProperties(unittest.TestCase):
 
     def test_selection(self):
         """Test custom selection methods"""
-        fitness_values = self.rng.random(100)
-        sorted_fitness = np.sort(fitness_values)
-        ga = GA(self.db)
         # TODO: add the following tests:
         #   A steady state selection of n individuals should always return the n individuals with the highest fitness
         #   For a sufficiently high n (e.g. 20), the rank-based selection with sp=2 should return individuals that are
@@ -166,6 +163,25 @@ class TestGAProperties(unittest.TestCase):
         #   Using a high selection pressure and a low selection pressure, the returned individuals for the low pressure
         #     should be worse on average than for the high pressure
         #   All of these should work with scalar AND lexicographic fitness values
+        # fitness_values = self.rng.random(100)
+        # sorted_fitness = np.sort(fitness_values)
+
+        def deterministic_fitness(assembly, ga_inst, individual_idx) -> int:
+            return hash(assembly.internal_module_ids)
+
+        def lexi_fitness_func(assembly: ModuleAssembly, ga_instance: pygad.GA, solution_idx: int) -> Lexicographic:
+            mass = assembly.mass
+            num_modules = len(assembly.internal_module_ids)
+            return Lexicographic(num_modules, -mass)
+
+        ga_sss = GA(self.db, selection_type='sss')
+        ga_rank_2 = GA(self.db, selection_type='rank', sp=2.0)
+        ga_rank_1 = GA(self.db, selection_type='rank', sp=1.0)
+
+        ga_sss_ins = ga_sss.optimize(deterministic_fitness, hp={'num_generations': 1})
+        # ga_rank_2_ins = ga_rank_2.optimize(deterministic_fitness, hp={'num_generations': 1})
+        # self.assertLess(average(rank.fitness), average(sss.fitness))
+        # ga_rank_1_ins = ga_rank_1.optimize(sorted_fitness, hp=self.hp)
 
 
 if __name__ == '__main__':
