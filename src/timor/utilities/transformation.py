@@ -15,9 +15,9 @@ from timor.utilities.jsonable import JSONable_mixin
 _TransformationConvertable = Union[
     List[Union[List[float], Tuple[float, float, float, float]]],
     Tuple[Union[List[float], Tuple[float, float, float, float]],
-          Union[List[float], Tuple[float, float, float, float]],
-          Union[List[float], Tuple[float, float, float, float]],
-          Union[List[float], Tuple[float, float, float, float]]],
+    Union[List[float], Tuple[float, float, float, float]],
+    Union[List[float], Tuple[float, float, float, float]],
+    Union[List[float], Tuple[float, float, float, float]]],
     np.ndarray,
     List[np.ndarray],
     Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray],
@@ -112,6 +112,74 @@ class Projection:
     def spherical(self) -> np.ndarray:
         """Returns the position in spherical coordinates [r, theta, phi]."""
         return spatial.cartesian2spherical(self.cartesian)
+
+    @property
+    def matrix_to_rotation_6d(self) -> np.ndarray:
+        """
+        Converts rotation matrices to 6D rotation representation by dropping the last row.
+
+        :Returns:
+            6D rotation representation, of size (6, )
+
+        [1] Zhou, Y., Barnes, C., Lu, J., Yang, J., & Li, H.
+        On the Continuity of Rotation Representations in Neural Networks.
+        IEEE Conference on Computer Vision and Pattern Recognition, 2019.
+        Retrieved from https://arxiv.org/abs/1812.07035
+        """
+        # Validate the input rotation matrix
+        if self != (3, 3):
+            raise ValueError("The rotation matrix must be of shape 3x3.")
+        return self.transformation[:3, :2].reshape(-1, order='F')
+
+    @property
+    def rotation_6d_translation_vector(self) -> np.ndarray:
+        """
+        Stacks the translation and 6D-rotation_representation parameters of a transformation in a (9,)-shaped vector.
+
+        :returns: A vector :math:`(6D representation of rotation, x, y, z)`, where the first six elements are the
+        rotation (in 6D representation) of the transformation and the last three elements are the translation of
+        the transformation.
+        """
+        # stack the 6D rotation vector and translation vector together
+        return np.concatenate((self.matrix_to_rotation_6d, self.cartesian))
+
+    @property
+    def matrix_to_rotation_5d(self) -> np.ndarray:
+        """
+        Converts a 3x3 rotation matrix to a 5D rotation representation.
+
+        Parameters:
+        - rotation_matrix: A 3x3 rotation matrix.
+
+        Returns:
+        - A 5D rotation representation vector.
+        """
+        # Step 1: Convert the 3x3 rotation matrix to 6D representation first
+        r6 = self.matrix_to_rotation_6d
+
+        # Step 2: Perform n-2=1 normalized projections for SO(3)
+        # As we're dealing with 3D rotations, n = 3 and hence we only do one projection
+        # project the first element of the 6D vector
+        selected_element = r6[0]
+        normalized_projection = selected_element / np.linalg.norm(r6[1:])
+
+        # Step 3: Concatenate the projection with the remaining unprojected entries from the 6D vector
+        # We exclude the first element of r6 since it's been incorporated into the normalized projection
+        r5 = np.concatenate((np.array([normalized_projection]), r6[1:]))  # Use r6[1:] to skip the first element
+
+        return r5
+
+    @property
+    def rotation_5d_translation_vector(self) -> np.ndarray:
+        """
+        Stacks the translation and 5D-rotation_representation parameters of a transformation in a (8,)-shaped vector.
+
+        :returns: A vector :math:`(5D representation of rotation, x, y, z)`, where the first six elements are the
+        rotation (in 6D representation) of the transformation and the last three elements are the translation of
+        the transformation.
+        """
+        # stack the 6D rotation vector and translation vector together
+        return np.concatenate((self.matrix_to_rotation_5d, self.cartesian))
 
 
 class Transformation(JSONable_mixin):
@@ -260,6 +328,67 @@ class Transformation(JSONable_mixin):
         """
         v = np.asarray(v, dtype=float)
         return cls.from_roto_translation(Rotation.from_rotvec(v[:3]).as_matrix(), v[3:])
+
+    @classmethod
+    def rotation_6d_to_matrix(cls, r6: np.ndarray) -> np.ndarray:
+        """
+        Converts 6D rotation representation by Zhou et al. [1] to rotation matrix
+        using Gram--Schmidt orthogonality in Section4.2, Case 3.
+
+        Returns:
+            rotation matrices of size (3, 3)
+
+        [1] Zhou, Y., Barnes, C., Lu, J., Yang, J., & Li, H.
+        On the Continuity of Rotation Representations in Neural Networks.
+        IEEE Conference on Computer Vision and Pattern Recognition, 2019.
+        Retrieved from https://arxiv.org/abs/1812.07035
+        """
+        r6 = r6.T
+        a1, a2 = r6[:3], r6[3:]
+        b1 = a1 / np.linalg.norm(a1)
+        b2 = a2 - np.dot(b1, a2) * b1
+        b2 = b2 / np.linalg.norm(b2)
+        b3 = np.cross(b1, b2)
+        b3 = b3 / np.linalg.norm(b3)
+        return np.vstack((b1, b2, b3)).transpose()
+
+    @classmethod
+    def rotation_5d_to_matrix(cls, r5: np.ndarray) -> np.ndarray:
+        """
+        Converts 5D rotation representation by Zhou et al. [1] to rotation matrix
+        using stereographic unprojection to the last 3 dimensions of the r6 vector
+        obtained from rotation_6d_to_matrix.
+
+        Returns:
+        rotation matrices of size (3, 3)
+
+        [1] Zhou, Y., Barnes, C., Lu, J., Yang, J., & Li, H.
+        On the Continuity of Rotation Representations in Neural Networks.
+        IEEE Conference on Computer Vision and Pattern Recognition, 2019.
+        Retrieved from https://arxiv.org/abs/1812.07035
+        """
+
+        def stereographic_unproject(v):
+            # v is a numpy array of shape (3,)
+            sq_norm = np.sum(v ** 2)
+            unprojected = np.concatenate([2 * v, [1 - sq_norm]])
+            unprojected /= (sq_norm + 1)
+            return unprojected
+
+        # Assuming r5 is a numpy array of shape (5,)
+        proj_scale_np = np.array([np.sqrt(2) + 1, np.sqrt(2) + 1, np.sqrt(2)])
+
+        # Apply the unprojection to the last 3 dimensions
+        u = stereographic_unproject(r5[2:] * proj_scale_np)
+
+        # Normalize the unprojected vector
+        norm = np.linalg.norm(u[1:])
+        u /= norm
+
+        # Combine the first 2 dimensions of r5 with the unprojected u
+        b = np.concatenate([r5[:2], u])
+
+        return cls.rotation_6d_to_matrix(b)
 
     @classmethod
     def neutral(cls) -> Transformation:
