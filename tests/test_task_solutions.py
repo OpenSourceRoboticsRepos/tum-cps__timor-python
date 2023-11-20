@@ -431,9 +431,9 @@ class TestSolution(unittest.TestCase):
             robot.update_configuration(q1)
             viz = task.visualize(viz, robots=robot, center_view=False)  # Should have view centered on origin
             clear_visualizer(viz)
-            viz = task.visualize(viz, robots=robot, center_view=True)  # Should have view including more of the robot
+            viz = task.visualize(viz, robots=robot, center_view=True)  # Should have a view including more of the robot
             clear_visualizer(viz)
-            viz = task.visualize(viz, center_view=True)  # Should have view including base constraint, e.g. PTP_1
+            viz = task.visualize(viz, center_view=True)  # Should have a view including base constraint, e.g. PTP_1
             clear_visualizer(viz)
             robot.update_configuration(q2)
             self.assertIs(robot.data, viz.data)
