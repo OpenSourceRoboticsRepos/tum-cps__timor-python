@@ -321,7 +321,7 @@ class Spatial(ToleranceBase, abc.ABC):
         if not all(tol[0] <= tol[1] for tol in args):
             raise ValueError("Your lower bounds seem to be larger than the upper bounds.")
 
-    def _get_volume(self, limits: np.ndarray, offset: Transformation = Transformation.neutral()) -> TimorVolume:
+    def enclosing_volume(self, limits: np.ndarray, offset: Transformation = Transformation.neutral()) -> TimorVolume:
         """
         Returns an internal representation of a volume object, described by limits and offsets.
 
@@ -354,7 +354,7 @@ class Spatial(ToleranceBase, abc.ABC):
     def valid(self, desired: TransformationLike, real: TransformationLike) -> bool:
         """Public interface, makes sure child classes only work on (3,) shaped points"""
         desired, real = map(Transformation, (desired, real))
-        return self._get_volume(self.stacked, desired).contains(real)
+        return self.enclosing_volume(self.stacked, desired).contains(real)
 
     def _add_same(self, other: Spatial) -> Spatial:
         """Combine two pose tolerances"""
@@ -540,7 +540,7 @@ class CartesianCylindrical(Cartesian):
 
         return super().__add__(other)
 
-    def _get_volume(self, limits: np.ndarray, offset: Transformation = Transformation.neutral()) -> CylinderVolume:
+    def enclosing_volume(self, limits: np.ndarray, offset: Transformation = Transformation.neutral()) -> CylinderVolume:
         """Returns a cylinder volume object."""
         return CylinderVolume(limits=self.stacked, offset=offset)
 
@@ -668,7 +668,7 @@ class Rotation(Spatial, abc.ABC):
         super().__init__(a, b, c, d)
         self._a, self._b, self._c, self._d = a, b, c, d
 
-    def _get_volume(self, limits: np.ndarray, offset: Transformation = Transformation.neutral()) -> TimorVolume:
+    def enclosing_volume(self, limits: np.ndarray, offset: Transformation = Transformation.neutral()) -> TimorVolume:
         """
         It does not make sense to obtain a spatial volume from a rotation representation from here.
 

@@ -178,7 +178,7 @@ class Geometry(abc.ABC, JSONable_mixin):
 
     @property
     @abc.abstractmethod
-    def _get_volume(self) -> Volume:
+    def enclosing_volume(self) -> Volume:
         """
         Obtain a spatial volume for the geometrical representation .
 
@@ -249,9 +249,9 @@ class Geometry(abc.ABC, JSONable_mixin):
         """Returns a visual representation that can be used by meshcats 'set_object' and the according transform"""
 
     @property
-    def volume(self) -> float:
+    def measure_volume(self) -> float:
         """Returns the actual scalar volume."""
-        return self._get_volume.vol
+        return self.enclosing_volume.vol
 
     @abc.abstractmethod
     def _make_collision_geometry(self) -> hppfcl.CollisionGeometry:
@@ -282,7 +282,7 @@ class Box(Geometry):
     type: GeometryType = GeometryType.BOX
 
     @property
-    def _get_volume(self) -> BoxVolume:
+    def enclosing_volume(self) -> BoxVolume:
         """Returns a box volume instance."""
         return BoxVolume(limits=np.array(((-self.x / 2, self.x / 2),
                                           (-self.y / 2, self.y / 2),
@@ -343,7 +343,7 @@ class Cylinder(Geometry):
     type: GeometryType = GeometryType.CYLINDER
 
     @property
-    def _get_volume(self) -> CylinderVolume:
+    def enclosing_volume(self) -> CylinderVolume:
         """Returns a cylinder volume instance."""
         return CylinderVolume(limits=np.array(((0, self.r), (-np.pi, np.pi), (-self.z / 2, self.z / 2))))
 
@@ -405,7 +405,7 @@ class Sphere(Geometry):
     type: GeometryType = GeometryType.SPHERE
 
     @property
-    def _get_volume(self) -> SphereVolume:
+    def enclosing_volume(self) -> SphereVolume:
         """Returns a sphere volume instance."""
         return SphereVolume(limits=np.array(((0, self.r), (0, np.pi), (-np.pi, np.pi))))
 
@@ -454,7 +454,7 @@ class Mesh(Geometry):
     _colors: Optional[np.ndarray] = None
 
     @property
-    def _get_volume(self):
+    def enclosing_volume(self):
         """
         Direct volume extraction from a mesh is not supported here.
 
@@ -634,7 +634,7 @@ class ComposedGeometry(Geometry):
         self.collision_geometry = None
 
     @property
-    def _get_volume(self):
+    def enclosing_volume(self):
         """For now, composed geometries do not have a volume."""
         raise AttributeError("Composed geometries are currently not supported by Volume.")
 
@@ -720,7 +720,7 @@ class EmptyGeometry(Geometry):
         super().__init__(parameters, pose, hppfcl_representation)
 
     @property
-    def _get_volume(self):
+    def enclosing_volume(self):
         """No need to calculate volume for empty geometry."""
         return None
 
