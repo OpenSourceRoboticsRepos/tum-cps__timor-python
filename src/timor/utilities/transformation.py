@@ -138,7 +138,7 @@ class Projection:
         rotation (in 6D representation) of the transformation and the last three elements are the translation of
         the transformation.
         """
-        return np.concatenate((self.axis_angles3, self.axis_angles3, self.cartesian))
+        return np.concatenate((self.matrix_to_rotation_6d, self.cartesian))
 
     @property
     def matrix_to_rotation_5d(self) -> np.ndarray:
