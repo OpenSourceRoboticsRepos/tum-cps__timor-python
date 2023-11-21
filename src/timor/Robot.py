@@ -23,6 +23,7 @@ from timor.utilities import logging, spatial
 from timor.utilities.callbacks import CallbackReturn, IKCallback, chain_callbacks
 from timor.utilities.configurations import IK_RANDOM_CANDIDATES
 from timor.utilities.dtypes import IKMeta, IntermediateIkResult, float2array
+from timor.utilities.frames import WORLD_FRAME
 from timor.utilities.tolerated_pose import ToleratedPose
 from timor.utilities.transformation import Transformation, TransformationLike
 
@@ -954,9 +955,12 @@ class PinRobot(RobotBase):
                     callbacks: Iterable[IKCallback] = (),
                     damp: float = 1e-12,
                     ik_cost_function: Callable[[RobotBase, np.ndarray, TransformationLike], float] = default_ik_cost_function,  # noqa: E501
+                    tolerance: float = 1e-8,
+                    alpha_average: float = .5,
+                    error_term_mask: Optional[np.ndarray] = None,
                     gain: Union[float, np.ndarray] = .5,
                     kind='damped_ls_inverse',
-                    tolerance: float = 1e-8
+                    tcp_or_world_frame: str = 'tcp',
                     ) -> Tuple[np.ndarray, bool]:
         """
         Implements numerics inverse kinematics solvers based on the jacobian.
@@ -980,14 +984,24 @@ class PinRobot(RobotBase):
         :param damp: Damping for the damped least squares pseudoinverse method
         :param ik_cost_function: While this cost function is not directly minimized, it is used to determine the
             quality of intermediate solutions and initial guesses if q_init is not provided.
+        :param tolerance: Tolerance for termination. Optimization terminates when the exponentially decaying average
+            of cost function improvements is below this threshold.
+        :param alpha_average: This factor controls the exponential decay of the running average computation, needed
+            for the "tolerance" stopping criterion. It must be between 0 and 1, where alpha=1 means no averaging at all
+            and alpha close to 0 means averaging over many iterations.
+        :param error_term_mask: A (6,) boolean mask that determines which components of the error term are considered.
+            The error term is either a twist in the tcp frame or a [x, y, z, alpha, beta, gamma] vector in the world,
+            where alpha, beta, gamma are the axis angles of the rotation. For example, masking the last three error
+            terms results in a partial inverse kinematics problem that only considers the position of the tcp.
         :param gain: Gain Matrix K for closed "control" of q. Higher K leads to faster, but instable solutions.
         :param kind: One of "transpose", "pseudo_inverse", "damped_ls_inverse". The according variant of the Jacobian
             will be used to solve the ik problem. While the transpose is the fastest one to calculate, for complicated
             problems it is too inaccurate to converge (quickly) to a solution. Pseudo inverse and damped least squares
             pseudo-inverse are pretty similar, the latter one introduces a "punishment" for the norm of the joint
             velocities and is therefore more resistant against singularities.
-        :param tolerance: Tolerance for termination. Optimization terminates when two consecutive iterates are within
-            this distance.
+        :param tcp_or_world_frame: Determines in which frame the Jacobian and the error term are computed. While tcp
+            frame should be preferred for most applications, world frame allows for solving partial inverse kinematics
+            for under-determined problems. See "error_term_mask" for more details.
         :return: A tuple of q_solution [np.ndarray], success [boolean]. If success is False, q_solution is the
             configuration with minimal IK cost amongst all seen in between iterations of this method. The IK is
             successful if the tcp pose satisfies the tolerances of eef_pose and all callbacks return True.
@@ -997,6 +1011,14 @@ class PinRobot(RobotBase):
         rot_joint_mask = np.logical_and(rot_joint_mask, info.joint_mask)
 
         callback = chain_callbacks(*callbacks)
+
+        if error_term_mask is None:
+            error_term_mask = np.ones((6,), dtype=bool)
+        if not 0 < alpha_average <= 1 and tolerance < np.inf:
+            raise ValueError("alpha_average must be in (0, 1]")
+
+        if tcp_or_world_frame not in ['tcp', 'world']:
+            raise ValueError("tcp_or_world_frame must be either 'tcp' or 'world'")
 
         # We solve the IK for the last joint instead of the TCP to save computation time
         desired = pin.SE3(eef_pose.nominal.in_world_coordinates().homogeneous)
@@ -1009,25 +1031,37 @@ class PinRobot(RobotBase):
             else:
                 raise ValueError("Unknown argument, kind={}".format(kind))
 
+        joint_mask = info.joint_mask.copy()
         success = False
+        mean_improvement = 0
+        previous_cost = ik_cost_function(self, q_init, eef_pose.nominal)
         q = q_init
         self.update_configuration(q, frames=True, geometry=True)
         for i in range(info.max_iter):
             current = self.data.oMf[self.tcp]
-            diff = current.actInv(desired)
-            error_twist = pin.log(diff).vector
-            J = pin.computeFrameJacobian(self.model, self.data, q, self.tcp, pin.ReferenceFrame.LOCAL)
-            J = pin.Jlog6(diff.inverse()) @ J  # Transform the jacobian to the joint frame
+            if tcp_or_world_frame == 'tcp':
+                diff = current.actInv(desired)
+                error = pin.log(diff).vector  # twist
+                J = pin.computeFrameJacobian(self.model, self.data, q, self.tcp, pin.ReferenceFrame.LOCAL)
+                J = pin.Jlog6(diff.inverse()) @ J  # Transform the jacobian to the joint frame
+            else:
+                current = Transformation(current)
+                diff_world = WORLD_FRAME.rotate_to_this_frame(current.inv @ Transformation(desired), current)
+                error = np.concatenate([diff_world.translation, diff_world.projection.axis_angles3])
+                J = pin.computeFrameJacobian(self.model, self.data, q, self.tcp, pin.ReferenceFrame.LOCAL_WORLD_ALIGNED)
+
+            J = J[:, joint_mask]  # Only consider the joints we want to or can move
             try:
                 if kind == 'damped_ls_inverse':
-                    q_dot = np.linalg.lstsq(J, np.dot(gain, error_twist), rcond=damp)[0]  # Damped least squares
+                    _q_dot = np.linalg.lstsq(J[error_term_mask], np.dot(gain, error[error_term_mask]), rcond=damp)[0]
                 else:
-                    J_inv = inv(J)  # Analytical Jacobian "pseudo inverse" (or transpose)
-                    q_dot = J_inv.dot(gain).dot(error_twist)
+                    J_inv = inv(J[error_term_mask])  # Analytical Jacobian "pseudo inverse" (or transpose)
+                    _q_dot = J_inv.dot(gain).dot(error[error_term_mask])
             except (np.linalg.LinAlgError, SystemError):
-                logging.debug(f"Jacobian ik break due to singularity after {i} iter for q={q}. Trying again.")
+                logging.debug(f"Jacobian ik beak due to singularity after {i} iter for q={q}. Trying again.")
                 break
-            q_dot = q_dot * info.joint_mask
+            q_dot = np.zeros((self.dof,), float)
+            q_dot[joint_mask] = _q_dot
             # For large angles, the linear approximation of revolute movements is not valid anymore
             q_dot[rot_joint_mask] = np.clip(q_dot[rot_joint_mask], -np.pi / 4, np.pi / 4)
             q = pin.integrate(self.model, q, q_dot)
@@ -1038,15 +1072,13 @@ class PinRobot(RobotBase):
             q[rot_joint_mask] = q[rot_joint_mask] % (2 * np.pi) - sign_preserve[rot_joint_mask]
 
             if not self.q_in_joint_limits(q):
-                # Can't log this, it happens too frequently
+                # We hinder the joint from moving any further and try to optimize for the others only
+                keep_moving = np.logical_and(self.joint_limits[0, :] <= q, q <= self.joint_limits[1, :])
+                joint_mask = np.logical_and(joint_mask, keep_moving)
                 q = np.clip(q, self.joint_limits[0, :], self.joint_limits[1, :])
 
             if np.any(np.logical_or(np.isnan(q), np.isinf(q))):
                 logging.debug(f"Jacobian ik break due to bad q: {q} after {i} iter. Trying again.")
-                break
-
-            if np.linalg.norm(q_dot) < tolerance:
-                logging.debug(f"Jacobian ik break due to stagnation in gradients after {i} iter for q={q}.")
                 break
 
             cb_ret = callback(q)
@@ -1064,7 +1096,17 @@ class PinRobot(RobotBase):
                 success = True
                 break
 
-            cost = ik_cost_function(self, q, eef_pose.nominal.in_world_coordinates())
+            cost = ik_cost_function(self, q, eef_pose.nominal)
+            improvement = previous_cost - cost
+            mean_improvement = (alpha_average * improvement) + (1 - alpha_average) * mean_improvement
+            previous_cost = cost
+            if mean_improvement < tolerance:
+                logging.debug(f"Jacobian ik break due to stagnation in gradients after {i} iter for q={q}.")
+                break
+            if improvement < tolerance:
+                # Last resort: Allow movements of joints that have earlier been blocked due to reaching their limit
+                joint_mask = info.joint_mask.copy()
+
             if cost < info.intermediate_result.cost:
                 info.intermediate_result.q = q
                 info.intermediate_result.cost = cost
