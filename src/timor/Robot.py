@@ -303,6 +303,7 @@ class RobotBase(abc.ABC):
            outer_constraints: Optional[Iterable['Constraints.RobotConstraint']] = None,  # noqa: F821
            q_init: Optional[np.ndarray] = None,
            task: Optional['Task.Task'] = None,  # noqa: F821
+           tolerance: float = 1e-8,
            **kwargs) -> Tuple[np.ndarray, bool]:
         """
         Try to find the joint angles q that minimize the error between TCP pose and the desired eef_pose.
@@ -335,6 +336,8 @@ class RobotBase(abc.ABC):
             ignored. The constraints are internally converted to callbacks that return false if the constraint is hurt.
         :param task: If a task is provided, any of the constraints defined in the task will be considered outer
             constraints.
+        :param tolerance: Tolerance for termination. Optimization terminates when two consecutive iterates are within
+            this distance.
         :param q_init: The joint configuration to start with. If not given, it is up to the downstream method to
             determine a suitable initial configuration.
         :param kwargs: Any keyword arguments that are specific to the inner loop method.
@@ -424,7 +427,8 @@ class RobotBase(abc.ABC):
                 raise RuntimeError("Running the inner IK did not reduce the number of iterations left. Danger of"
                                    "infinite recursion")
             max_iter = info.max_iter
-            logging.debug("Restarting IK with new initial configuration and {} iterations left".format(max_iter))
+            if max_iter > 0:
+                logging.debug("Restarting IK with new initial configuration and {} iterations left".format(max_iter))
 
         if not success:
             logging.info("IK failed to converge.")
@@ -438,6 +442,7 @@ class RobotBase(abc.ABC):
                  q_init: Optional[np.ndarray] = None,
                  callbacks: Iterable[IKCallback] = (),
                  ik_cost_function: Callable[[RobotBase, np.ndarray, TransformationLike], float] = default_ik_cost_function,  # noqa: E501
+                 tolerance: float = 1e-8,
                  scipy_kwargs: Optional[Dict] = None
                  ) -> Tuple[np.ndarray, bool]:
         """
@@ -455,6 +460,8 @@ class RobotBase(abc.ABC):
         :param ik_cost_function: A custom cost function that takes a robot, its joint angles, and a
             TransformationLike and returns a scalar cost indicating the quality of the configuration in solving the ik
             problem. If not given, the default cost function is used (equal weighting of .5 meter / 180 degree error).
+        :param tolerance: Tolerance for termination. Optimization terminates when two consecutive iterates are within
+            this distance.
         :param scipy_kwargs: Any keyword arguments that should be passed to the scipy minimize method. If not given, the
             'L-BFGS-B' method with defaults will be used.
         :return: A tuple of q_solution [np.ndarray], success [boolean]. If success is False, q_solution is the
@@ -515,6 +522,7 @@ class RobotBase(abc.ABC):
             q_masked,
             callback=scipy_callback,
             bounds=bounds,
+            tol=tolerance,
             **scipy_kwargs
         )
         if sol.nit == 0:
@@ -946,8 +954,9 @@ class PinRobot(RobotBase):
                     callbacks: Iterable[IKCallback] = (),
                     damp: float = 1e-12,
                     ik_cost_function: Callable[[RobotBase, np.ndarray, TransformationLike], float] = default_ik_cost_function,  # noqa: E501
-                    gain: Union[float, np.ndarray] = .95,
+                    gain: Union[float, np.ndarray] = .5,
                     kind='damped_ls_inverse',
+                    tolerance: float = 1e-8
                     ) -> Tuple[np.ndarray, bool]:
         """
         Implements numerics inverse kinematics solvers based on the jacobian.
@@ -961,6 +970,7 @@ class PinRobot(RobotBase):
 
         Reference: Robotics, Siciliano et al. [2009], Chapter 3.7
         Reference: https://gepettoweb.laas.fr/doc/stack-of-tasks/pinocchio/master/doxygen-html/md_doc_b-examples_i-inverse-kinematics.html  # noqa: E501
+        Reference: https://scaron.info/robotics/inverse-kinematics.html
 
         :param eef_pose: Desired end effector pose with tolerances.
         :param info: An IKMeta object that contains relevant meta information about the IK problem and can be adapted
@@ -970,16 +980,17 @@ class PinRobot(RobotBase):
         :param damp: Damping for the damped least squares pseudoinverse method
         :param ik_cost_function: While this cost function is not directly minimized, it is used to determine the
             quality of intermediate solutions and initial guesses if q_init is not provided.
-        :param gain: Gain Matrix K for closed "control" of q. Higher K leads to faster, but instable solutions. This is
-            only used for "transpose" or "pseudo_inverse" methods.
+        :param gain: Gain Matrix K for closed "control" of q. Higher K leads to faster, but instable solutions.
         :param kind: One of "transpose", "pseudo_inverse", "damped_ls_inverse". The according variant of the Jacobian
             will be used to solve the ik problem. While the transpose is the fastest one to calculate, for complicated
             problems it is too inaccurate to converge (quickly) to a solution. Pseudo inverse and damped least squares
             pseudo-inverse are pretty similar, the latter one introduces a "punishment" for the norm of the joint
             velocities and is therefore more resistant against singularities.
+        :param tolerance: Tolerance for termination. Optimization terminates when two consecutive iterates are within
+            this distance.
         :return: A tuple of q_solution [np.ndarray], success [boolean]. If success is False, q_solution is the
             configuration with minimal IK cost amongst all seen in between iterations of this method. The IK is
-            successfull if the tcp pose satisfies the tolerances of eef_pose and all callbacks return True.
+            successful if the tcp pose satisfies the tolerances of eef_pose and all callbacks return True.
         """
         # For revolute joints, we enforce the joint angles to be in the interval (-2pi, 2pi)
         rot_joint_mask = np.array([jnt.shortname() == 'JointModelRZ' for jnt in self.model.joints[1:]], dtype=bool)
@@ -988,9 +999,7 @@ class PinRobot(RobotBase):
         callback = chain_callbacks(*callbacks)
 
         # We solve the IK for the last joint instead of the TCP to save computation time
-        joint_idx_pin = self.model.frames[self.tcp].parent
         desired = pin.SE3(eef_pose.nominal.in_world_coordinates().homogeneous)
-        joint_desired = desired.act(self.model.frames[self.tcp].placement.inverse())
 
         def inv(J: np.ndarray):
             if kind == 'transpose':
@@ -1004,13 +1013,14 @@ class PinRobot(RobotBase):
         q = q_init
         self.update_configuration(q, frames=True, geometry=True)
         for i in range(info.max_iter):
-            joint_current = self.data.oMi[joint_idx_pin]
-            diff = joint_current.actInv(joint_desired)
+            current = self.data.oMf[self.tcp]
+            diff = current.actInv(desired)
             error_twist = pin.log(diff).vector
-            J = pin.computeJointJacobian(self.model, self.data, q, joint_idx_pin)
+            J = pin.computeFrameJacobian(self.model, self.data, q, self.tcp, pin.ReferenceFrame.LOCAL)
+            J = pin.Jlog6(diff.inverse()) @ J  # Transform the jacobian to the joint frame
             try:
                 if kind == 'damped_ls_inverse':
-                    q_dot = np.linalg.lstsq(J, error_twist, rcond=damp)[0]  # Damped least squares
+                    q_dot = np.linalg.lstsq(J, np.dot(gain, error_twist), rcond=damp)[0]  # Damped least squares
                 else:
                     J_inv = inv(J)  # Analytical Jacobian "pseudo inverse" (or transpose)
                     q_dot = J_inv.dot(gain).dot(error_twist)
@@ -1018,6 +1028,8 @@ class PinRobot(RobotBase):
                 logging.debug(f"Jacobian ik break due to singularity after {i} iter for q={q}. Trying again.")
                 break
             q_dot = q_dot * info.joint_mask
+            # For large angles, the linear approximation of revolute movements is not valid anymore
+            q_dot[rot_joint_mask] = np.clip(q_dot[rot_joint_mask], -np.pi / 4, np.pi / 4)
             q = pin.integrate(self.model, q, q_dot)
 
             # Keep joint angles (for revolute joints) in interval (-2pi, 2pi) while preserving q sign
@@ -1025,8 +1037,16 @@ class PinRobot(RobotBase):
             sign_preserve[q >= 0] = 0
             q[rot_joint_mask] = q[rot_joint_mask] % (2 * np.pi) - sign_preserve[rot_joint_mask]
 
+            if not self.q_in_joint_limits(q):
+                # Can't log this, it happens too frequently
+                q = np.clip(q, self.joint_limits[0, :], self.joint_limits[1, :])
+
             if np.any(np.logical_or(np.isnan(q), np.isinf(q))):
                 logging.debug(f"Jacobian ik break due to bad q: {q} after {i} iter. Trying again.")
+                break
+
+            if np.linalg.norm(q_dot) < tolerance:
+                logging.debug(f"Jacobian ik break due to stagnation in gradients after {i} iter for q={q}.")
                 break
 
             cb_ret = callback(q)
