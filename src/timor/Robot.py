@@ -21,7 +21,7 @@ from timor.Bodies import PinBody
 from timor.task.Obstacle import Obstacle
 from timor.utilities import logging, spatial
 from timor.utilities.callbacks import CallbackReturn, IKCallback, chain_callbacks
-from timor.utilities.configurations import IK_RANDOM_CANDIDATES, SAFETY_MARGIN_COLLISION
+from timor.utilities.configurations import IK_RANDOM_CANDIDATES
 from timor.utilities.dtypes import IKMeta, IntermediateIkResult, float2array
 from timor.utilities.tolerated_pose import ToleratedPose
 from timor.utilities.transformation import Transformation, TransformationLike
@@ -157,8 +157,7 @@ class RobotBase(abc.ABC):
 
     # ---------- Abstract Methods ----------
     @abc.abstractmethod
-    def collisions(self, task: 'Task.Task',  # noqa: F821
-                   safety_margin: float = SAFETY_MARGIN_COLLISION) -> List[Tuple[RobotBase, Obstacle]]:
+    def collisions(self, task: 'Task.Task', safety_margin: float = 0) -> List[Tuple[RobotBase, Obstacle]]:  # noqa: F821
         """
         Returns all collisions that appear between the robot and itself or obstacles in the task.
 
@@ -177,7 +176,7 @@ class RobotBase(abc.ABC):
         """
 
     @abc.abstractmethod
-    def has_collisions(self, task: 'Task.Task', safety_margin: float = SAFETY_MARGIN_COLLISION) -> bool:  # noqa: F821
+    def has_collisions(self, task: 'Task.Task', safety_margin: float = 0) -> bool:  # noqa: F821
         """
         Returns true if there is at least one collision in the task or one self-collision.
 
@@ -424,7 +423,7 @@ class RobotBase(abc.ABC):
             else:
                 q_init = q_new
 
-            if not info.max_iter < max_iter:
+            if not success and info.max_iter >= max_iter:
                 raise RuntimeError("Running the inner IK did not reduce the number of iterations left. Danger of"
                                    "infinite recursion")
             max_iter = info.max_iter
@@ -526,6 +525,9 @@ class RobotBase(abc.ABC):
             tol=tolerance,
             **scipy_kwargs
         )
+        if sol.nit == 0:
+            logging.warning("The scipy IK solver converged after a single iteration.")
+            info.max_iter = info.max_iter - 1  # Avoids infinite recursion
         info.max_iter = info.max_iter - sol.nit
         q_sol = unmask(sol.x)
 
@@ -1009,6 +1011,7 @@ class PinRobot(RobotBase):
 
         success = False
         q = q_init
+        self.update_configuration(q, frames=True, geometry=True)
         for i in range(info.max_iter):
             current = self.data.oMf[self.tcp]
             diff = current.actInv(desired)
@@ -1151,14 +1154,17 @@ class PinRobot(RobotBase):
         :param geometry: If true, geometry (visual and collision) placements are updated
         :return: None
         """
-        if dq is None and ddq is not None:
+        velocity_given = dq is not None
+        acceleration_given = ddq is not None
+
+        if acceleration_given and not velocity_given:
             raise ValueError("If ddq is specified, dq must be specified as well")
 
         q, dq, ddq = map(self._resize_for_pinocchio, (q, dq, ddq))
         self.configuration = q
-        if dq is not None:
+        if velocity_given:
             self.velocities = dq
-            if ddq is None:
+            if acceleration_given:
                 pin.forwardKinematics(self.model, self.data, self.configuration, dq)
                 self.accelerations = np.zeros_like(self.q)
             else:
@@ -1178,7 +1184,7 @@ class PinRobot(RobotBase):
     def __check_collisions(self,
                            task: 'Task.Task',  # noqa: F821
                            return_at_first: bool,
-                           safety_margin: float = SAFETY_MARGIN_COLLISION
+                           safety_margin: float = 0,
                            ) -> Union[bool, List[Tuple[RobotBase, Union[RobotBase, Obstacle]]]]:
         """
         Checks all collision pairs or all collisions pairs until the first colliding one is found.
@@ -1218,7 +1224,7 @@ class PinRobot(RobotBase):
 
     def collisions(self,
                    task: 'Task.Task',  # noqa: F821
-                   safety_margin: float = SAFETY_MARGIN_COLLISION
+                   safety_margin: float = 0,
                    ) -> List[Tuple[RobotBase, Union[RobotBase, Obstacle]]]:
         """
         Returns all collisions that appear between the robot and itself or obstacles in the task.
@@ -1229,7 +1235,7 @@ class PinRobot(RobotBase):
         """
         return self.__check_collisions(task, return_at_first=False, safety_margin=safety_margin)
 
-    def has_collisions(self, task: 'Task.Task', safety_margin: float = SAFETY_MARGIN_COLLISION) -> bool:  # noqa: F821
+    def has_collisions(self, task: 'Task.Task', safety_margin: float = 0) -> bool:  # noqa: F821
         """
         Returns true if there is at least one collision in the task or one self-collision.
 
