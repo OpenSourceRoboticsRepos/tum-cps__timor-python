@@ -140,10 +140,6 @@ class Projection:
         """
         return np.concatenate((self.matrix_to_rotation_6d, self.cartesian))
 
-    @property
-    def matrix_to_rotation_5d(self) -> np.ndarray:
-        pass
-
 
 class Transformation(JSONable_mixin):
     """A transformation describes a translation and rotation in cartesian space."""
@@ -310,9 +306,6 @@ class Transformation(JSONable_mixin):
         b3 = b3 / np.linalg.norm(b3)
         return np.vstack((b1, b2, b3)).transpose()
 
-    @classmethod
-    def rotation_5d_to_matrix(cls, r5: np.ndarray) -> np.ndarray:
-        pass
 
     @classmethod
     def neutral(cls) -> Transformation:
