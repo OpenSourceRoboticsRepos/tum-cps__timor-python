@@ -98,20 +98,17 @@ class TestGAProperties(unittest.TestCase):
 
     def test_mutation_weights(self):
         weights = {mod.id: 1 for mod in self.db}
-        weights['EMPTY'] = 100
+        weights['EMPTY'] = 1000
         ga = GA(self.db, mutation_weights=weights)
         ga_unweighted = GA(self.db)
-
-        empty_modules_weighted = 0
-        empty_modules_unweighted = 0
 
         for _ in range(10):
             test_offspring = ga._get_initial_population(population_size=(5, 5))
             pygad_ga = GA(self.db).optimize(self._fitness_func, hp={'num_generations': 0})
             mutation = ga.mutation(test_offspring, pygad_ga)
             mutation_unweighted = ga_unweighted.mutation(test_offspring, pygad_ga)
-            empty_modules_weighted += np.sum(mutation == ga.id2num['EMPTY'])
-            empty_modules_unweighted += np.sum(mutation_unweighted == ga.id2num['EMPTY'])
+            empty_modules_weighted = np.sum(mutation == ga.id2num['EMPTY'])
+            empty_modules_unweighted = np.sum(mutation_unweighted == ga.id2num['EMPTY'])
             self.assertGreater(empty_modules_weighted, empty_modules_unweighted)
 
     def test_offspring_is_valid(self):
@@ -126,21 +123,29 @@ class TestGAProperties(unittest.TestCase):
     def test_population_initialization(self):
         """Test if the initial population is valid."""
         ga = GA(self.db)
+
+        choose_no_joint = ga.mutation_weights.copy()
+        choose_no_joint.update(dict.fromkeys(ga.joint_ids, 0))
+        choose_joints = ga.mutation_weights.copy()
+        choose_joints.update(dict.fromkeys(ga.joint_ids, 1000))
+        choose_no_empty = ga.mutation_weights.copy()
+        choose_no_empty.update({'EMPTY': 0})
+        choose_empty = ga.mutation_weights.copy()
+        choose_empty.update({'EMPTY': 1000})
+
         for genome in ga._get_initial_population(population_size=(10, 10)):
             self.assertTrue(ga.check_individual(genome))
         joint_nums = {ga.id2num[jid] for jid in ga.joint_ids}
-        for genome in ga._get_initial_population(population_size=(5, 5), prob_joint=0):
+        for genome in ga._get_initial_population(population_size=(5, 5), module_weights=choose_no_joint):
             self.assertTrue(ga.check_individual(genome))
             self.assertTrue(len(joint_nums.intersection(genome)) == 0)
-        for genome in ga._get_initial_population(population_size=(5, 5), prob_empty=0):
+        for genome in ga._get_initial_population(population_size=(5, 5), module_weights=choose_no_empty):
             self.assertTrue(ga.check_individual(genome))
             self.assertTrue(ga.id2num['EMPTY'] not in genome)
-        for genome in ga._get_initial_population(population_size=(5, 5), prob_joint=1):
+        for genome in ga._get_initial_population(population_size=(5, 5), module_weights=choose_joints):
             self.assertTrue(ga.check_individual(genome))
-            # prob_joint=1 still means there only is a joint if there CAN be a joint, but sometimes a connection
-            # between chosen base and end effector can only be achieved with using links
             self.assertTrue(len(joint_nums.intersection(genome)) > 0)
-        for genome in ga._get_initial_population(population_size=(5, 5), prob_empty=1, prob_joint=0):
+        for genome in ga._get_initial_population(population_size=(5, 5), module_weights=choose_empty):
             self.assertTrue(ga.check_individual(genome))
             self.assertTrue(ga.id2num['EMPTY'] in genome)
 
