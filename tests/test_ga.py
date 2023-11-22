@@ -14,7 +14,6 @@ class TestGAProperties(unittest.TestCase):
     """Test properties of GA"""
 
     def setUp(self) -> None:
-        np.random.seed(2022)
         self.task_file = file_locations.test_data.joinpath("sample_tasks/simple/PTP_1.json")
         self.db = ModulesDB.from_name('modrob-gen2')
         self.task = Task.Task.from_json_file(self.task_file, self.task_file.parent)
@@ -29,6 +28,7 @@ class TestGAProperties(unittest.TestCase):
                    'mutation_probability': 0.11}
 
         self.fitness_func_calls = 0
+        self.rng = np.random.default_rng(651321)
 
     def _fitness_func(self, assembly: ModuleAssembly, ga_instance: pygad.GA, solution_idx: int) -> float:
         """Fitness function for the genetic algorithm which is fast du evaluate."""
@@ -37,11 +37,11 @@ class TestGAProperties(unittest.TestCase):
 
     def test_ga_setup(self):
         """Test that setting up a GA instance works as expected."""
-        ga = GA(self.db)
+        ga = GA(self.db, rng=self.rng)
         ga_ins = ga.optimize(self._fitness_func, hp=self.hp)
         fitness_calls = self.fitness_func_calls
         self.assertGreater(self.fitness_func_calls, 0)
-        ga2 = GA(self.db.name)
+        ga2 = GA(self.db.name, rng=self.rng)
         ga_ins2 = ga2.optimize(self._fitness_func, hp=self.hp)
         self.assertGreater(self.fitness_func_calls, fitness_calls)
         self.assertFalse(np.array_equal(ga_ins.initial_population, ga_ins2.initial_population))
@@ -56,7 +56,7 @@ class TestGAProperties(unittest.TestCase):
                 d[key] += 1
             return ping
 
-        ga = GA(self.db)
+        ga = GA(self.db, rng=self.rng)
         callbacks = {'on_mutation': make_ping_callback(ping_counts, 'mutation'),
                      'on_crossover': make_ping_callback(ping_counts, 'crossover')}
         ga.optimize(self._fitness_func, hp=self.hp, **callbacks)
@@ -65,7 +65,7 @@ class TestGAProperties(unittest.TestCase):
 
     def test_crossover(self):
         """Test if the functionality of single crossover is valid."""
-        ga = GA(self.db)
+        ga = GA(self.db, rng=self.rng)
         ga_ins = ga.optimize(self._fitness_func, hp=self.hp)
         for _ in range(10):
             test_parents = ga_ins.initial_population
@@ -80,7 +80,7 @@ class TestGAProperties(unittest.TestCase):
 
     def test_mutation(self):
         """Test if the functionality of mutation is valid."""
-        ga = GA(self.db)
+        ga = GA(self.db, rng=self.rng)
         ga_ins = ga.optimize(self._fitness_func, hp=self.hp)
         for _ in range(10):
             test_offspring = ga_ins.initial_population
@@ -99,12 +99,12 @@ class TestGAProperties(unittest.TestCase):
     def test_mutation_weights(self):
         weights = {mod.id: 1 for mod in self.db}
         weights['EMPTY'] = 1000
-        ga = GA(self.db, mutation_weights=weights)
-        ga_unweighted = GA(self.db)
+        ga = GA(self.db, mutation_weights=weights, rng=self.rng)
+        ga_unweighted = GA(self.db, rng=self.rng)
 
         for _ in range(10):
-            test_offspring = ga._get_initial_population(population_size=(5, 5))
-            pygad_ga = GA(self.db).optimize(self._fitness_func, hp={'num_generations': 0})
+            test_offspring = ga._get_initial_population(population_size=(5, 8))
+            pygad_ga = GA(self.db, rng=self.rng).optimize(self._fitness_func, hp={'num_generations': 0})
             mutation = ga.mutation(test_offspring, pygad_ga)
             mutation_unweighted = ga_unweighted.mutation(test_offspring, pygad_ga)
             empty_modules_weighted = np.sum(mutation == ga.id2num['EMPTY'])
@@ -113,7 +113,7 @@ class TestGAProperties(unittest.TestCase):
 
     def test_offspring_is_valid(self):
         """Test if the whole offspring and the best solution of each generation step is valid."""
-        ga = GA(self.db)
+        ga = GA(self.db, rng=self.rng)
         ga_ins = ga.optimize(self._fitness_func, hp=self.hp)
         for i in ga_ins.population:
             self.assertTrue(ga.check_individual(i))
@@ -122,7 +122,7 @@ class TestGAProperties(unittest.TestCase):
 
     def test_population_initialization(self):
         """Test if the initial population is valid."""
-        ga = GA(self.db)
+        ga = GA(self.db, rng=self.rng)
 
         choose_no_joint = ga.mutation_weights.copy()
         choose_no_joint.update(dict.fromkeys(ga.joint_ids, 0))
