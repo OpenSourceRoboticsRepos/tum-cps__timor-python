@@ -320,11 +320,11 @@ class Spatial(ToleranceBase, abc.ABC):
         """Sanity checks"""
         if not all(tol.shape == (2,) for tol in args):
             raise ValueError("Tolerances need to define an interval.")
-        if not all(tol[0] <= tol[1] for tol in args):
+        if any(tol[0] > tol[1] for tol in args):
             raise ValueError("Your lower bounds seem to be larger than the upper bounds.")
-        if not all(tol[0] >= self._max_possible[i, 0] for i, tol in enumerate(args)):
+        if any(tol[0] < self._max_possible[i, 0] for i, tol in enumerate(args)):
             raise ValueError("Your lower bounds seem to be smaller than the minimum possible.")
-        if not all(tol[1] <= self._max_possible[i, 1] for i, tol in enumerate(args)):
+        if any(tol[1] > self._max_possible[i, 1] for i, tol in enumerate(args)):
             raise ValueError("Your upper bounds seem to be larger than the maximum possible.")
 
         self._frame = frame
@@ -732,8 +732,8 @@ class RotationAxis(Rotation):
         Defines the interval of allowed axis angle rotations.
 
         If the relative rotation between desired and real pose is represented by the axis-angle representation
-        $v = a_x, a_y, a_z$, where $\norm{v} = \theta$ is the angle of rotation, then this tolerance constrains the
-        scaled elements of $v$ to be within the given intervals.
+        :math:`v = a_x, a_y, a_z`, where :math:`\norm{v} = \theta` is the angle of rotation, then this tolerance
+        constrains the scaled elements of :math:`v` to be within the given intervals.
 
         The axis angle tolerance is defined by three parameters:
 
@@ -759,7 +759,7 @@ class RotationAxis(Rotation):
     @classmethod
     def default(cls):
         """
-        Default axis-angle tolerance, allows a deviation of at most 1/2 degree around all axes.
+        Default axis-angle tolerance, allows a deviation of at most 1/2 degree around each axis.
 
         Note that, opposed to RotationAbsolute, this tolerance can lead to rotations larger than the half degree around
         an axis, as long as neither of the individual rotation around x, y, z-axis exceeds the threshold.
