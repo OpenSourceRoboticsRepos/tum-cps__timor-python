@@ -100,13 +100,15 @@ class TestGAProperties(unittest.TestCase):
         weights = {mod.id: 1 for mod in self.db}
         weights['EMPTY'] = 1000
         ga = GA(self.db, mutation_weights=weights, rng=self.rng)
-        ga_unweighted = GA(self.db, rng=self.rng)
+        no_empty = weights.copy()
+        no_empty['EMPTY'] = 0
+        ga_without_empty = GA(self.db, mutation_weights=no_empty, rng=self.rng)
 
         for _ in range(10):
             test_offspring = ga._get_initial_population(population_size=(5, 8))
             pygad_ga = GA(self.db, rng=self.rng).optimize(self._fitness_func, hp={'num_generations': 0})
             mutation = ga.mutation(test_offspring, pygad_ga)
-            mutation_unweighted = ga_unweighted.mutation(test_offspring, pygad_ga)
+            mutation_unweighted = ga_without_empty.mutation(test_offspring, pygad_ga)
             empty_modules_weighted = np.sum(mutation == ga.id2num['EMPTY'])
             empty_modules_unweighted = np.sum(mutation_unweighted == ga.id2num['EMPTY'])
             self.assertGreater(empty_modules_weighted, empty_modules_unweighted)
