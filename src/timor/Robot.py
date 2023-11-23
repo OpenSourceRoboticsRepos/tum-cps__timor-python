@@ -27,10 +27,6 @@ from timor.utilities.tolerated_pose import ToleratedPose
 from timor.utilities.transformation import Transformation, TransformationLike
 
 
-logger = logging.getLogger().getChild("Robot")
-logger_ik = logger.getChild("ik")
-
-
 def default_ik_cost_function(robot: RobotBase, q: np.ndarray, goal: Transformation) -> float:
     """
     The default cost function to evaluate the quality of an inverse kinematic solution.
@@ -406,16 +402,16 @@ class RobotBase(abc.ABC):
 
             if success:
                 if outer_callback(q) is CallbackReturn.TRUE:
-                    logger_ik.debug("IK successfully converged.")
+                    logging.verbose_debug("IK successfully converged.")
                     break
-                logger_ik.debug("IK converged, but constraints are not satisfied. Restarting if possible.")
+                logging.verbose_debug("IK converged, but constraints are not satisfied. Restarting if possible.")
                 success = False
             elif outer_callback(q) is CallbackReturn.BREAK:
-                logger_ik.debug("IK was interrupted by a callback.")
+                logging.verbose_debug("IK was interrupted by a callback.")
                 break
 
             if not allow_random_restart:
-                logger_ik.debug("IK failed to converge and random restarts are disabled.")
+                logging.verbose_debug("IK failed to converge and random restarts are disabled.")
                 break
 
             q_new = self.random_configuration()
@@ -428,10 +424,10 @@ class RobotBase(abc.ABC):
                 raise RuntimeError("Running the inner IK did not reduce the number of iterations left. Danger of"
                                    "infinite recursion")
             max_iter = info.max_iter
-            logger_ik.debug("Restarting IK with new initial configuration and {} iterations left".format(max_iter))
+            logging.verbose_debug(f"Restarting IK with new initial configuration and {max_iter} iterations left")
 
         if not success:
-            logger_ik.info("IK failed to converge.")
+            logging.info("IK failed to converge.")
             q = info.intermediate_result.q
 
         return q, success
@@ -490,7 +486,7 @@ class RobotBase(abc.ABC):
             :raise StopIteration: If further progress is impossible
             """
             if not isinstance(intermediate_result, OptimizeResult):
-                logger_ik.warning("Using scipy<1.11 is deprecated for the Timor ik interface. If possible, update!")
+                logging.warning("Using scipy<1.11 is deprecated for the Timor ik interface. If possible, update!")
                 if not isinstance(intermediate_result, np.ndarray):
                     raise ValueError("Unknown callback return type for scipy IK: {}".format(type(intermediate_result)))
                 q_res = unmask(intermediate_result)
@@ -522,7 +518,7 @@ class RobotBase(abc.ABC):
             **scipy_kwargs
         )
         if sol.nit == 0:
-            logger_ik.warning("The scipy IK solver converged after a single iteration.")
+            logging.warning("The scipy IK solver converged after a single iteration.")
             info.max_iter = info.max_iter - 1  # Avoids infinite recursion
         info.max_iter = info.max_iter - sol.nit
         q_sol = unmask(sol.x)
@@ -530,7 +526,7 @@ class RobotBase(abc.ABC):
         # sol.success gives information about successful termination, but we are not interested in that
         success = eef_pose.valid(self.fk(q_sol)) and callback(q_sol) is CallbackReturn.TRUE
 
-        logger_ik.debug("Scipy IK ends with message: %s", sol.message)
+        logging.verbose_debug("Scipy IK ends with message: %s", sol.message)
         return q_sol, success
 
     def random_configuration(self, rng: Optional[np.random.Generator] = None) -> np.ndarray:
@@ -1019,7 +1015,7 @@ class PinRobot(RobotBase):
                     J_inv = inv(J)  # Analytical Jacobian "pseudo inverse" (or transpose)
                     q_dot = J_inv.dot(gain).dot(error_twist)
             except (np.linalg.LinAlgError, SystemError):
-                logger_ik.debug(f"Jacobian ik break due to singularity after {i} iter for q={q}. Trying again.")
+                logging.verbose_debug(f"Jacobian ik break due to singularity after {i} iter for q={q}. Trying again.")
                 break
             q_dot = q_dot * info.joint_mask
             q = pin.integrate(self.model, q, q_dot)
@@ -1030,20 +1026,21 @@ class PinRobot(RobotBase):
             q[rot_joint_mask] = q[rot_joint_mask] % (2 * np.pi) - sign_preserve[rot_joint_mask]
 
             if np.any(np.logical_or(np.isnan(q), np.isinf(q))):
-                logger_ik.debug(f"Jacobian ik break due to bad q: {q} after {i} iter. Trying again.")
+                logging.verbose_debug(f"Jacobian ik break due to bad q: {q} after {i} iter. Trying again.")
                 break
 
             cb_ret = callback(q)
             if cb_ret is CallbackReturn.BREAK:
-                logger_ik.debug(f"Jacobian ik break due to callback after {i} iter for q={q}.")
+                logging.verbose_debug(f"Jacobian ik break due to callback after {i} iter for q={q}.")
                 break
 
             if cb_ret is CallbackReturn.FALSE:
-                logger_ik.debug(f"Jacobian ik continues due to callback after {i} iter for q={q} returning false.")
+                logging.verbose_debug(
+                    f"Jacobian ik continues due to callback after {i} iter for q={q} returning false.")
                 continue
 
             if eef_pose.valid(self.fk(q)):
-                logger_ik.debug(f"Jacobian ik terminated successfully after {i} iter for q={q}.")
+                logging.verbose_debug(f"Jacobian ik terminated successfully after {i} iter for q={q}.")
                 info.intermediate_result.q = q  # A new successful result is always considered the best result
                 success = True
                 break
@@ -1053,7 +1050,7 @@ class PinRobot(RobotBase):
                 info.intermediate_result.q = q
                 info.intermediate_result.cost = cost
         else:
-            logger_ik.debug(f"Jacobian ik not successful due to reaching the maximum number of iterations {i}")
+            logging.verbose_debug(f"Jacobian ik not successful due to reaching the maximum number of iterations {i}")
 
         info.max_iter -= (i + 1)  # We start with an initial guess already
         return info.intermediate_result.q, success
@@ -1098,7 +1095,7 @@ class PinRobot(RobotBase):
             try:
                 return pin.randomConfiguration(self.model)
             except RuntimeError:
-                logger.debug('Random configuration failed due to infinite joint limits - setting to (-2pi, 2pi)')
+                logging.debug('Random configuration failed due to infinite joint limits - setting to (-2pi, 2pi)')
         return super().random_configuration(rng)
 
     def set_base_placement(self, placement: TransformationLike) -> None:
@@ -1118,7 +1115,7 @@ class PinRobot(RobotBase):
         if f_ext is None:
             return pin.computeGeneralizedGravity(self.model, self.data, q)
         else:  # To be tested
-            logger.warning("Static torques with external forces are not properly tested yet")
+            logging.warning("Static torques with external forces are not properly tested yet")
             return pin.computeStaticTorque(self.model, self.data, q, f_ext)
 
     def update_configuration(self,
@@ -1333,7 +1330,7 @@ class PinRobot(RobotBase):
                     transform.visualize(visualizer, name=name, scale=.3)
 
         if not update_collision_visuals:
-            logger.debug("Collisions toggle in meshcat interface will show collision meshes only at origin.")
+            logging.debug("Collisions toggle in meshcat interface will show collision meshes only at origin.")
 
         return visualizer
 
