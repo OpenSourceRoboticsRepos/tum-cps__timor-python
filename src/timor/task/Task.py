@@ -391,6 +391,10 @@ class Task(JSONable_mixin):
         """Hash is given by the unique ID."""
         return hash(self.id)
 
+    def __repr__(self):
+        """Debug representation of a task."""
+        return f"Task {self.id} ({super().__repr__()})"
+
     def __setstate__(self, state):
         """Take object from parameter and use it to retrieve class state."""
         cpy = self.__class__.from_json_data(state)
