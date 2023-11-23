@@ -297,7 +297,7 @@ class Task(JSONable_mixin):
                   show_obstacle: bool = True,
                   show_goals: bool = True,
                   show_constraints: bool = True,
-                  show_frames: bool = True,
+                  show_frames: bool = False,
                   show_names: bool = False,
                   center_view: bool = True
                   ) -> pin.visualize.MeshcatVisualizer:
