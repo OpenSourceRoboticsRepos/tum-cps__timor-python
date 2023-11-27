@@ -383,8 +383,11 @@ class SolutionTrajectory(SolutionBase):
         """
 
         header = SolutionHeader(taskID=json_data["taskID"], date=json_data["date"])
+        # with or without assets
+        # task = Task.Task.from_json_file(test_data.joinpath(os.path.join("tasks", json_data["taskID"]) + '.json'),
+        # test_data.joinpath('tasks/assets/'))
         task = Task.Task.from_json_file(test_data.joinpath(os.path.join("tasks", json_data["taskID"]) + '.json'),
-        test_data.joinpath('tasks/assets/'))
+        test_data.joinpath('tasks/'))
         assembly = ModuleAssembly.from_json_data(json_data)
         cost_function = CostFunctions.CostFunctionBase.from_descriptor(json_data["costFunction"])
         base_pose = Transformation.from_json_data(json_data["basePose"][0])
