@@ -9,13 +9,14 @@ import json
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple, Union
 import uuid
-
+import os
 import jsonschema.exceptions
 from matplotlib import pyplot as plt
 import numpy as np
 import pinocchio as pin
 import scipy.interpolate
 
+from mcs.utilities.local_files import test_data
 from timor.Module import ModuleAssembly
 from timor.Robot import RobotBase
 from timor.task import Constraints, CostFunctions, Goals, Task
@@ -371,6 +372,33 @@ class SolutionTrajectory(SolutionBase):
         }
         data['date'] = data['date'].strftime(DEFAULT_DATE_FORMAT)
         return data
+
+    @classmethod
+    def from_json_data(cls, json_data):
+        """
+        Creates a SolutionTrajectory instance from JSON data.
+
+        :param json_data: A dictionary containing JSON data for a SolutionTrajectory instance.
+        :return: A new SolutionTrajectory instance.
+        """
+
+        header = SolutionHeader(taskID=json_data["taskID"], date=json_data["date"])
+        task = Task.Task.from_json_file(test_data.joinpath(os.path.join("tasks", json_data["taskID"]) + '.json'),
+        test_data.joinpath('tasks/assets/'))
+        assembly = ModuleAssembly.from_json_data(json_data)
+        cost_function = CostFunctions.CostFunctionBase.from_descriptor(json_data["costFunction"])
+        base_pose = Transformation.from_json_data(json_data["basePose"][0])
+        trajectory = Trajectory.from_json_data(json_data["trajectory"])
+
+        # Create and return a new SolutionTrajectory instance
+        return cls(
+            trajectory=trajectory,
+            header=header,
+            task=task,
+            assembly=assembly,
+            cost_function=cost_function,
+            base_pose=base_pose
+        )
 
     def _get_torques(self, motor_inertia: bool = True, friction: bool = True) -> np.ndarray:
         """
