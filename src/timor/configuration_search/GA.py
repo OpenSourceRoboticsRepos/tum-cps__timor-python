@@ -1,7 +1,6 @@
 from copy import deepcopy
 from datetime import datetime
 from enum import Enum
-from functools import partial
 import itertools
 import json
 from pathlib import Path
@@ -88,9 +87,10 @@ class GA:
                                   'num_parents_mating': 5,
                                   'keep_parents': 4,
                                   'keep_elitism': 5,
+                                  'sp': 2.0,  # sp should be within [1.0, 2.0]
                                   }
 
-    def __init__(self, db: Union[str, ModulesDB], selection_type: str = "sss", sp: float = 2.0):
+    def __init__(self, db: Union[str, ModulesDB]):
         """
         Initialize the GA optimizer by performing necessary pre-computations once a DB is provided.
 
@@ -154,8 +154,7 @@ class GA:
         self._last_ga_instance: Optional[pygad.GA] = None
 
         # Select the parent selection function based on the selection type.
-        self.sp = sp
-        self.selection_function = self._select_function_by_type(selection_type)
+        self.sp = self.hp_default['sp']
 
     def check_individual(self, individual: np.ndarray) -> bool:
         """
@@ -289,6 +288,7 @@ class GA:
                  wandb_run=None,
                  progress_unit: ProgressUnit = ProgressUnit.GENERATIONS,
                  steps_at_start: int = 0,
+                 selection_type: str = 'sss',
                  **ga_kwargs
                  ) -> pygad.GA:
         """
@@ -312,13 +312,17 @@ class GA:
         :param progress_unit: The metric to be used for tracking performance metrics, e.g. for logging or wandb.
         :param steps_at_start: The value of the progress unit at the first generation. This is useful if you want
             to continue a run that was interrupted or if multiple runs should be tracked "as one".
+        :param selection_type: The type of parent selection to be used.
         :param ga_kwargs: Additional keyword arguments to be passed to the pygad.GA class that do not qualify as
             hyperparameters (so anything that should not be logged as a hyperparameter, e.g., callbacks).
         """
         self.fitness_cache.reset()
         if hp is None:
             hp = {}
+        else:
+            hp.pop('sp', None)
         run_hp = deepcopy(self.hp)
+        run_hp.pop('sp', None)
         run_hp.update(hp)
 
         ga_kwargs.setdefault('save_best_solutions', True)
@@ -341,7 +345,19 @@ class GA:
         gene_space.append([self.id2num[_id] for _id in self.eef_ids])
 
         def fitness_return_type_checker(fitness_func):
-            """Checks the return type of the fitness function and adds the Lexicographic type if necessary."""
+            """
+            A decorator function that checks and validates the return type of the provided fitness function.
+
+            This wrapper is designed to ensure that the return type of the fitness function is compatible with the
+            GA framework. It works by intercepting calls to the fitness function. On the first call, it executes the
+            fitness function and checks the type of its return value. If the return type is Lexicographic and this type
+            is not already in the list of supported types by pygad.GA, it adds Lexicographic to this list. The process
+            is done only once, as indicated by the has_checked flag. On subsequent calls, the wrapper directly returns
+            the fitness function's result without performing the type check again.
+
+            :param fitness_func: The fitness function to be wrapped.
+            :return: The wrapper function which adds compatibility for Lexicographic type if necessary.
+            """
             has_checked = False
 
             def wrapper(_ga, individual, individual_idx):
@@ -439,6 +455,9 @@ class GA:
 
         on_generation = self._chain_callbacks(ga_kwargs.pop('on_generation', None), on_generation_cbs)
 
+        if selection_type == 'rank':
+            selection_type = self.rank_based_selection
+
         ga_instance = pygad.GA(
             fitness_func=fitness,
             gene_space=gene_space,
@@ -446,7 +465,7 @@ class GA:
             initial_population=initial_population,
             crossover_type=self.single_valid_crossover,
             mutation_type=self.mutation,
-            parent_selection_type=self.selection_function,
+            parent_selection_type=selection_type,
             on_generation=on_generation,
             **run_hp,
             **ga_kwargs
@@ -515,8 +534,7 @@ class GA:
         offsprings = np.array(offsprings)
         return offsprings
 
-    @staticmethod
-    def _rank_based_selection_func(fitness: np.ndarray, num_parents: int, ga_instance: pygad.GA, sp: float) \
+    def rank_based_selection(self, fitness: np.ndarray, num_parents: int, ga_instance: pygad.GA) \
             -> Tuple[np.ndarray, np.ndarray]:
         """
         Selects the parents using a rank-based selection process.
@@ -526,17 +544,15 @@ class GA:
         the number of individuals, while each element is a 'Lexicographic' object encompassing multiple values.
         :param num_parents: The number of parents to select.
         :param ga_instance: An instance of the pygad.GA class.
-        :param sp: The selection pressure, which is a value between 1.0 and 2.0.
         :return: 1. The selected parents as a numpy array. Its shape is (the number of selected parents, num_genes).
         Note that the number of selected parents is equal to num_parents. 2. The indices of the selected parents inside
         the population. It is a 1D list with length equal to the number of selected parents.
         """
-        sp = 2.0
         n = len(fitness)
         fitness_ranks = np.argsort(np.argsort(fitness)) + 1
         parents = np.empty((num_parents, ga_instance.population.shape[1]))
 
-        selection_prob = [(1 / n) * (sp - ((2 * sp - 2) * (rank - 1) / (n - 1))) for rank in fitness_ranks]
+        selection_prob = [(1 / n) * (self.sp - ((2 * self.sp - 2) * (rank - 1) / (n - 1))) for rank in fitness_ranks]
         selected_parents_indices = np.random.choice(range(n), size=num_parents, replace=False, p=selection_prob)
 
         # i: current index in the selected_parents_indices
@@ -544,40 +560,6 @@ class GA:
         for i, idx in enumerate(selected_parents_indices):
             parents[i, :] = ga_instance.population[idx, :].copy()
         return parents, selected_parents_indices
-
-    @staticmethod
-    def _steady_state_selection_func(fitness: np.ndarray, num_parents: int, ga_instance: pygad.GA) \
-            -> Tuple[np.ndarray, np.ndarray]:
-        """
-        Selects the parents using a steady state selection process.
-
-        :param fitness: A list of fitness values of the current population.
-        :param num_parents: The number of parents to select.
-        :param ga_instance: An instance of the pygad.GA class.
-        :return: 1. The selected parents as a numpy array. Its shape is (the number of selected parents, num_genes).
-        Note that the number of selected parents is equal to num_parents. 2. The indices of the selected parents inside
-        the population. It is a 1D list with length equal to the number of selected parents.
-        """
-        fitness_sorted = sorted(range(len(fitness)), key=lambda k: fitness[k])
-        fitness_sorted.reverse()
-
-        parents = np.empty((num_parents, ga_instance.population.shape[1]))
-
-        for i in range(num_parents):
-            parents[i, :] = ga_instance.population[fitness_sorted[i], :].copy()
-
-        return parents, np.array(fitness_sorted[:num_parents])
-
-    def _select_function_by_type(self, selection_type: str):
-        """
-        Returns the appropriate selection function based on the selection type.
-        """
-        if selection_type == "sss":
-            return self._steady_state_selection_func
-        elif selection_type == "rank":
-            return partial(self._rank_based_selection_func, sp=self.sp)
-        else:
-            raise ValueError(f"Unknown selection type: {selection_type}")
 
     @staticmethod
     def _chain_callbacks(original_callback: Optional[Callable[[pygad.GA], any]] = None,

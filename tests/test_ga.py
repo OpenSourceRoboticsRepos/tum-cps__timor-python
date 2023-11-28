@@ -163,25 +163,30 @@ class TestGAProperties(unittest.TestCase):
         #   Using a high selection pressure and a low selection pressure, the returned individuals for the low pressure
         #     should be worse on average than for the high pressure
         #   All of these should work with scalar AND lexicographic fitness values
-        # fitness_values = self.rng.random(100)
-        # sorted_fitness = np.sort(fitness_values)
 
-        def deterministic_fitness(assembly, ga_inst, individual_idx) -> int:
-            return hash(assembly.internal_module_ids)
+        def lexico_fitness_func(assembly: ModuleAssembly, ga_instance: pygad.GA, solution_idx: int) -> Lexicographic:
+            """Just a dummy function"""
+            return Lexicographic(1, 1)
 
-        def lexi_fitness_func(assembly: ModuleAssembly, ga_instance: pygad.GA, solution_idx: int) -> Lexicographic:
-            mass = assembly.mass
-            num_modules = len(assembly.internal_module_ids)
-            return Lexicographic(num_modules, -mass)
+        def lexico_to_scalar(lexi_object):
+            """Converts a lexicographic object to a scalar"""
+            return np.array([obj.values for obj in lexi_object])
 
-        ga_sss = GA(self.db, selection_type='sss')
-        ga_rank_2 = GA(self.db, selection_type='rank', sp=2.0)
-        ga_rank_1 = GA(self.db, selection_type='rank', sp=1.0)
+        ga = GA(self.db)
+        ga_instance = ga.optimize(lexico_fitness_func, hp={'num_generations': 1}, selection_type='sss')
+        lexicographic_fitness = np.array([Lexicographic(self.rng.integers(0, 10),
+                                                        self.rng.random()) for _ in range(20)])
 
-        ga_sss_ins = ga_sss.optimize(deterministic_fitness, hp={'num_generations': 1})
-        # ga_rank_2_ins = ga_rank_2.optimize(deterministic_fitness, hp={'num_generations': 1})
-        # self.assertLess(average(rank.fitness), average(sss.fitness))
-        # ga_rank_1_ins = ga_rank_1.optimize(sorted_fitness, hp=self.hp)
+        _, rank_based_selected_idx = ga.rank_based_selection(lexicographic_fitness, 5, ga_instance)
+        _, steady_state_selected_idx = ga_instance.steady_state_selection(lexicographic_fitness, 5)
+        rank_based_fitness = lexicographic_fitness[rank_based_selected_idx]
+        steady_state_fitness = lexicographic_fitness[steady_state_selected_idx]
+        self.assertLessEqual(np.mean(lexico_to_scalar(rank_based_fitness)),
+                             np.mean(lexico_to_scalar(steady_state_fitness)))
+
+        expected_top_fitness = sorted(lexicographic_fitness, reverse=True)[:5]
+        actual_selected_fitness = [lexicographic_fitness[idx] for idx in steady_state_selected_idx]
+        self.assertTrue(all(selected in expected_top_fitness for selected in actual_selected_fitness))
 
 
 if __name__ == '__main__':
