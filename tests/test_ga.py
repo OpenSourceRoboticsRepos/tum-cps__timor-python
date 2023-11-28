@@ -170,7 +170,7 @@ class TestGAProperties(unittest.TestCase):
 
         def lexico_to_scalar(lexi_object):
             """Converts a lexicographic object to a scalar"""
-            return np.array([obj.values for obj in lexi_object])
+            return np.array([obj.values[0] for obj in lexi_object])
 
         ga = GA(self.db)
         ga_instance = ga.optimize(lexico_fitness_func, hp={'num_generations': 1}, selection_type='sss')
@@ -178,6 +178,7 @@ class TestGAProperties(unittest.TestCase):
                                                         self.rng.random()) for _ in range(20)])
 
         _, rank_based_selected_idx = ga.rank_based_selection(lexicographic_fitness, 5, ga_instance)
+        # ga.sp = 1.0
         _, steady_state_selected_idx = ga_instance.steady_state_selection(lexicographic_fitness, 5)
         rank_based_fitness = lexicographic_fitness[rank_based_selected_idx]
         steady_state_fitness = lexicographic_fitness[steady_state_selected_idx]

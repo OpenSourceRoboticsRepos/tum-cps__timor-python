@@ -90,7 +90,7 @@ class GA:
                                   'sp': 2.0,  # sp should be within [1.0, 2.0]
                                   }
 
-    def __init__(self, db: Union[str, ModulesDB]):
+    def __init__(self, db: Union[str, ModulesDB], custom_hp: Optional[Dict[str, any]] = None):
         """
         Initialize the GA optimizer by performing necessary pre-computations once a DB is provided.
 
@@ -100,6 +100,7 @@ class GA:
         :param db: Either the name of a ModulesDB or a ModulesDB instance that will be used for the GA. The operators
             for the genetic optimization expect each module to have exactly two connectors -- if the DB contains any
             modules with more or less connectors, this method will raise an error.
+        :param custom_hp: A dictionary of custom hyperparameters that will be used instead of the default ones.
         """
         if isinstance(db, str):
             self.db: ModulesDB = ModulesDB.from_name(db)
@@ -149,12 +150,14 @@ class GA:
         if 'OPTIMIZERS.GA' in TIMOR_CONFIG.sections():
             for option in TIMOR_CONFIG.options('OPTIMIZERS.GA'):
                 self.hp[option] = TIMOR_CONFIG.get('OPTIMIZERS.GA', option)
+        if custom_hp is not None:
+            self.hp.update(custom_hp)
         logging.debug(f"Class default Hyperparameters: {json.dumps(self.hp)}")
 
         self._last_ga_instance: Optional[pygad.GA] = None
 
         # Select the parent selection function based on the selection type.
-        self.sp = self.hp_default['sp']
+        self.sp = self.hp['sp']
 
     def check_individual(self, individual: np.ndarray) -> bool:
         """
