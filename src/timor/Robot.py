@@ -1023,6 +1023,7 @@ class PinRobot(RobotBase):
         """Moves the base to desired position"""
         placement = Transformation(placement)
         if placement != self._base_placement:
+            print("the placement @ self.placement.inv is {}:".format(placement @ self.placement.inv) )
             self.move(placement @ self.placement.inv)
 
     def static_torque(self, q: np.ndarray, f_ext: pin.StdVec_Force = None) -> np.ndarray:
