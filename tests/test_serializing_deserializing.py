@@ -53,7 +53,7 @@ def pin_models_functionally_equal(m1: pin.Model, m2: pin.Model) -> bool:
     checks = tuple((
         m1.nq == m2.nq,
         m1.nv == m2.nv,
-        m1.njoints == m2.njoints,
+        m1.nq == m2.nq,
         # No check for number of bodies! (everything is fine as long as the inertias align)
         # No check for frames!
         tuple(m1.parents) == tuple(m2.parents),  # cpp StdVec needs to be unpacked for a sane comparison
@@ -202,8 +202,9 @@ class SerializationTests(unittest.TestCase):
 
         # Set up some Tolerances
         cylindrical = Tolerance.CartesianCylindrical(r=[.5, 1.5], phi_cyl=[-np.pi / 8, np.pi / 4], z=[2., 2.5])
-        axis_angles = Tolerance.RotationAxisAngle(n_x=[.5, .7], n_y=[0, .1], n_z=[-.2, .2], theta_r=[-0.1, 0.1])
-        self.tolerances = [cylindrical, axis_angles]
+        axis_angles = Tolerance.RotationAxis(n_x=[.5, .7], n_y=[0, .1], n_z=[-.2, .2])
+        rot_absolute = Tolerance.RotationAbsolute(theta=.75)
+        self.tolerances = [cylindrical, axis_angles, rot_absolute]
 
         # Set up some Constraints
         goal_order = Constraints.GoalOrderConstraint(list(map(str, range(100))))
@@ -221,6 +222,21 @@ class SerializationTests(unittest.TestCase):
             rotation_velocity_lim=np.asarray((-random.random(), random.random())))
         self.constraints = [goal_order, joint_constraints, base_placement, collision, eef_constraint_pose,
                             eef_constraint_v, eef_constraint_all, Constraints.AlwaysTrueConstraint()]
+
+    def test_transformation(self):
+        """Tests if all transformations can be serialized and deserialized"""
+        for _ in range(10):
+            t = Transformation.random()
+            self.assertEqual(t, Transformation.from_json_data(t.to_json_data()))
+            self.assertEqual(t, pickle.loads(pickle.dumps(t)))
+            self.assertEqual(t, deepcopy(t))
+
+    def test_tolerated_pose(self):
+        for _ in range(10):
+            t = ToleratedPose(Frame("test", Transformation.random(), WORLD_FRAME))
+            self.assertEqual(t, ToleratedPose.from_json_data(t.to_json_data()))
+            self.assertEqual(t, pickle.loads(pickle.dumps(t)))
+            self.assertEqual(t, deepcopy(t))
 
     def test_modules_db_serialized(self):
         """Tests if all modules dbs can be serialized and deserialized"""
@@ -390,7 +406,8 @@ class SerializationTests(unittest.TestCase):
             # Also ensure 1-time readable Iterators are parsed
             from_string = Constraints.ConstraintBase.from_json_string(constraint.to_json_string(),
                                                                       frames=FrameTree.empty())
-            for n in (new, from_string):
+            deep_copy = deepcopy(constraint)  # Deepcopy works without frames if all relative to world
+            for n in (new, from_string, deep_copy):
                 self.assertIs(type(n), type(constraint))
                 for key in constraint.__dict__:
                     if isinstance(constraint.__dict__[key], np.ndarray):

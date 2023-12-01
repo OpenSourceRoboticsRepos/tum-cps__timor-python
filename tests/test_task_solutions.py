@@ -99,7 +99,7 @@ class TestSolution(unittest.TestCase):
         pause_duration = .4
         dt = 0.01
         time_steps = 100
-        q_array_shape = (time_steps, robot.njoints)
+        q_array_shape = (time_steps, robot.dof)
         # Add constraint such that _valid can be tested as well
         pause_goal = Goals.Pause(ID='pause', duration=pause_duration,
                                  constraints=[Constraints.JointAngles(robot.joint_limits)])
@@ -153,7 +153,7 @@ class TestSolution(unittest.TestCase):
             # Test constraint in duration - replace a single time-step inside pause with joint limit + a_bit_over_0
             q_bad_outside_joint_limits = good_trajectory.q.copy()
             q_bad_outside_joint_limits[self.rng.choice(np.argwhere(pause_mask).squeeze())] = \
-                robot.joint_limits[1, :] + self.rng.random(robot.njoints)
+                robot.joint_limits[1, :] + self.rng.random(robot.dof)
             bad_trajectory_outside_joint_limits = Trajectory(t=dt, q=q_bad_outside_joint_limits,
                                                              goal2time=good_trajectory.goal2time)
             bad_sol_outside_joint_limits = \
@@ -167,7 +167,7 @@ class TestSolution(unittest.TestCase):
         # Set up a couple of realistic constraints
         constraint_joints = Constraints.JointAngles(self.robot.joint_limits)
         pos_tolerance = Tolerance.CartesianXYZ(*[[-.1, .1]] * 3)
-        rot_tolerance = Tolerance.RotationAxisAngle.default()
+        rot_tolerance = Tolerance.RotationAbsolute.default()
         base_tolerance = pos_tolerance + rot_tolerance
         constraint_base = Constraints.BasePlacement(ToleratedPose(WORLD_FRAME, base_tolerance))
         all_goals = Constraints.AllGoalsFulfilled()
@@ -349,13 +349,13 @@ class TestSolution(unittest.TestCase):
     def test_follow_force_torque_constraint(self):
         assembly = get_six_axis_assembly()
         robot = assembly.robot
-        robot.model.effortLimit = 10 * np.ones(robot.njoints)  # high torque limits
+        robot.model.effortLimit = 10 * np.ones(robot.dof)  # high torque limits
         len_desired = 15
         len_additional = 5
         dt = .1
         q = []
         while len(q) < len_desired + len_additional:
-            new = q[-1] + self.rng.random((robot.njoints,)) * 0.01 if len(q) > 0 \
+            new = q[-1] + self.rng.random((robot.dof,)) * 0.01 if len(q) > 0 \
                 else robot.random_configuration(self.rng)
             if not robot.has_self_collision(new) \
                     and robot.tau_in_torque_limits(robot.static_torque(new)) \
@@ -431,9 +431,9 @@ class TestSolution(unittest.TestCase):
             robot.update_configuration(q1)
             viz = task.visualize(viz, robots=robot, center_view=False)  # Should have view centered on origin
             clear_visualizer(viz)
-            viz = task.visualize(viz, robots=robot, center_view=True)  # Should have view including more of the robot
+            viz = task.visualize(viz, robots=robot, center_view=True)  # Should have a view including more of the robot
             clear_visualizer(viz)
-            viz = task.visualize(viz, center_view=True)  # Should have view including base constraint, e.g. PTP_1
+            viz = task.visualize(viz, center_view=True)  # Should have a view including base constraint, e.g. PTP_1
             clear_visualizer(viz)
             robot.update_configuration(q2)
             self.assertIs(robot.data, viz.data)

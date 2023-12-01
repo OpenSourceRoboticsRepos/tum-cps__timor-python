@@ -12,7 +12,6 @@ from scipy.spatial.transform import Rotation
 from timor.utilities import logging, spatial
 from timor.utilities import errors as err
 from timor.utilities.jsonable import JSONable_mixin
-
 _TransformationConvertable = Union[
     List[Union[List[float], Tuple[float, float, float, float]]],
     Tuple[Union[List[float], Tuple[float, float, float, float]],
@@ -25,7 +24,7 @@ _TransformationConvertable = Union[
     pin.SE3,
     hppfcl.Transform3f
 ]
-TransformationConvertable = Union[_TransformationConvertable, Iterable[_TransformationConvertable]]
+TransformationConvertable = Union[_TransformationConvertable, Iterable[_TransformationConvertable], "Frame"]  # noqa: F821, E501
 
 
 class Norm:
@@ -84,7 +83,7 @@ class Projection:
         Returns the rotation part of the placement as (3,)-shaped axis angle representation.
 
         :source: https://en.wikipedia.org/wiki/Axis%E2%80%93angle_representation
-        :returns: Rotation representation :math:`(n_x * \theta_R, n_y * \theta_R, n_z * \theta_R)`.
+        :returns: Rotation representation :math:`(n_x * \theta_R, n_y * \theta_R, n_z * \theta_R), \theta \in [0, \pi]`.
         """
         return self.axis_angles[:3] * self.axis_angles[3]
 
@@ -132,6 +131,7 @@ class Transformation(JSONable_mixin):
             is not the case, tries to auto-correct. Defaults to false as the check is expensive and should not be done
             for every transformation to avoid performance issues.
         """
+        from timor.utilities.frames import Frame
         if isinstance(transformation, Transformation):
             # The __init__ basically becomes a shallow copy
             transformation = transformation.homogeneous
@@ -142,6 +142,8 @@ class Transformation(JSONable_mixin):
             new[:3, :3] = transformation.getRotation()
             new[:3, 3] = transformation.getTranslation()
             transformation = new
+        elif isinstance(transformation, Frame):
+            transformation = transformation.in_world_coordinates().homogeneous
         try:
             transformation = np.asarray(transformation, dtype=float)
         except ValueError:  # Multiple transformations cannot be packed in one np array
@@ -204,10 +206,12 @@ class Transformation(JSONable_mixin):
         return Transformation(other) @ self  # For transformations, this is implemented as __matmul__
 
     @classmethod
-    def random(cls):
+    def random(cls, rng: Optional[np.random.Generator] = None) -> Transformation:
         r"""Returns a random transformation where the L1-Norm of the translation :math:`\leq` 3."""
-        rotation = spatial.random_rotation()
-        translation = np.random.random((3,))
+        if rng is None:
+            rng = np.random.default_rng()
+        rotation = spatial.random_rotation(rng)
+        translation = rng.random((3,))
         return cls.from_roto_translation(rotation, translation)
 
     @classmethod
