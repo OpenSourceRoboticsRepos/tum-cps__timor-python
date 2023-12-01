@@ -156,14 +156,6 @@ class TestGAProperties(unittest.TestCase):
 
     def test_selection(self):
         """Test custom selection methods"""
-        # TODO: add the following tests:
-        #   A steady state selection of n individuals should always return the n individuals with the highest fitness
-        #   For a sufficiently high n (e.g. 20), the rank-based selection with sp=2 should return individuals that are
-        #     at least a little bit worse than for the sss on average
-        #   Using a high selection pressure and a low selection pressure, the returned individuals for the low pressure
-        #     should be worse on average than for the high pressure
-        #   All of these should work with scalar AND lexicographic fitness values
-
         def lexico_fitness_func(assembly: ModuleAssembly, ga_instance: pygad.GA, solution_idx: int) -> Lexicographic:
             """Just a dummy function"""
             return Lexicographic(1, 1)
@@ -177,14 +169,22 @@ class TestGAProperties(unittest.TestCase):
         lexicographic_fitness = np.array([Lexicographic(self.rng.integers(0, 10),
                                                         self.rng.random()) for _ in range(20)])
 
-        _, rank_based_selected_idx = ga.rank_based_selection(lexicographic_fitness, 5, ga_instance)
-        # ga.sp = 1.0
+        # Test if the rank based selection with sp=2.0 performs worse than the steady state selection
+        _, rank_based_selected_idx_sp_2 = ga.rank_based_selection(lexicographic_fitness, 5, ga_instance)
         _, steady_state_selected_idx = ga_instance.steady_state_selection(lexicographic_fitness, 5)
-        rank_based_fitness = lexicographic_fitness[rank_based_selected_idx]
+        rank_based_fitness_sp_2 = lexicographic_fitness[rank_based_selected_idx_sp_2]
         steady_state_fitness = lexicographic_fitness[steady_state_selected_idx]
-        self.assertLessEqual(np.mean(lexico_to_scalar(rank_based_fitness)),
+        self.assertLessEqual(np.mean(lexico_to_scalar(rank_based_fitness_sp_2)),
                              np.mean(lexico_to_scalar(steady_state_fitness)))
 
+        # Test if the rank based selection with sp=1.0 performs better than sp=2.0
+        ga.sp = 1.0
+        _, rank_based_selected_idx_sp_1 = ga.rank_based_selection(lexicographic_fitness, 5, ga_instance)
+        rank_based_fitness_sp_1 = lexicographic_fitness[rank_based_selected_idx_sp_1]
+        self.assertGreaterEqual(np.mean(lexico_to_scalar(rank_based_fitness_sp_1)),
+                                np.mean(lexico_to_scalar(rank_based_fitness_sp_2)))
+
+        # Test if the steady state selection returns the best individuals
         expected_top_fitness = sorted(lexicographic_fitness, reverse=True)[:5]
         actual_selected_fitness = [lexicographic_fitness[idx] for idx in steady_state_selected_idx]
         self.assertTrue(all(selected in expected_top_fitness for selected in actual_selected_fitness))
