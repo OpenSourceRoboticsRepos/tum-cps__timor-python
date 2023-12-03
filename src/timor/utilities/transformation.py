@@ -297,13 +297,15 @@ class Transformation(JSONable_mixin):
         IEEE Conference on Computer Vision and Pattern Recognition, 2019.
         Retrieved from https://arxiv.org/abs/1812.07035
         """
+
+        # if the norm smaller than 1e-8, using 1e-8;
         r6 = r6.T
         a1, a2 = r6[:3], r6[3:]
-        b1 = a1 / np.linalg.norm(a1)
+        b1 = a1 / max(np.linalg.norm(a1), 1e-8)
         b2 = a2 - np.dot(b1, a2) * b1
-        b2 = b2 / np.linalg.norm(b2)
+        b2 = b2 / max(np.linalg.norm(b2), 1e-8)
         b3 = np.cross(b1, b2)
-        b3 = b3 / np.linalg.norm(b3)
+        b3 = b3 / max(np.linalg.norm(b3), 1e-8)
         return np.vstack((b1, b2, b3)).transpose()
 
 
