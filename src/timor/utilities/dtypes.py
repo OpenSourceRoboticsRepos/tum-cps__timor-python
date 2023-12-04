@@ -171,7 +171,12 @@ class Lexicographic:
     length_exception = ValueError("Lexicographic objects must have the same length to compare them.")
 
     def __init__(self, *args: Comparable):
-        """Create a new Lexicographic object."""
+        """
+        Create a new Lexicographic object.
+
+        In a lexicographic comparison, the elements are compared one by one, starting from the first. The values of a
+        lexicographic function can themselves be lexicographic values.
+        """
         self.values: Tuple[Comparable] = tuple(args)
 
     def __lt__(self, other):

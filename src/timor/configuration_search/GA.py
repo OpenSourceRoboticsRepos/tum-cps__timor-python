@@ -85,7 +85,7 @@ class GA:
                                   'num_parents_mating': 5,
                                   'keep_parents': 4,
                                   'keep_elitism': 5,
-                                  'sp': 2.0,  # sp should be within [1.0, 2.0]
+                                  'sp': 2.0,  # The selection pressure should be within [1.0, 2.0]
                                   }
 
     def __init__(self,
@@ -476,6 +476,8 @@ class GA:
 
         on_generation = self._chain_callbacks(ga_kwargs.pop('on_generation', None), on_generation_cbs)
 
+        # Using a customized rank-based selection function can be beneficial for maintaining diversity in the population
+        # and avoiding premature convergence to suboptimal solutions.
         if selection_type == 'rank':
             selection_type = self.rank_based_selection
 
