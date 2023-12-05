@@ -91,7 +91,9 @@ class TestTrajectoryClasses(unittest.TestCase):
         t_length = 1.
         dt = 0.07
         traj = Trajectory.stationary(t_length, q=q)
+        self.assertEqual(len(traj), 2)
         traj_tight = Trajectory.stationary(t_length, q=q, sample_time=dt)
+        self.assertGreater(len(traj_tight), len(traj))
         for t in (traj, traj_tight):
             self.assertEqual(t.t[0], 0.)
             self.assertGreaterEqual(t.t[-1], t_length)
