@@ -340,11 +340,9 @@ class GA:
         self.fitness_cache.reset()
         if hp is None:
             hp = {}
-        else:
-            hp.pop('sp', None)
         run_hp = deepcopy(self.hp)
-        run_hp.pop('sp', None)
         run_hp.update(hp)
+        self.sp = run_hp.pop('sp')
 
         ga_kwargs.setdefault('save_best_solutions', True)
         ga_kwargs.setdefault('save_solutions', False)
