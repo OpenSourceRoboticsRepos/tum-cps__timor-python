@@ -7,9 +7,10 @@ import pinocchio as pin
 
 from timor.Module import ModuleAssembly, ModulesDB
 from timor.Robot import PinRobot, RobotBase
-from timor.task import Tolerance
+from timor.task import Constraints, Tolerance
 from timor.utilities import logging, prebuilt_robots, spatial
 from timor.utilities.file_locations import robots
+from timor.utilities.frames import Frame, NOMINAL_FRAME, WORLD_FRAME
 from timor.utilities.tolerated_pose import ToleratedPose
 from timor.utilities.transformation import Transformation
 
@@ -22,7 +23,7 @@ class PinocchioRobotSetup(unittest.TestCase):
         """Random configuration generator depending on numpy only (no pinocchio, so randomness is controlled)"""
         lim_lower = np.maximum(robot.joint_limits[0, :], -2 * np.pi)
         lim_upper = np.minimum(robot.joint_limits[1, :], 2 * np.pi)
-        return (lim_upper - lim_lower) * rng.random(robot.njoints) + lim_lower
+        return (lim_upper - lim_lower) * rng.random(robot.dof) + lim_lower
 
     def setUp(self) -> None:
         self.package_dir = robots['panda'].parent
@@ -134,6 +135,63 @@ class PinocchioRobotSetup(unittest.TestCase):
             # reset
             robot.set_base_placement(Transformation.neutral())
 
+    def test_jacobian_ik_masked(self):
+        robot = PinRobot.from_urdf(self.urdf, self.package_dir, rng=self.rng)
+        # Create some goals that are not reachable and then try to optimize for certain error terms only:
+        N = 20
+        fails = 0
+
+        def cost_rot(_r: RobotBase, _q: np.ndarray, _g: Transformation):
+            """A custom cost function to optimize for rotation only"""
+            return _r.fk(_q, 'tcp').distance(_g).rotation_angle
+
+        def cost_trans(_r: RobotBase, _q: np.ndarray, _g: Transformation):
+            """A custom cost function to optimize for translation only"""
+            return _r.fk(_q, 'tcp').distance(_g).translation_euclidean
+
+        def get_trans_z_cost(f: str):
+            def cost_trans_z(_r: RobotBase, _q: np.ndarray, _g: Transformation):
+                """A custom cost function to optimize for translation in z-direction only"""
+                if f == 'tcp':
+                    ref = NOMINAL_FRAME
+                else:
+                    ref = WORLD_FRAME
+                error = _g.inv @ _r.fk(_q)
+                return np.abs(ref.rotate_to_this_frame(error, _g).translation[2])
+            return cost_trans_z
+
+        trans_mask = np.array([True, True, True, False, False, False])
+        rot_mask = np.array([False, False, False, True, True, True])
+        z_mask = np.array([False, False, True, False, False, False])
+
+        def make_distance_matrix(q_s, costs, _g):
+            """Compute distance matrix for a set of joint configurations and a cost function"""
+            return np.asarray([[c(robot, q, _g.nominal.in_world_coordinates()) for q in q_s] for c in costs])
+
+        for _ in range(N):
+            for frame in ('tcp', 'world'):
+                goal = ToleratedPose(Transformation.random(self.rng) @
+                                     Transformation.from_translation(self.rng.random((3,)) * 100))
+                q_init = robot.random_configuration(self.rng)
+                kwargs = {'eef_pose': goal, 'ik_method': 'jacobian', 'max_iter': 50, 'allow_random_restart': True,
+                          'tcp_or_world_frame': frame, 'q_init': q_init}
+                q_rot, s1 = robot.ik(ik_cost_function=cost_rot, error_term_mask=rot_mask, **kwargs)
+                q_trans, s2 = robot.ik(ik_cost_function=cost_trans, error_term_mask=trans_mask, **kwargs)
+                q_trans_z, s3 = robot.ik(ik_cost_function=get_trans_z_cost(frame), error_term_mask=z_mask, **kwargs)
+
+                # If the goal was reachable, the error masking could be without effect
+                self.assertFalse(s1 or s2 or s3)
+
+                mat = make_distance_matrix([q_rot, q_trans, q_trans_z, q_init],
+                                           [cost_rot, cost_trans, get_trans_z_cost(frame)], goal)
+
+                self.assertEqual(np.argmin(mat[0, :]), 0)
+                fails += np.min(mat[1, :]) != mat[1, 1]  # numeric IK is not super precise, fails _can_ happen
+                # Minimizing the z-error in tcp frame is actually not trivial, but we can test for the world frame
+                if frame == 'world':
+                    self.assertLess(mat[2, 2], mat[2, 3])
+            self.assertLess(fails, int(0.1 * N), msg=f"Failed to optimize for position only {fails} times")
+
     def test_robot_fk(self):
         robot = PinRobot.from_urdf(self.urdf, self.package_dir)
         self.assertIsInstance(robot.fk(robot.configuration, 'tcp'), Transformation)
@@ -207,28 +265,40 @@ class PinocchioRobotSetup(unittest.TestCase):
             # Using a random example for which we know, there's at least one goal configuration
             conf = self.get_random_config(self.rng, robot)
             q_init = self.get_random_config(self.rng, robot)
-            goal = robot.fk(conf)
+            goal = Frame("", robot.fk(conf), WORLD_FRAME)
             if robot.has_self_collision():
                 # Don't test ik in these cases - it might fail due to avoiding self collisions
                 continue
             n += 1  # Keep track of how many examples were really worked with
             robot.model.effortLimit = inf_limits  # Make it impossible to fail due to the torque limits
             robot.update_configuration(q_init)
-            conf, success = robot.ik_scipy(ToleratedPose(goal, scipy_tolerance), q_init=q_init,
-                                           ik_cost_function=translation_cost)
+            conf, success = robot.ik(ToleratedPose(goal, scipy_tolerance), q_init=q_init, ik_method='scipy',
+                                     ik_cost_function=translation_cost)
+            # Check that multiple runs produce different ik solutions
+            q_s = [robot.ik(ToleratedPose(goal, scipy_tolerance), ik_cost_function=translation_cost, ik_method='scipy')
+                   for _ in range(10)]
+            q_s = np.asarray([q for q, s in q_s if s])
+            dist = np.linalg.norm(q_s - q_s[0, :], axis=1)
+            self.assertTrue(np.any(dist > 1e-3))
             if success:
                 # Here, we only optimize for position, therefore the Cartesian XYZ tolerance
-                self.assertTrue(scipy_tolerance.valid(goal, robot.fk(conf)))
+                self.assertTrue(scipy_tolerance.valid(goal.in_world_coordinates(), robot.fk(conf)))
                 self.assertTrue(max(abs(conf)) < 2 * np.pi)  # IK result should be mapped to (-2pi, 2pi)
                 self.assertFalse(robot.has_self_collision(conf))
             else:
                 error_count['scipy'] += 1
 
             robot.update_configuration(q_init)  # Prevent using the scipy result as initial guess
-            conf, success = robot.ik_jacobian(ToleratedPose(goal, jacobian_tolerance))
+            conf, success = robot.ik(ToleratedPose(goal, jacobian_tolerance), ik_method='jacobian')
+            # Check that multiple runs produce different ik solutions
+            q_s = [robot.ik(ToleratedPose(goal, jacobian_tolerance), ik_method='jacobian') for _ in range(10)]
+            q_s = np.asarray([q for q, s in q_s if s])
+            dist = np.linalg.norm(q_s - q_s[0, :], axis=1)
+            self.assertTrue(np.any(dist > 1e-3))
             if success:
-                np_test.assert_array_almost_equal(goal.homogeneous, robot.fk(conf).homogeneous, decimal=2)
-                self.assertTrue(jacobian_tolerance.valid(goal, robot.fk(conf)))
+                np_test.assert_array_almost_equal(goal.in_world_coordinates().homogeneous, robot.fk(conf).homogeneous,
+                                                  decimal=2)
+                self.assertTrue(jacobian_tolerance.valid(goal.in_world_coordinates(), robot.fk(conf)))
                 self.assertTrue(max(abs(conf)) < 2 * np.pi)
                 self.assertFalse(robot.has_self_collision(conf))
             else:
@@ -238,18 +308,21 @@ class PinocchioRobotSetup(unittest.TestCase):
             # Test that masking joints in the ik works
             q_start = self.get_random_config(self.rng, robot)
             mask = np.array([random.random() > 0.5 for _ in range(len(conf))])
-            conf, success = robot.ik_jacobian(ToleratedPose(goal, jacobian_tolerance), q_init=q_start, joint_mask=mask)
+            conf, success = robot.ik(ToleratedPose(goal, jacobian_tolerance), q_init=q_start, joint_mask=mask,
+                                     ik_method='jacobian')
             np_test.assert_array_almost_equal(q_start[~mask], conf[~mask])
-            conf, success = robot.ik_scipy(ToleratedPose(goal, jacobian_tolerance), q_init=q_start, joint_mask=mask)
+            conf, success = robot.ik(ToleratedPose(goal, jacobian_tolerance), q_init=q_start,
+                                     ik_method='scipy', joint_mask=mask)
             np_test.assert_array_almost_equal(q_start[~mask], conf[~mask])
 
             # Test joint torque limits
             robot.model.effortLimit = zero_limits
-            conf, success = robot.ik_jacobian(ToleratedPose(goal, jacobian_tolerance), max_iter=50,
-                                              check_static_torques=True)
+            torque_constraint = Constraints.JointLimits(parts=('tau',))
+            conf, success = robot.ik(ToleratedPose(goal, jacobian_tolerance), max_iter=50, ik_method='jacobian',
+                                     outer_constraints=(torque_constraint,))
             self.assertFalse(success)
-            conf, success = robot.ik_scipy(ToleratedPose(goal, jacobian_tolerance), max_iter=50,
-                                           check_static_torques=True)
+            conf, success = robot.ik(ToleratedPose(goal, jacobian_tolerance), max_iter=50, ik_method='scipy',
+                                     outer_constraints=(torque_constraint,))
             self.assertFalse(success)
 
         for k, v in error_count.items():

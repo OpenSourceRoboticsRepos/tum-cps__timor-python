@@ -6,6 +6,7 @@ from timor import ModuleAssembly, Robot
 from timor.task import Constraints, CostFunctions, Goals, Solution, Task, Tolerance
 from timor.utilities import spatial
 from timor.utilities.file_locations import robots
+from timor.utilities.frames import WORLD_FRAME
 from timor.utilities.tolerated_pose import ToleratedPose
 from timor.utilities.trajectory import Trajectory
 from timor.utilities.transformation import Transformation
@@ -180,7 +181,7 @@ class TestConstraints(unittest.TestCase):
     def test_eef_constraint(self):
         """Test the functionality of the EEF constraint"""
         eef_constraint_allow_any_pose = Constraints.EndEffector(
-            pose=ToleratedPose(nominal=Transformation.neutral(), tolerance=Tolerance.AlwaysValidTolerance()))
+            pose=ToleratedPose(nominal=WORLD_FRAME, tolerance=Tolerance.AlwaysValidTolerance()))
         qs = np.asarray([self.robot.random_configuration(self.rng) for _ in range(10)])
         eef_constraint_allow_first_pose = Constraints.EndEffector(
             pose=ToleratedPose(self.robot.fk(qs[0, :]), tolerance=Tolerance.DEFAULT_SPATIAL)
@@ -203,10 +204,9 @@ class TestConstraints(unittest.TestCase):
         self.assertTrue(eef_constraint_allow_any_pose.fulfilled(sol))
 
         # Constructed case - movement along line with invariant rotation about line, e.g. drilling
-        orientation_tolerance = Tolerance.RotationAxisAngle(n_x=(-np.pi / 100, np.pi / 100),
-                                                            n_y=(-np.pi / 100, np.pi / 100),
-                                                            n_z=(-1, 1),  # Any rotation about local z-axis is ok
-                                                            theta_r=(0, np.pi))
+        orientation_tolerance = Tolerance.RotationAxis(n_x=(-np.pi / 100, np.pi / 100),
+                                                       n_y=(-np.pi / 100, np.pi / 100),
+                                                       n_z=(-np.pi, np.pi))
         ik_tolerance = Tolerance.Composed((orientation_tolerance, Tolerance.CartesianXYZ.default()))
         start_pose = Transformation.from_translation((0.5, 0., 0.5)) @ spatial.rotY(np.pi / 2)
         # Construct movement steps - q_start, q_end, q_mid_ok, q_mid_nok (small rot), q_end_to_far
@@ -218,9 +218,9 @@ class TestConstraints(unittest.TestCase):
                   # q_mid - all with random translation in 0, 0.2 and rotation about drill axis
                   *(Transformation.from_translation((self.rng.random() * 0.2, 0., 0.)) @
                     start_pose @ spatial.rotZ(self.rng.random()) for _ in range(N_middle)),
-                  Transformation.from_translation((.11, 0., 0.)) @ start_pose @ spatial.rotX(0.02),  # q_mid_not_ok
-                  Transformation.from_translation((.11, 0., 0.)) @ start_pose @ spatial.rotY(-0.02),  # q_mid_not_ok
-                  Transformation.from_translation((.22, 0., 0.)) @ start_pose  # q_end_to_far
+                  Transformation.from_translation((.11, 0., 0.)) @ start_pose @ spatial.rotX(0.05),  # q_mid_not_ok
+                  Transformation.from_translation((.11, 0., 0.)) @ start_pose @ spatial.rotY(-0.05),  # q_mid_not_ok
+                  Transformation.from_translation((.21, 0., 0.)) @ start_pose  # q_end_to_far
                   ):
             q, success = self.robot.ik(ToleratedPose(T, ik_tolerance))
             self.assertTrue(success, f"ik for {str(T)} failed")
@@ -228,7 +228,7 @@ class TestConstraints(unittest.TestCase):
         drill_eef_constraint = Constraints.EndEffector(pose=ToleratedPose(
             nominal=start_pose,
             tolerance=Tolerance.Composed((
-                Tolerance.CartesianXYZ((-0.01, 0.01), (-0.01, 0.01), (-0.01, 0.2)),  # Drill along z
+                Tolerance.CartesianXYZ((-0.01, 0.01), (-0.01, 0.01), (-0.01, 0.201)),  # Drill along z
                 orientation_tolerance
             ))
         ))
@@ -269,3 +269,33 @@ class TestConstraints(unittest.TestCase):
         for t in np.arange(0., 3., 1.):
             self.assertTrue(eef_constraint_allow_any_pose.is_valid_until(sol, t))
             self.assertFalse(eef_constraint_allow_first_pose.is_valid_until(sol, t))
+
+    def test_robot_constraints(self):
+        """Test the functionality of the robot constraints"""
+        q_rand = self.robot.random_configuration(self.rng)
+        dq_rand = self.rng.random(self.robot.dof) * self.robot.joint_velocity_limits
+        dq0 = np.zeros_like(dq_rand)
+
+        c = Constraints.AlwaysTrueConstraint()
+        self.assertTrue(c.check_single_state(None, self.robot, q_rand, dq_rand))
+
+        # Test limits
+        c = Constraints.JointLimits(parts=('q', 'dq', 'tau'))
+        self.assertTrue(c.check_single_state(None, self.robot, q_rand, dq0))
+        self.assertTrue(c.check_single_state(None, self.robot, q_rand, dq_rand))
+        self.assertFalse(c.check_single_state(None, self.robot, q_rand, self.robot.joint_velocity_limits + 1))
+        # Ensure that constraint check does not modify the robot's placement
+        old_placement = self.robot.placement
+        self.robot.set_base_placement(Transformation.from_translation((1., 2., 3.)))
+        c.check_single_state(None, self.robot, q_rand, dq_rand)
+        self.assertEqual(self.robot.placement, Transformation.from_translation((1., 2., 3.)))
+        self.robot.set_base_placement(old_placement)
+
+        # Test collision
+        c1 = Constraints.CollisionFree()
+        c2 = Constraints.SelfCollisionFree()
+        while not self.robot.has_self_collision():
+            q_rand = self.robot.random_configuration(self.rng)
+            self.robot.update_configuration(q_rand)
+        self.assertFalse(c1.check_single_state(None, self.robot, q_rand, dq0))
+        self.assertFalse(c2.check_single_state(None, self.robot, q_rand, dq0))

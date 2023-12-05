@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections import namedtuple, OrderedDict
+from collections import OrderedDict
 from collections.abc import MutableMapping
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, fields
@@ -8,20 +8,20 @@ import datetime
 import random
 import re
 import signal
-from typing import Any, Callable, Collection, Dict, Generator, Generic, Iterable, List, Optional, Tuple, Type, \
-    TypeVar, Union, get_type_hints
-
+from threading import Lock
+from typing import (Any, Callable, Collection, Dict, Generator, Generic, Iterable, List, Optional, Sequence, Tuple,
+                    Type, TypeVar, Union, get_type_hints)
 from hppfcl import hppfcl
 import numpy as np
 import pinocchio as pin
 
+from timor.utilities import configurations as timor_config
 from timor.utilities import errors as err
 from timor.utilities import logging
 from timor.utilities.schema import DEFAULT_DATE_FORMAT
 from timor.utilities.transformation import Transformation, TransformationLike
 
 T = TypeVar('T')
-IntermediateIkResult = namedtuple("IntermediateIkResult", ["q", "distance"])
 
 
 class EternalDict(dict):
@@ -45,6 +45,37 @@ class EternalDict(dict):
     update = _immutable
     pop = _immutable
     popitem = _immutable
+
+
+@dataclass
+class IntermediateIkResult:
+    """Holds data for the current best IK solution"""
+
+    q: np.ndarray
+    cost: float
+
+
+@dataclass
+class IKMeta:
+    """Holds data for IK solvers"""
+
+    dof: int  # The number of degrees of freedom of the robot, necessary to initialize meaningful defaults
+    max_iter: int = timor_config.IK_MAX_ITER
+    allow_random_restart: bool = True
+    intermediate_result: Optional[IntermediateIkResult] = None
+    joint_mask: Optional[Union[bool, Sequence[bool]]] = None  # Optionally mask joints for IK
+    task: Optional['Task.Task'] = None  # A task with obstacles to avoid  # noqa: F821
+
+    def __post_init__(self):
+        """
+        Maxes sure the data has the desired types and that all attributes have meaningful values.
+        """
+        if self.intermediate_result is None:
+            self.intermediate_result = IntermediateIkResult(np.zeros(self.dof), np.inf)
+        if self.joint_mask is None:
+            self.joint_mask = np.ones(self.dof, dtype=bool)
+        else:
+            self.joint_mask = np.asarray(self.joint_mask, dtype=bool)
 
 
 class Lazy(Generic[T]):
@@ -161,6 +192,29 @@ class LimitedSizeMap(MutableMapping):
     def reset(self):
         """Reset the cache"""
         self.store: OrderedDict = OrderedDict()
+
+
+class SingletonMeta(type):
+    """
+    This is a thread-safe implementation of Singleton (a class that can only have one instance exactly).
+
+    Code taken from https://refactoring.guru/design-patterns/singleton/python/example#example-1.
+    """
+
+    _instances = {}
+    _lock: Lock = Lock()
+
+    def __call__(cls, *args, **kwargs):
+        """
+        Possible changes to the value of the `__init__` argument do not affect the returned instance.
+        """
+        with cls._lock:
+            # The first thread to acquire the lock, reaches this conditional,
+            # goes inside and creates the Singleton instance.
+            if cls not in cls._instances:
+                instance = super().__call__(*args, **kwargs)
+                cls._instances[cls] = instance
+        return cls._instances[cls]
 
 
 class SingleSet(set):
@@ -488,14 +542,19 @@ def possibly_nest_as_list(value: any, tuple_ok: bool = True):
     return value
 
 
-def randomly(seq: Collection) -> Iterable:
+def randomly(col: Collection, rng: Optional[np.random.Generator] = None) -> Iterable:
     """
-    Returns a random iterator over seq.
+    Returns a random iterator over col.
 
     :source: https://stackoverflow.com/questions/9252373/random-iteration-in-python
+    :param col: A collection to iterate over
+    :param rng: A random number generator to use. If None, the python builtin random module is used.
     """
-    shuffled = list(seq)
-    random.shuffle(shuffled)
+    shuffled = list(col)
+    if rng is None:
+        random.shuffle(shuffled)
+    else:
+        rng.shuffle(shuffled)
     return iter(shuffled)
 
 
@@ -525,20 +584,3 @@ def timeout(timeout_s: int, logging_callback: Optional[Callable[[Exception], Non
             logging_callback(exe)
     finally:
         signal.alarm(0)
-
-
-def uniform_collision_geometry(geometry: Union[hppfcl.CollisionObject, pin.pinocchio_pywrap.GeometryObject]) -> \
-        Tuple[hppfcl.CollisionObject, Union[hppfcl.Transform3f, pin.SE3]]:
-    """
-    Takes either a hppfcl collision object or a pin geometry object and returns the according geometry + transform.
-
-    This is needed if hppfcl collide() should be used on a combination of hhpfcl native and pin native collision
-    geometries.
-
-    :return: A tuple of (geometry, transform) to feed in collide()
-    """
-    if isinstance(geometry, hppfcl.CollisionObject):
-        return geometry.collisionGeometry(), geometry.getTransform()
-    elif isinstance(geometry, pin.pinocchio_pywrap.GeometryObject):
-        return geometry.geometry, geometry.placement
-    raise ValueError("Unknown Geometry Type: {}".format(type(geometry)))

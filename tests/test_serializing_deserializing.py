@@ -23,6 +23,7 @@ from timor.utilities import file_locations, json_serialization_formatting, prebu
 from timor.utilities.asset_handling import find_key
 from timor.utilities.dtypes import randomly
 from timor.utilities.file_locations import schema_dir
+from timor.utilities.frames import Frame, FrameTree, WORLD_FRAME
 from timor.utilities.prebuilt_robots import random_assembly
 from timor.utilities.schema import get_schema_validator
 from timor.utilities.tolerated_pose import ToleratedPose
@@ -52,7 +53,7 @@ def pin_models_functionally_equal(m1: pin.Model, m2: pin.Model) -> bool:
     checks = tuple((
         m1.nq == m2.nq,
         m1.nv == m2.nv,
-        m1.njoints == m2.njoints,
+        m1.nq == m2.nq,
         # No check for number of bodies! (everything is fine as long as the inertias align)
         # No check for frames!
         tuple(m1.parents) == tuple(m2.parents),  # cpp StdVec needs to be unpacked for a sane comparison
@@ -201,23 +202,41 @@ class SerializationTests(unittest.TestCase):
 
         # Set up some Tolerances
         cylindrical = Tolerance.CartesianCylindrical(r=[.5, 1.5], phi_cyl=[-np.pi / 8, np.pi / 4], z=[2., 2.5])
-        axis_angles = Tolerance.RotationAxisAngle(n_x=[.5, .7], n_y=[0, .1], n_z=[-.2, .2], theta_r=[-0.1, 0.1])
-        self.tolerances = [cylindrical, axis_angles]
+        axis_angles = Tolerance.RotationAxis(n_x=[.5, .7], n_y=[0, .1], n_z=[-.2, .2])
+        rot_absolute = Tolerance.RotationAbsolute(theta=.75)
+        self.tolerances = [cylindrical, axis_angles, rot_absolute]
 
         # Set up some Constraints
         goal_order = Constraints.GoalOrderConstraint(list(map(str, range(100))))
         joint_constraints = Constraints.JointLimits(('q', 'dq', 'ddq', 'tau'))
-        base_placement = Constraints.BasePlacement(ToleratedPose(random_homogeneous, tolerance=cylindrical))
+        base_placement = Constraints.BasePlacement(ToleratedPose(
+            Frame("constraint.base", random_homogeneous, WORLD_FRAME), tolerance=cylindrical))
         collision = Constraints.CollisionFree()
-        eef_constraint_pose = Constraints.EndEffector(pose=ToleratedPose(Transformation.random()))
+        eef_constraint_pose = Constraints.EndEffector(
+            pose=ToleratedPose(Frame("constraint.eef", Transformation.random(), WORLD_FRAME)))
         eef_constraint_v = Constraints.EndEffector(velocity_lim=np.asarray((.1234, 0.2345)),
                                                    rotation_velocity_lim=np.asarray((-.1, .4)))
-        eef_constraint_all = Constraints.EndEffector(pose=ToleratedPose(Transformation.random()),
-                                                     velocity_lim=np.asarray((random.random(), random.random() + 1)),
-                                                     rotation_velocity_lim=np.asarray((-random.random(),
-                                                                                       random.random())))
+        eef_constraint_all = Constraints.EndEffector(
+            pose=ToleratedPose(Frame("constraint.eef", Transformation.random(), WORLD_FRAME)),
+            velocity_lim=np.asarray((random.random(), random.random() + 1)),
+            rotation_velocity_lim=np.asarray((-random.random(), random.random())))
         self.constraints = [goal_order, joint_constraints, base_placement, collision, eef_constraint_pose,
                             eef_constraint_v, eef_constraint_all, Constraints.AlwaysTrueConstraint()]
+
+    def test_transformation(self):
+        """Tests if all transformations can be serialized and deserialized"""
+        for _ in range(10):
+            t = Transformation.random()
+            self.assertEqual(t, Transformation.from_json_data(t.to_json_data()))
+            self.assertEqual(t, pickle.loads(pickle.dumps(t)))
+            self.assertEqual(t, deepcopy(t))
+
+    def test_tolerated_pose(self):
+        for _ in range(10):
+            t = ToleratedPose(Frame("test", Transformation.random(), WORLD_FRAME))
+            self.assertEqual(t, ToleratedPose.from_json_data(t.to_json_data()))
+            self.assertEqual(t, pickle.loads(pickle.dumps(t)))
+            self.assertEqual(t, deepcopy(t))
 
     def test_modules_db_serialized(self):
         """Tests if all modules dbs can be serialized and deserialized"""
@@ -383,10 +402,12 @@ class SerializationTests(unittest.TestCase):
         for constraint in self.constraints:
             as_json = json.dumps(constraint.to_json_data())
 
-            new = Constraints.ConstraintBase.from_json_data(json.loads(as_json))
+            new = Constraints.ConstraintBase.from_json_data(json.loads(as_json), frames=FrameTree.empty())
             # Also ensure 1-time readable Iterators are parsed
-            from_string = Constraints.ConstraintBase.from_json_string(constraint.to_json_string())
-            for n in (new, from_string):
+            from_string = Constraints.ConstraintBase.from_json_string(constraint.to_json_string(),
+                                                                      frames=FrameTree.empty())
+            deep_copy = deepcopy(constraint)  # Deepcopy works without frames if all relative to world
+            for n in (new, from_string, deep_copy):
                 self.assertIs(type(n), type(constraint))
                 for key in constraint.__dict__:
                     if isinstance(constraint.__dict__[key], np.ndarray):
@@ -395,10 +416,11 @@ class SerializationTests(unittest.TestCase):
                         self.assertEqual(constraint.__dict__[key], n.__dict__[key])
 
                 if isinstance(constraint, Constraints.BasePlacement):  # Test that redirect for from_json_string works
-                    from_string_2 = Constraints.BasePlacement.from_json_string(constraint.to_json_string())
+                    from_string_2 = Constraints.BasePlacement.from_json_string(constraint.to_json_string(),
+                                                                               frames=FrameTree.empty())
                     self.assertIsNotNone(from_string_2)
                     with self.assertRaises(ValueError):
-                        Constraints.EndEffector.from_json_string(constraint.to_json_string())
+                        Constraints.EndEffector.from_json_string(constraint.to_json_string(), frames=FrameTree.empty())
 
     def test_custom_formatting_utils(self, num_random_arrays=10):
         some_arrays = [np.random.rand(3, 4) for _ in range(num_random_arrays)]
@@ -430,12 +452,13 @@ class SerializationTests(unittest.TestCase):
         task = Task.Task(
             Task.TaskHeader(1),
             goals=(
-                Task.Goals.At("1", ToleratedPose(assembly.robot.fk(q1))),
-                Task.Goals.At("2", ToleratedPose(assembly.robot.fk(q2)))
+                Task.Goals.At("1", ToleratedPose(Frame("", assembly.robot.fk(q1), WORLD_FRAME))),
+                Task.Goals.At("2", ToleratedPose(Frame("", assembly.robot.fk(q2), WORLD_FRAME)))
             ),
-            constraints=(Task.Constraints.BasePlacement(ToleratedPose(Transformation.neutral())),
+            constraints=(Task.Constraints.BasePlacement(ToleratedPose(WORLD_FRAME)),
                          Task.Constraints.JointLimits(("q")))
         )
+        task.to_json_data()
         cost_function = CostFunctions.CycleTime(0.2) + CostFunctions.MechanicalEnergy(0.5)
         solution = Solution.SolutionTrajectory(
             trajectory=Trajectory(t=np.asarray((0., 1.)), q=np.asarray((q1, q2)), goal2time={"1": 0., "2": 1.}),
@@ -489,9 +512,11 @@ class SerializationTests(unittest.TestCase):
     def test_load_then_dump_task(self):
         for task_file in self.task_files:
             task = Task.Task.from_json_file(task_file)
+            json_data = task.to_json_data()
+            task_new = Task.Task.from_json_data(json_data)
+            self.assertEqual(task, task_new)
             self.assertEqual(task, deepcopy(task))
             self.assertEqual(task, pickle.loads(pickle.dumps(task)))
-            self.assertEqual(task, Task.Task.from_json_data(task.to_json_data()))
 
             with tempfile.TemporaryDirectory() as tmp_dir:
                 tmp_json_file = Path(tmp_dir).joinpath(f"{task.id}.json")

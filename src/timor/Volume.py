@@ -111,9 +111,8 @@ class SphereVolume(Volume):
         r"""
         The basic building block of a spherical volume.
 
-        :param limits: Defined by :math:(r, \theta, \phi) with shape (3,2) according to ISO 80000-2:2019 representation,
-                       where, :math:`\theta` is in the range of :math:`(0, \pi).`
-                       :math:`\phi` is in the range of :math:`(-\pi, \pi).`
+        :param limits: Defined by :math:(r, \theta, \phi)` with shape (3,2) according to ISO 80000-2:2019 representation
+            where, :math:`\theta` is in the range of :math:`(0, \pi).` :math:`\phi` is in :math:`(-\pi, \pi).`
         :param offset: Transformation offset of the volume, inherited from super class
         """
         super().__init__(limits, offset)
