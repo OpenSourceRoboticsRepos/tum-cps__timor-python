@@ -16,9 +16,9 @@ from timor.utilities.jsonable import JSONable_mixin
 _TransformationConvertable = Union[
     List[Union[List[float], Tuple[float, float, float, float]]],
     Tuple[Union[List[float], Tuple[float, float, float, float]],
-          Union[List[float], Tuple[float, float, float, float]],
-          Union[List[float], Tuple[float, float, float, float]],
-          Union[List[float], Tuple[float, float, float, float]]],
+    Union[List[float], Tuple[float, float, float, float]],
+    Union[List[float], Tuple[float, float, float, float]],
+    Union[List[float], Tuple[float, float, float, float]]],
     np.ndarray,
     List[np.ndarray],
     Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray],
@@ -141,8 +141,92 @@ class Projection:
         return np.concatenate((self.matrix_to_rotation_6d, self.cartesian))
 
     @property
-    def matrix_to_rotation_5d(self) -> np.ndarray:
-        pass
+    def transformation_to_5d(self) -> np.ndarray:
+        """
+        Converts rotation matrices to 5D rotation representation
+
+        :Returns:
+            6D rotation representation, of size (6, )
+
+            [1] Zhou, Y., Barnes, C., Lu, J., Yang, J., & Li, H.
+            On the Continuity of Rotation Representations in Neural Networks.
+            IEEE Conference on Computer Vision and Pattern Recognition, 2019.
+            Retrieved from https://arxiv.org/abs/1812.07035
+        """
+        # retrieve the 6d rotation
+        r6 = np.copy(self.transformation[:3, :2].reshape(-1, order='F'))
+        # normalize
+        if np.linalg.norm(r6) == 0:
+            r6 = np.full_like(r6, 0.00001)
+        r6 = r6 / np.linalg.norm(r6)
+        # linear project 6D -> 5D
+        r5 = r6[1:] / (1 - r6[0])
+        return r5
+
+    @property
+    def rotation_5d_translation_vector(self) -> np.ndarray:
+        """
+        Stacks the translation and 6D-rotation_representation parameters of a transformation in a (6,)-shaped vector.
+
+        :returns: A vector :math:`(6D representation of rotation, x, y, z)`, where the first six elements are the
+        rotation (in 6D representation) of the transformation and the last three elements are the translation of
+        the transformation.
+        """
+        return np.concatenate((self.transformation_to_5d, self.cartesian))
+
+    @property
+    def transformation_to_quaternion(self) -> np.ndarray:
+        """
+        Extracts the rotation matrix from the Transformation and returns corresponding unit quaternion.
+
+        Input:
+        - Transformation
+        Returns:
+        - q (numpy.ndarray): A unit quaternion [w, x, y, z].
+        """
+        r = np.copy(self.transformation[:3, :3])
+        # Make sure the matrix is a valid rotation matrix
+        if not np.allclose(np.dot(r, r.T), np.eye(3)) or not np.allclose(np.linalg.det(r), 1.0):
+            raise ValueError("The input matrix must be a valid rotation matrix.")
+        rot = Rotation.from_matrix(r)
+        q = rot.as_quat(canonical=True)
+        return q
+
+    @property
+    def transformation_to_10d(self):
+        """
+        Extracts the rotation matrix from the Transformation and maps it to 10D rotation representation vector.
+
+        Input:
+            - Transformation
+        Returns:
+            - 10d rotation representation vector of size (10,).
+        """
+        # 1. Step: Extract rotation from Transformation and map to quaternion
+        q = self.transformation_to_quaternion
+        # 2. Step: transform quaternion into 4x4 A matrix
+        A = np.eye(4, 4) - np.outer(q.T, q)
+        # check matrix properties
+        if A.ndim != 2:
+            raise ValueError("Input must be a 2-dimensional matrix.")
+        if A.shape[0] != A.shape[1]:
+            raise ValueError("Input matrix must be square.")
+        if not np.allclose(A, A.T, atol=1e-8):
+            raise ValueError("Input matrix must be symmetric.")
+
+        idx = np.triu_indices(A.shape[0])
+        r10 = A[idx]
+        return r10
+
+    @property
+    def rotation_10d_translation_vector(self) -> np.ndarray:
+        """
+        Stacks the translation and 10d-rotation_representation parameters of a transformation in a (13,)-shaped vector.
+
+        returns: A vector `(10D representation of rotation, x, y, z)`, where the first 10 elements are the
+        rotation of the transformation and the last three elements are the translation of the transformation.
+        """
+        return np.concatenate((self.transformation_to_10d, self.cartesian))
 
 
 class Transformation(JSONable_mixin):
@@ -312,7 +396,64 @@ class Transformation(JSONable_mixin):
 
     @classmethod
     def rotation_5d_to_matrix(cls, r5: np.ndarray) -> np.ndarray:
-        pass
+        """
+        Converts 5D rotation representation by Zhou et al. [1] to rotation matrix
+
+        Returns:
+            rotation matrices of size (3, 3)
+
+            [1] Zhou, Y., Barnes, C., Lu, J., Yang, J., & Li, H.
+            On the Continuity of Rotation Representations in Neural Networks.
+            IEEE Conference on Computer Vision and Pattern Recognition, 2019.
+            Retrieved from https://arxiv.org/abs/1812.07035
+        """
+        # unproject 5D -> 6D
+        norm = np.linalg.norm(r5)
+        r6 = np.empty(r5.shape[0] + 1)
+        r6[0] = 0.5 * (norm ** 2 - 1)
+        r6[1:] = r5
+        if np.linalg.norm(r6) == 0:
+            r6 = np.full_like(r6, 0.00001)
+        r6 = (1 / np.linalg.norm(r6)) * r6
+        # apply rotation_6d_to_matrix and return
+        return cls.rotation_6d_to_matrix(r6)
+
+    @classmethod
+    def quaternion_to_rotation_matrix(cls, q: np.ndarray) -> np.ndarray:
+        """Convert a unit quaternion into a rotation matrix.
+
+            Args:
+            - q (numpy.ndarray): A unit quaternion in the form [w, x, y, z].
+            Returns:
+            - R (numpy.ndarray): A 3x3 rotation matrix.
+            """
+        rot = Rotation.from_quat(q)
+        r = rot.as_matrix()
+        return r
+
+    @classmethod
+    def rotation_10d_to_matrix(cls, r10: np.ndarray) -> np.ndarray:
+        """Maps a 10d rotation vector to a rotation matrix.
+
+            Args:
+            - 10d (numpy.ndarray): A 10d rotation vector of size (10,).
+            Returns:
+            - R (numpy.ndarray): A 3x3 rotation matrix.
+         """
+        # 1. covert 10d vector to 4x4 sym. Matrix A
+        A = np.zeros((4, 4))
+        A[np.triu_indices(4)] = r10
+        i_lower = np.tril_indices(4, -1)
+        A[i_lower] = A.T[i_lower]
+
+        # 2. convert A to quaternion by extracting the smallest eigenvector
+        _, q = np.linalg.eigh(A)
+        q = q[:, 0]
+
+        # 3. convert quaternions to rotation matrix
+        r = cls.quaternion_to_rotation_matrix(q)
+
+        return r
 
     @classmethod
     def neutral(cls) -> Transformation:
