@@ -132,7 +132,7 @@ class Projection:
     @property
     def rotation_6d_translation_vector(self) -> np.ndarray:
         """
-        Stacks the translation and 6D-rotation_representation parameters of a transformation in a (6,)-shaped vector.
+        Stacks the translation and 6D-rotation_representation parameters of a transformation in a (9,)-shaped vector.
 
         :returns: A vector :math:`(6D representation of rotation, x, y, z)`, where the first six elements are the
         rotation (in 6D representation) of the transformation and the last three elements are the translation of
@@ -146,7 +146,7 @@ class Projection:
         Converts rotation matrices to 5D rotation representation
 
         :Returns:
-            6D rotation representation, of size (6, )
+            5D rotation representation, of size (5, )
 
             [1] Zhou, Y., Barnes, C., Lu, J., Yang, J., & Li, H.
             On the Continuity of Rotation Representations in Neural Networks.
@@ -166,10 +166,10 @@ class Projection:
     @property
     def rotation_5d_translation_vector(self) -> np.ndarray:
         """
-        Stacks the translation and 6D-rotation_representation parameters of a transformation in a (6,)-shaped vector.
+        Stacks the translation and 5D-rotation_representation parameters of a transformation in a (8,)-shaped vector.
 
-        :returns: A vector :math:`(6D representation of rotation, x, y, z)`, where the first six elements are the
-        rotation (in 6D representation) of the transformation and the last three elements are the translation of
+        :returns: A vector :math:`(5D representation of rotation, x, y, z)`, where the first six elements are the
+        rotation (in 5D representation) of the transformation and the last three elements are the translation of
         the transformation.
         """
         return np.concatenate((self.transformation_to_5d, self.cartesian))
