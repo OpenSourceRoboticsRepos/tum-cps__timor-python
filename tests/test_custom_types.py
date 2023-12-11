@@ -7,8 +7,8 @@ import unittest
 
 import numpy as np
 
-from timor.utilities.dtypes import (DictLexicographic, EternalDict, Lexicographic, LimitedSizeMap, SingletonMeta,
-                                    SingleSet, TypedHeader, timeout)
+from timor.utilities.dtypes import (Comparable, DictLexicographic, EternalDict, Lexicographic, LimitedSizeMap,
+                                    SingletonMeta, SingleSet, TypedHeader, timeout)
 import timor.utilities.errors as err
 
 
@@ -36,28 +36,40 @@ class CustomTypeUnitTests(unittest.TestCase):
             del d[2]
 
     def test_LexicographicValues(self):
+        self.assertIsInstance(1, Comparable)
+        self.assertIsInstance(1.0, Comparable)
+        self.assertIsInstance((1, 2, 3), Comparable)
+        self.assertIsInstance({'key': 'value'}, Comparable)
+
         x = Lexicographic(1, 2, 3)
         y = Lexicographic(1, 2, 4)
         z = Lexicographic(5, 1, 1)
 
-        nest_1 = Lexicographic(x, y, z)
-        nest_2 = Lexicographic(x, z, y)
+        self.assertIsInstance(x, Comparable)
+        self.assertIsInstance(y, Comparable)
+        self.assertIsInstance(z, Comparable)
+
+        for smaller, larger in itertools.combinations_with_replacement((x, y, z), 2):
+            if smaller == larger:
+                self.assertEqual(smaller, larger)
+                self.assertLessEqual(smaller, larger)
+                self.assertGreaterEqual(smaller, larger)
+            else:
+                self.assertLess(smaller, larger)
+                self.assertGreater(larger, smaller)
+                self.assertNotEqual(smaller, larger)
 
         a = Lexicographic(1, 2, 3, 4, 5)
-
-        for smaller, larger in itertools.combinations((x, y, z), 2):
-            self.assertLess(smaller, larger)
-            self.assertLessEqual(smaller, larger)
-            self.assertGreater(larger, smaller)
-            self.assertGreaterEqual(larger, smaller)
-            self.assertNotEqual(smaller, larger)
-            self.assertEqual(smaller, smaller)
-
         with self.assertRaises(ValueError):
             _ = x < a
 
+        nest_1 = Lexicographic(x, y, z)
+        nest_2 = Lexicographic(x, z, y)
         self.assertLess(nest_1, nest_2)
         self.assertEqual(nest_1, nest_1)
+
+        with self.assertRaises(TypeError):
+            _ = x < nest_1
 
         BMW = DictLexicographic({'speed': 220, 'safety_score': 0.9, 'CO2_score': 2})
         Tesla = DictLexicographic({'speed': 250, 'safety_score': 0.4, 'CO2_score': 5})

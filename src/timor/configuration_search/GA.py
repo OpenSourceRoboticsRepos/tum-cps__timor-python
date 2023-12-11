@@ -85,7 +85,7 @@ class GA:
                                   'num_parents_mating': 5,
                                   'keep_parents': 4,
                                   'keep_elitism': 5,
-                                  'sp': 2.0,  # The selection pressure should be within [1.0, 2.0]
+                                  'selection_pressure': 2.0,  # It's used by rank_based_selection which is within [1, 2]
                                   }
 
     def __init__(self,
@@ -104,6 +104,7 @@ class GA:
             modules with more or less connectors, this method will raise an error.
 
         :param custom_hp: A dictionary of custom hyperparameters that will be used instead of the default ones.
+            For more hyperparameters see reference: https://pygad.readthedocs.io/en/latest/pygad.html#pygad-ga-class.
         :param mutation_weights: Maps a module ID or the `EMPTY` ID to a weight that determines how likely it is to be
             chosen as a replacement during mutation. If None, all modules have the same weight.
         :param rng: A numpy random number generator. If None, a new one will be created.
@@ -174,7 +175,7 @@ class GA:
         self._last_ga_instance: Optional[pygad.GA] = None
 
         # Select the parent selection function based on the selection type.
-        self.sp = self.hp['sp']
+        self.sp = self.hp['selection_pressure']
 
     def check_individual(self, individual: np.ndarray) -> bool:
         """
@@ -333,7 +334,9 @@ class GA:
         :param progress_unit: The metric to be used for tracking performance metrics, e.g. for logging or wandb.
         :param steps_at_start: The value of the progress unit at the first generation. This is useful if you want
             to continue a run that was interrupted or if multiple runs should be tracked "as one".
-        :param selection_type: The type of parent selection to be used.
+        :param selection_type: The type of parent selection to be used. The options defined in pyGAD include 'sss',
+            'rws', 'sus', 'rank', 'tournament', 'random'. Notice that use a customized rank-based selection function can
+            be beneficial for diversity in the population and avoiding premature convergence to suboptimal solutions.
         :param ga_kwargs: Additional keyword arguments to be passed to the pygad.GA class that do not qualify as
             hyperparameters (so anything that should not be logged as a hyperparameter, e.g., callbacks).
         """
@@ -342,7 +345,7 @@ class GA:
             hp = {}
         run_hp = deepcopy(self.hp)
         run_hp.update(hp)
-        self.sp = run_hp.pop('sp')
+        self.sp = run_hp.pop('selection_pressure')
 
         ga_kwargs.setdefault('save_best_solutions', True)
         ga_kwargs.setdefault('save_solutions', False)
@@ -363,7 +366,7 @@ class GA:
             gene_space.append([self.id2num[_id] for _id in self.joint_ids + self.link_ids])
         gene_space.append([self.id2num[_id] for _id in self.eef_ids])
 
-        def fitness_return_type_checker(fitness_func):
+        def ensure_callback_return_type(fitness_func):
             """
             A decorator function that checks and validates the return type of the provided fitness function.
 
@@ -390,7 +393,7 @@ class GA:
                 return result
             return wrapper
 
-        @fitness_return_type_checker
+        @ensure_callback_return_type
         def fitness(_ga: pygad.GA, individual: List[int], individual_idx: int) -> float:
             """Fitness function for the genetic algorithm."""
             individual = tuple(individual)
@@ -474,8 +477,6 @@ class GA:
 
         on_generation = self._chain_callbacks(ga_kwargs.pop('on_generation', None), on_generation_cbs)
 
-        # Using a customized rank-based selection function can be beneficial for maintaining diversity in the population
-        # and avoiding premature convergence to suboptimal solutions.
         if selection_type == 'rank':
             selection_type = self.rank_based_selection
 
@@ -560,7 +561,13 @@ class GA:
         """
         Selects the parents using a rank-based selection process.
 
-        :source: https://en.wikipedia.org/wiki/Selection_(genetic_algorithm)
+        :source: https://en.wikipedia.org/wiki/Selection_(genetic_algorithm). The original paper for linear ranking:
+            - Baker, James E. (1985), Grefenstette, John J. (ed.), "Adaptive Selection Methods for Genetic Algorithms",
+            Conf. Proc. of the 1st Int. Conf. on Genetic Algorithms and Their Applications (ICGA),
+            Hillsdale, New. Jersey: L. Erlbaum Associates, pp. 101–111, ISBN 0-8058-0426-9
+            - Baker, James E. (1987), Grefenstette, John J. (ed.), "Reducing Bias and Inefficiency in the Selection
+            Algorithm", Conf. Proc. of the 2nd Int. Conf. on Genetic Algorithms and Their Applications (ICGA),
+            Hillsdale, New. Jersey: L. Erlbaum Associates, pp. 14–21, ISBN 0-8058-0158-8
         :param fitness: A list of fitness values of the current population. Its shape is 1D array with length equal to
         the number of individuals, while each element is a 'Lexicographic' object encompassing multiple values.
         :param num_parents: The number of parents to select.
@@ -569,17 +576,15 @@ class GA:
         Note that the number of selected parents is equal to num_parents. 2. The indices of the selected parents inside
         the population. It is a 1D list with length equal to the number of selected parents.
         """
+        assert all(isinstance(f, Lexicographic) for f in fitness), "All fitness values must be Lexicographic instances."
+
         n = len(fitness)
         fitness_ranks = np.argsort(np.argsort(fitness)) + 1
-        parents = np.empty((num_parents, ga_instance.population.shape[1]))
 
         selection_prob = [(1 / n) * (self.sp - ((2 * self.sp - 2) * (rank - 1) / (n - 1))) for rank in fitness_ranks]
         selected_parents_indices = np.random.choice(range(n), size=num_parents, replace=False, p=selection_prob)
 
-        # i: current index in the selected_parents_indices
-        # idx: actual value, pointing to a specific individual in ga_instance.population
-        for i, idx in enumerate(selected_parents_indices):
-            parents[i, :] = ga_instance.population[idx, :].copy()
+        parents = np.array([ga_instance.population[idx, :].copy() for idx in selected_parents_indices])
         return parents, selected_parents_indices
 
     @staticmethod

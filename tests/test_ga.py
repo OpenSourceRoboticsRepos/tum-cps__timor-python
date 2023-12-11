@@ -1,3 +1,4 @@
+from typing import Union
 import unittest
 
 import numpy as np
@@ -191,7 +192,7 @@ class TestGAProperties(unittest.TestCase):
             """Just a dummy function"""
             return Lexicographic(1, 1)
 
-        def lexico_to_scalar(lexi_object):
+        def lexico_to_scalar(lexi_object: Union[Lexicographic, np.ndarray]):
             """Converts a lexicographic object to a scalar"""
             return np.array([obj.values[0] for obj in lexi_object])
 

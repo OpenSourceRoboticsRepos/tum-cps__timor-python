@@ -215,24 +215,40 @@ class DictLexicographic:
     """A dictionary-based version of Lexicographic values."""
 
     def __init__(self, values: Dict[str, Comparable]):
-        """Set up the order in which elements are compared and create the according lexicographic object"""
+        """
+        Initialize the DictLexicographic with a dictionary of values.
+
+        The comparison order is not set here but is provided in the comparison methods.
+        """
         self.values = values
 
-    def less_than(self, other, order: Collection[str]) -> bool:
-        """Compare two dictionaries lexicographically"""
+    def less_than(self, other: DictLexicographic, order: Collection[str]) -> bool:
+        """Compare two dictionaries lexicographically based on a specific key order."""
         for key in order:
+            if key not in self.values or key not in other.values:
+                raise KeyError(f"Key '{key}' not found in both dictionaries")
             if self.values[key] < other.values[key]:
                 return True
             elif self.values[key] > other.values[key]:
                 return False
         return False
 
-    def equal_to(self, other, order: Collection[str]) -> bool:
-        """Compare two dictionaries lexicographically"""
+    def equal_to(self, other: DictLexicographic, order: Collection[str]) -> bool:
+        """Check if two dictionaries are equal lexicographically based on a specific key order."""
         for key in order:
+            if key not in self.values or key not in other.values:
+                raise KeyError(f"Key '{key}' not found in both dictionaries")
             if self.values[key] != other.values[key]:
                 return False
         return True
+
+    def ordered(self, order: Collection[str]) -> Lexicographic:
+        """Cast the dictionary to a Lexicographic object based on a specific key order."""
+        values = [self.values[key] for key in order if key in self.values]
+        if len(values) != len(order):
+            missing_keys = set(order) - self.values.keys()
+            raise KeyError(f"Missing keys for ordered casting: {missing_keys}")
+        return Lexicographic(tuple(values))
 
 
 class LimitedSizeMap(MutableMapping):
