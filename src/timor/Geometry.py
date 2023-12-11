@@ -568,7 +568,7 @@ class Mesh(Geometry):
         return geom
 
     @property
-    def volume(self) -> float:
+    def measure_volume(self) -> float:
         """
         Returns the volume of the mesh.
 
@@ -687,9 +687,9 @@ class ComposedGeometry(Geometry):
         raise NotImplementedError("ComposedGeometries cannot be visualized.")
 
     @property
-    def volume(self) -> float:
-        """The volume of a composed geometry is the sum of the volumes of the composing geometries."""
-        return sum(g.volume for g in self.composing_geometries)
+    def measure_volume(self) -> float:
+        """The scalar volume of a composed geometry is the sum of the volumes of the composing geometries."""
+        return sum(g.measure_volume for g in self.composing_geometries)
 
     def __eq__(self, other):
         """Equality is defined as having the same composing geometries."""
@@ -760,7 +760,7 @@ class EmptyGeometry(Geometry):
         raise NotImplementedError()
 
     @property
-    def volume(self) -> float:
+    def measure_volume(self) -> float:
         """No Geometry, no volume."""
         return 0.0
 
