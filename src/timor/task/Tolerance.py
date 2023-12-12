@@ -367,9 +367,11 @@ class Spatial(ToleranceBase, abc.ABC):
     def valid(self, desired: TransformationLike, real: TransformationLike) -> bool:
         """Public interface, makes sure child classes only work on (3,) shaped points"""
         desired, real = map(Transformation, (desired, real))
-        return (self.enclosing_volume(self.stacked,
-                                      self._frame.rotate_to_this_frame(desired, WORLD_FRAME))
-                .contains(self._frame.rotate_to_this_frame(real, WORLD_FRAME)))
+        delta = desired.inv @ real
+        delta_in_frame = self._frame.rotate_to_this_frame(delta, desired)
+        diff = self._projection(delta_in_frame).round(16)  # Rounding tries to prevent precision errors close to 0
+        return (all(self.stacked[:, 0] - self._rounding_error <= diff)
+                and all(self.stacked[:, 1] + self._rounding_error >= diff))
 
     def _add_same(self, other: Spatial) -> Union[Spatial, Composed]:
         """Combine two pose tolerances"""
@@ -454,6 +456,13 @@ class Cartesian(Spatial, abc.ABC):
     def stacked(self) -> np.ndarray:
         """The tolerances stacked in a 3x2 array"""
         return np.vstack([self._a, self._b, self._c])
+
+    def valid(self, desired: TransformationLike, real: TransformationLike) -> bool:
+        """For cartesian tolerance, we can check if the tolerance is within the enclosing Volume"""
+        desired, real = map(Transformation, (desired, real))
+        return (self.enclosing_volume(self.stacked,
+                                      self._frame.rotate_to_this_frame(desired, WORLD_FRAME))
+                .contains(self._frame.rotate_to_this_frame(real, WORLD_FRAME)))
 
 
 class CartesianXYZ(Cartesian):
