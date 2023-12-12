@@ -461,8 +461,8 @@ class Cartesian(Spatial, abc.ABC):
         """For cartesian tolerance, we can check if the tolerance is within the enclosing Volume"""
         desired, real = map(Transformation, (desired, real))
         return (self.enclosing_volume(self.stacked,
-                                      self._frame.rotate_to_this_frame(desired, WORLD_FRAME))
-                .contains(self._frame.rotate_to_this_frame(real, WORLD_FRAME)))
+                                      self._frame.rotate_to_this_frame(Transformation.neutral(), WORLD_FRAME))
+                .contains(self._frame.rotate_to_this_frame(desired.inv @ real, desired)))
 
 
 class CartesianXYZ(Cartesian):
