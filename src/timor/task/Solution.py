@@ -382,26 +382,28 @@ class SolutionTrajectory(SolutionBase):
         :return: A new SolutionTrajectory instance.
         """
 
-        header = SolutionHeader(taskID=json_data["taskID"], date=json_data["date"])
-        # with or without assets
-        # task = Task.Task.from_json_file(test_data.joinpath(os.path.join("tasks", json_data["taskID"]) + '.json'),
-        # test_data.joinpath('tasks/assets/'))
-        task = Task.Task.from_json_file(test_data.joinpath(os.path.join("tasks", json_data["taskID"]) + '.json'),
-        test_data.joinpath('tasks/'))
-        assembly = ModuleAssembly.from_json_data(json_data)
-        cost_function = CostFunctions.CostFunctionBase.from_descriptor(json_data["costFunction"])
-        base_pose = Transformation.from_json_data(json_data["basePose"][0])
-        trajectory = Trajectory.from_json_data(json_data["trajectory"])
+        """Factory method to load a class instance from a dictionary."""
+        _header = fuzzy_dict_key_matching(json_data, desired_only=SolutionHeader.fields())
+        header = SolutionHeader(**_header)
+        try:
+            sol_task = Task.Task.from_json_file(test_data.joinpath(os.path.join("tasks",
+                                                                                json_data["taskID"]) + '.json'),
+                                                test_data.joinpath('tasks/'))
+        except KeyError:
+            raise KeyError(f"Got solution for task {header.ID}, but there is no such task.")
 
-        # Create and return a new SolutionTrajectory instance
-        return cls(
-            trajectory=trajectory,
-            header=header,
-            task=task,
-            assembly=assembly,
-            cost_function=cost_function,
-            base_pose=base_pose
-        )
+        assembly = ModuleAssembly.from_json_data(json_data)
+
+        cost_func = CostFunctions.CostFunctionBase.from_descriptor(json_data["costFunction"])
+        base_pose = np.array(json_data['basePose'][0]).squeeze()
+        if base_pose.shape != (4, 4):
+            raise ValueError("Cannot handle assembly with multiple bases")
+
+        if 'trajectory' in json_data:
+            trajectory = Trajectory.from_json_data(json_data['trajectory'])
+            return SolutionTrajectory(trajectory, header, sol_task, assembly, cost_func, base_pose)
+        else:
+            raise NotImplementedError("Only trajectory from json so far ")
 
     def _get_torques(self, motor_inertia: bool = True, friction: bool = True) -> np.ndarray:
         """
@@ -551,7 +553,7 @@ class SolutionTrajectory(SolutionBase):
             "manipulablility": available_series_data(
                 time_series=self.manipulability_indices,
                 name="Manipulability Index",
-                legend_labels=("Manipulability", )),
+                legend_labels=("Manipulability",)),
             "eef_position": available_series_data(
                 time_series=tuple(self.tcp_pose_at(t).translation for t in self.time_steps),
                 name="EEF Position",
