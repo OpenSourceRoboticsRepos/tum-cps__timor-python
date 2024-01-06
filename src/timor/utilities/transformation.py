@@ -116,7 +116,7 @@ class Projection:
     @property
     def matrix_to_rotation_6d(self) -> np.ndarray:
         """
-        Converts rotation matrices to 6D rotation representation by dropping the last row.
+        Converts rotation matrices to 6D rotation representation by dropping the last column of the rotation matrix part
 
         :Returns:
             6D rotation representation, of size (6, )
