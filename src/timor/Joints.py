@@ -258,7 +258,7 @@ class Joint(JSONable_mixin):
         """Equality check for joints"""
         if not isinstance(other, Joint):
             return NotImplemented
-        return self._id == other._id and self.type == other.type and np.all(self.limits == other.limits) and \
+        return self.id == other.id and self.type == other.type and np.all(self.limits == other.limits) and \
             self.acceleration_limit == other.acceleration_limit and self.velocity_limit == other.velocity_limit and \
             self.parent2joint == other.parent2joint and self.joint2child == other.joint2child and \
             self.gear_ratio == other.gear_ratio and self.motor_inertia == other.motor_inertia and \
