@@ -216,6 +216,15 @@ class Task(JSONable_mixin):
             raise ValueError("An obstacle with the ID {} already exists in the Task.".format(obstacle.id))
         self.obstacles.append(obstacle)
 
+    def remove_obstacle(self, obstacle: Obstacle):
+        """
+        Removes an obstacle from the existing task.
+
+        :param obstacle: Any obstacle derived from the Obstacle class.
+        This can contain a single geometry or compositions of such.
+        """
+        self.obstacles.remove(obstacle)
+
     def to_json_data(self) -> Dict[str, any]:
         """Returns the serialized task dictionary"""
         content = dict()
