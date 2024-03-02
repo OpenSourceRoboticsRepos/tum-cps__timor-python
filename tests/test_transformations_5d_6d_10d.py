@@ -9,7 +9,6 @@ class TestTransformation_6D_RotationMatrix(unittest.TestCase):
 
     """
     Test the matrix_to_rotation_6d, rotation_6d_to_matrix and rotation_6d_translation_vector function
-    in transformation.py
     """
     def test_rotation_consistence_6d(self):
         """To test the consistence of the transformation between 6D rotation representation and rotation matrix,
