@@ -77,7 +77,8 @@ class MeshcatVisualizerWithAnimation(MeshcatVisualizer):
 
 def color_visualization(viz: MeshcatVisualizer,
                         assembly: ModuleAssembly,
-                        color_map: Dict[Union[str, int, module_classification.ModuleType], np.ndarray] = None):
+                        color_map: Dict[Union[str, int, module_classification.ModuleType], np.ndarray] = None,
+                        assembly_prefix: Optional[str] = None):
     """
     Adds colors to a visualized robot in viz, depending on module types.
 
@@ -88,11 +89,13 @@ def color_visualization(viz: MeshcatVisualizer,
     :param color_map: A dictionary mapping module integer enumerated module types OR module IDs to colors. If color_map
       maps module IDs to colors, this method first tries to interpret them as custom module IDs matching the internal
       representation in the assembly. If this fails, it will interpret them as original module IDs.
+    :param assembly_prefix: The prefix to use for the assembly in the visualizer. If None, the default prefix of the
+      visualizer is used.
     """
+    if assembly_prefix is None:
+        assembly_prefix = viz.viewerVisualGroupName
     # We can't perform a proper equality check but at least we can perform some necessary conditions
-    if not (tuple(viz.model.names) == tuple(assembly.robot.model.names)
-            and set(g.name for g in viz.visual_model.geometryObjects)
-            == set(g.name for g in assembly.robot.visual.geometryObjects)):
+    if not (tuple(viz.model.names) == tuple(assembly.robot.model.names)):
         raise ValueError("The provided visualizer and assembly do not match."
                          "Make sure to call viz = assembly.robot.visualize() first.")
     if color_map is None:
@@ -125,7 +128,7 @@ def color_visualization(viz: MeshcatVisualizer,
     for go in assembly.robot.visual.geometryObjects:
         stem = '.'.join(go.name.split('.')[:-1])
         if stem in viz_cmap:
-            viz.viewer[viz.viewerVisualGroupName + '/' + go.name].set_property(u'color', viz_cmap[stem].tolist())
+            viz.viewer[assembly_prefix + '/' + go.name].set_property(u'color', viz_cmap[stem].tolist())
         else:
             logging.warning(f"Could not find color for robot geometry {go.name}.")
 
