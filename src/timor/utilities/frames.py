@@ -181,11 +181,11 @@ class NominalFrameType(Frame, metaclass=SingletonMeta):
 
     def to_json_data(self):
         """The nominal frame cannot be serialized, it is used by tolerances on-the-fly only."""
-        return AttributeError("A nominal frame cannot be serialized to JSON.")
+        raise AttributeError("A nominal frame cannot be serialized to JSON.")
 
     def visualize(self, viz: MeshcatVisualizer, name_space: str = None, *args, **kwargs):
         """A nominal frame doesn't have a fixed placement and can't be visualized."""
-        return AttributeError("A nominal frame doesn't have a fixed placement and can't be visualized.")
+        raise AttributeError("A nominal frame doesn't have a fixed placement and can't be visualized.")
 
     def __eq__(self, other):
         """Singleton equality means same instance."""
@@ -226,6 +226,10 @@ class WorldFrameType(Frame, metaclass=SingletonMeta):
 
     def rotate_to_this_frame(self, t: Transformation, old_basis: Union[Frame, Transformation]) -> Transformation:
         """For the world frame, this method only needs to 'neutralize' the old_basis rotation"""
+        if old_basis is self:
+            return t
+        elif isinstance(old_basis, Frame):
+            old_basis = old_basis.absolute
         other_orientation = Transformation.from_rotation(old_basis.rotation)
         return other_orientation @ t @ other_orientation.inv
 
