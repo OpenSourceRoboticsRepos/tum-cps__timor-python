@@ -353,6 +353,8 @@ class Trajectory(JSONable_mixin):
 
         if line_color is None:
             line_color = np.ones(line_segments.shape)
+        else:
+            line_color = np.tile(line_color, (line_segments.shape[1], 1)).T
         line = meshcat.geometry.LineSegments(
             geometry=meshcat.geometry.PointsGeometry(position=line_segments, color=line_color),
             material=meshcat.geometry.LineBasicMaterial(vertexColors=True)
