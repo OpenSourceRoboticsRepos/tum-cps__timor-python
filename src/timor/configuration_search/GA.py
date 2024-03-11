@@ -300,7 +300,7 @@ class GA:
         return offspring
 
     def optimize(self,
-                 fitness_function: Callable[[ModuleAssembly, pygad.GA, int], float],
+                 fitness_function: Callable[[ModuleAssembly, pygad.GA, int], Union[float, Lexicographic]],
                  hp: Optional[dict] = None,
                  progress_bar: bool = True,
                  debug_logging_frequency: Optional[int] = 10,
