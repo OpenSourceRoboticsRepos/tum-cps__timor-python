@@ -58,7 +58,9 @@ class ToleratedPose(JSONable_mixin):
         nominal = d['nominal']
         nominal_parent = d.get('nominalParent', 'world')
         frame_name = kwargs.get('frameName', None)
-        frames: FrameTree = kwargs['frames']
+        if 'frames' not in kwargs and nominal_parent != 'world':
+            raise ValueError("If the nominal parent is not 'world', a FrameTree must be provided.")
+        frames: FrameTree = kwargs.get('frames', FrameTree.empty())
         if kwargs.get('annonymousFrame', False):
             nominal = Frame("", nominal, parent=frames[nominal_parent])
         else:
@@ -85,7 +87,7 @@ class ToleratedPose(JSONable_mixin):
         frame_data = self.nominal.to_json_data()
         # Repackage for nominal pose
         if 'parent' in frame_data:
-            frame_data['nominalParent'] = self.nominal.pop('parent')
+            frame_data['nominalParent'] = frame_data.pop('parent')
         frame_data['nominal'] = frame_data.pop('transformation')
         return {**frame_data, **self.tolerance.to_projection()}
 
@@ -104,7 +106,10 @@ class ToleratedPose(JSONable_mixin):
 
         For detailed kwargs refer to Transformation::visualize
         """
-        self.nominal.visualize(viz, name, scale, **kwargs)
+        if isinstance(self.nominal, Frame):
+            self.nominal.in_world_coordinates().visualize(viz, name, scale, **kwargs)
+        else:
+            self.nominal.visualize(viz, name, scale, **kwargs)
         self.tolerance.visualize(viz, self.nominal.in_world_coordinates().homogeneous, name=name + '_tol')
 
     def __set_tolerance(self, value: Tolerance.ToleranceBase):

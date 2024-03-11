@@ -304,7 +304,7 @@ class RobotBase(abc.ABC):
            outer_constraints: Optional[Iterable['Constraints.RobotConstraint']] = None,  # noqa: F821
            q_init: Optional[np.ndarray] = None,
            task: Optional['Task.Task'] = None,  # noqa: F821
-           tolerance: float = 1e-8,
+           convergence_threshold: float = 1e-8,
            **kwargs) -> Tuple[np.ndarray, bool]:
         """
         Try to find the joint angles q that minimize the error between TCP pose and the desired eef_pose.
@@ -337,8 +337,8 @@ class RobotBase(abc.ABC):
             ignored. The constraints are internally converted to callbacks that return false if the constraint is hurt.
         :param task: If a task is provided, any of the constraints defined in the task will be considered outer
             constraints.
-        :param tolerance: Tolerance for termination. Optimization terminates when two consecutive iterates are within
-            this distance.
+        :param convergence_threshold: A threshold for convergence: When the cost function stops improving by more than
+            this threshold, the IK will terminate even without finding a solution.
         :param q_init: The joint configuration to start with. If not given, it is up to the downstream method to
             determine a suitable initial configuration.
         :param kwargs: Any keyword arguments that are specific to the inner loop method.
@@ -402,20 +402,22 @@ class RobotBase(abc.ABC):
                              q_init=q_init,
                              info=info,
                              callbacks=inner_callbacks,
+                             convergence_threshold=convergence_threshold,
+                             ik_cost_function=ik_cost_function,
                              **kwargs)  # Execute the inner loop
 
             if success:
                 if outer_callback(q) is CallbackReturn.TRUE:
-                    logging.debug("IK successfully converged.")
+                    logging.verbose_debug("IK successfully converged.")
                     break
-                logging.debug("IK converged, but constraints are not satisfied. Restarting if possible.")
+                logging.verbose_debug("IK converged, but constraints are not satisfied. Restarting if possible.")
                 success = False
             elif outer_callback(q) is CallbackReturn.BREAK:
-                logging.debug("IK was interrupted by a callback.")
+                logging.verbose_debug("IK was interrupted by a callback.")
                 break
 
             if not allow_random_restart:
-                logging.debug("IK failed to converge and random restarts are disabled.")
+                logging.verbose_debug("IK failed to converge and random restarts are disabled.")
                 break
 
             q_new = self.random_configuration()
@@ -429,7 +431,7 @@ class RobotBase(abc.ABC):
                                    "infinite recursion")
             max_iter = info.max_iter
             if max_iter > 0:
-                logging.debug("Restarting IK with new initial configuration and {} iterations left".format(max_iter))
+                logging.verbose_debug(f"Restarting IK with new initial configuration and {max_iter} iterations left.")
 
         if not success:
             logging.info("IK failed to converge.")
@@ -443,7 +445,7 @@ class RobotBase(abc.ABC):
                  q_init: Optional[np.ndarray] = None,
                  callbacks: Iterable[IKCallback] = (),
                  ik_cost_function: Callable[[RobotBase, np.ndarray, TransformationLike], float] = default_ik_cost_function,  # noqa: E501
-                 tolerance: float = 1e-8,
+                 convergence_threshold: float = 1e-8,
                  scipy_kwargs: Optional[Dict] = None
                  ) -> Tuple[np.ndarray, bool]:
         """
@@ -461,8 +463,8 @@ class RobotBase(abc.ABC):
         :param ik_cost_function: A custom cost function that takes a robot, its joint angles, and a
             TransformationLike and returns a scalar cost indicating the quality of the configuration in solving the ik
             problem. If not given, the default cost function is used (equal weighting of .5 meter / 180 degree error).
-        :param tolerance: Tolerance for termination. Optimization terminates when two consecutive iterates are within
-            this distance.
+        :param convergence_threshold: Threshold for termination. Optimization terminates when two consecutive iterates
+            are improving the cost by less than this.
         :param scipy_kwargs: Any keyword arguments that should be passed to the scipy minimize method. If not given, the
             'L-BFGS-B' method with defaults will be used.
         :return: A tuple of q_solution [np.ndarray], success [boolean]. If success is False, q_solution is the
@@ -523,7 +525,7 @@ class RobotBase(abc.ABC):
             q_masked,
             callback=scipy_callback,
             bounds=bounds,
-            tol=tolerance,
+            tol=convergence_threshold,
             **scipy_kwargs
         )
         if sol.nit == 0:
@@ -535,7 +537,7 @@ class RobotBase(abc.ABC):
         # sol.success gives information about successful termination, but we are not interested in that
         success = eef_pose.valid(self.fk(q_sol)) and callback(q_sol) is CallbackReturn.TRUE
 
-        logging.debug("Scipy IK ends with message: %s", sol.message)
+        logging.verbose_debug("Scipy IK ends with message: %s", sol.message)
         return q_sol, success
 
     def random_configuration(self, rng: Optional[np.random.Generator] = None) -> np.ndarray:
@@ -814,7 +816,7 @@ class PinRobot(RobotBase):
         if q is None:
             q = self.configuration
 
-        J = pin.computeJointJacobian(self.model, self.data, q, self.model.frames[self.tcp].parent)
+        J = pin.computeFrameJacobian(self.model, self.data, q, self.tcp)
         return np.sqrt(np.linalg.det(J @ J.T))
 
     def motor_inertias(self, ddq: np.ndarray) -> np.ndarray:
@@ -955,7 +957,7 @@ class PinRobot(RobotBase):
                     callbacks: Iterable[IKCallback] = (),
                     damp: float = 1e-12,
                     ik_cost_function: Callable[[RobotBase, np.ndarray, TransformationLike], float] = default_ik_cost_function,  # noqa: E501
-                    tolerance: float = 1e-8,
+                    convergence_threshold: float = 1e-8,
                     alpha_average: float = .5,
                     error_term_mask: Optional[np.ndarray] = None,
                     gain: Union[float, np.ndarray] = .5,
@@ -984,16 +986,17 @@ class PinRobot(RobotBase):
         :param damp: Damping for the damped least squares pseudoinverse method
         :param ik_cost_function: While this cost function is not directly minimized, it is used to determine the
             quality of intermediate solutions and initial guesses if q_init is not provided.
-        :param tolerance: Tolerance for termination. Optimization terminates when the exponentially decaying average
-            of cost function improvements is below this threshold.
+        :param convergence_threshold: Threshold for termination. Optimization terminates when the exponentially decaying
+            average of the cost function improvements is below this threshold.
         :param alpha_average: This factor controls the exponential decay of the running average computation, needed
-            for the "tolerance" stopping criterion. It must be between 0 and 1, where alpha=1 means no averaging at all
-            and alpha close to 0 means averaging over many iterations.
+            for the "convergence_threshold" stopping criterion. It must be between 0 and 1, where alpha=1 means no
+            averaging at all and alpha close to 0 means averaging over many iterations. (0=average over all iterations)
         :param error_term_mask: A (6,) boolean mask that determines which components of the error term are considered.
-            The error term is either a twist in the tcp frame or a [x, y, z, alpha, beta, gamma] vector in the world,
-            where alpha, beta, gamma are the axis angles of the rotation. For example, masking the last three error
-            terms results in a partial inverse kinematics problem that only considers the position of the tcp.
-        :param gain: Gain Matrix K for closed "control" of q. Higher K leads to faster, but instable solutions.
+            Depending on tcp_or_world_frame, the error term is either a [v, w] twist in the tcp frame or a
+            [x, y, z, alpha, beta, gamma] vector in the world, where alpha, beta, gamma are the axis angles of the
+            rotation. For example, masking the last three error terms [True, True, True, False, False, False] results in
+            a partial inverse kinematics problem that only considers the position of the tcp.
+        :param gain: Gain Matrix K determining the step size :math:`K J^{-q} e`.
         :param kind: One of "transpose", "pseudo_inverse", "damped_ls_inverse". The according variant of the Jacobian
             will be used to solve the ik problem. While the transpose is the fastest one to calculate, for complicated
             problems it is too inaccurate to converge (quickly) to a solution. Pseudo inverse and damped least squares
@@ -1014,7 +1017,7 @@ class PinRobot(RobotBase):
 
         if error_term_mask is None:
             error_term_mask = np.ones((6,), dtype=bool)
-        if not 0 < alpha_average <= 1 and tolerance < np.inf:
+        if not 0 < alpha_average <= 1 and convergence_threshold < np.inf:
             raise ValueError("alpha_average must be in (0, 1]")
 
         if tcp_or_world_frame not in ['tcp', 'world']:
@@ -1034,9 +1037,10 @@ class PinRobot(RobotBase):
         joint_mask = info.joint_mask.copy()
         success = False
         mean_improvement = 0
-        previous_cost = ik_cost_function(self, q_init, eef_pose.nominal)
+        previous_cost = ik_cost_function(self, q_init, eef_pose.nominal.in_world_coordinates())
         q = q_init
         self.update_configuration(q, frames=True, geometry=True)
+        i = 0
         for i in range(info.max_iter):
             current = self.data.oMf[self.tcp]
             if tcp_or_world_frame == 'tcp':
@@ -1048,7 +1052,8 @@ class PinRobot(RobotBase):
                 current = Transformation(current)
                 diff_world = WORLD_FRAME.rotate_to_this_frame(current.inv @ Transformation(desired), current)
                 error = np.concatenate([diff_world.translation, diff_world.projection.axis_angles3])
-                J = pin.computeFrameJacobian(self.model, self.data, q, self.tcp, pin.ReferenceFrame.LOCAL_WORLD_ALIGNED)
+                J = pin.computeFrameJacobian(self.model, self.data, q, self.tcp,
+                                             pin.ReferenceFrame.LOCAL_WORLD_ALIGNED)
 
             J = J[:, joint_mask]  # Only consider the joints we want to or can move
             try:
@@ -1058,7 +1063,7 @@ class PinRobot(RobotBase):
                     J_inv = inv(J[error_term_mask])  # Analytical Jacobian "pseudo inverse" (or transpose)
                     _q_dot = J_inv.dot(gain).dot(error[error_term_mask])
             except (np.linalg.LinAlgError, SystemError):
-                logging.debug(f"Jacobian ik beak due to singularity after {i} iter for q={q}. Trying again.")
+                logging.verbose_debug(f"Jacobian ik break due to singularity after {i} iter for q={q}. Trying again.")
                 break
             q_dot = np.zeros((self.dof,), float)
             q_dot[joint_mask] = _q_dot
@@ -1078,32 +1083,33 @@ class PinRobot(RobotBase):
                 q = np.clip(q, self.joint_limits[0, :], self.joint_limits[1, :])
 
             if np.any(np.logical_or(np.isnan(q), np.isinf(q))):
-                logging.debug(f"Jacobian ik break due to bad q: {q} after {i} iter. Trying again.")
+                logging.verbose_debug(f"Jacobian ik break due to bad q: {q} after {i} iter. Trying again.")
                 break
 
             cb_ret = callback(q)
             if cb_ret is CallbackReturn.BREAK:
-                logging.debug(f"Jacobian ik break due to callback after {i} iter for q={q}.")
+                logging.verbose_debug(f"Jacobian ik break due to callback after {i} iter for q={q}.")
                 break
 
             if cb_ret is CallbackReturn.FALSE:
-                logging.debug(f"Jacobian ik continues due to callback after {i} iter for q={q} returning false.")
+                logging.verbose_debug(
+                    f"Jacobian ik continues due to callback after {i} iter for q={q} returning false.")
                 continue
 
             if eef_pose.valid(self.fk(q)):
-                logging.debug(f"Jacobian ik terminated successfully after {i} iter for q={q}.")
+                logging.verbose_debug(f"Jacobian ik terminated successfully after {i} iter for q={q}.")
                 info.intermediate_result.q = q  # A new successful result is always considered the best result
                 success = True
                 break
 
-            cost = ik_cost_function(self, q, eef_pose.nominal)
+            cost = ik_cost_function(self, q, eef_pose.nominal.in_world_coordinates())
             improvement = previous_cost - cost
             mean_improvement = (alpha_average * improvement) + (1 - alpha_average) * mean_improvement
             previous_cost = cost
-            if mean_improvement < tolerance:
-                logging.debug(f"Jacobian ik break due to stagnation in gradients after {i} iter for q={q}.")
+            if mean_improvement < convergence_threshold:
+                logging.debug(f"Jacobian ik break due to stagnating improvements after {i} iter for q={q}.")
                 break
-            if improvement < tolerance:
+            if improvement < convergence_threshold:
                 # Last resort: Allow movements of joints that have earlier been blocked due to reaching their limit
                 joint_mask = info.joint_mask.copy()
 
@@ -1111,7 +1117,7 @@ class PinRobot(RobotBase):
                 info.intermediate_result.q = q
                 info.intermediate_result.cost = cost
         else:
-            logging.debug(f"Jacobian ik not successful due to reaching the maximum number of iterations {i}")
+            logging.verbose_debug(f"Jacobian ik not successful due to reaching the maximum number of iterations {i}")
 
         info.max_iter -= (i + 1)  # We start with an initial guess already
         return info.intermediate_result.q, success

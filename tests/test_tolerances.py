@@ -20,32 +20,35 @@ class TestTolerances(unittest.TestCase):
     def setUp(self):
         self.rng = np.random.default_rng(123456789)
 
-    def test_asymmetric_spatial_tolerances(self):
-        xyz = Tolerance.CartesianXYZ([-.5, 0], [-1, .5], [-.35, 100])
-        rot = Tolerance.RotationAbsolute(.7 * np.pi)
-        desired = Transformation.random()
+    def test_asymmetric_spatial_tolerances(self, n: int = 5):
+        for _ in range(n):
+            xyz = Tolerance.CartesianXYZ([-.5, 0], [-1, .5], [-.35, 100])
+            rot = Tolerance.RotationAxis(n_x=(-np.pi / 10, np.pi), n_y=(-np.pi / 2, np.pi / 2),
+                                         n_z=(-np.pi, np.pi / 10))
+            desired = Transformation.random()
 
-        # TODO: Assymetric tolerances for RotationAngle
+            valid_offsets = (
+                spatial.homogeneous(translation=[-.4, 0, 0]),
+                spatial.homogeneous(translation=[0, 0, 99]),
+                spatial.homogeneous(rotation=spatial.rotZ(np.pi / 11)[:3, :3]),
+                spatial.homogeneous(rotation=spatial.rotZ(-np.pi / 2)[:3, :3]),
+                spatial.homogeneous(rotation=spatial.rotY(np.pi / 3)[:3, :3]),
+                spatial.homogeneous(rotation=(spatial.rotX(0.3 * np.pi) @ spatial.rotX(0.1 * np.pi))[:3, :3]),
+            )
+            invalid_offsets = (
+                spatial.homogeneous(translation=[.4, 0, 0]),
+                spatial.homogeneous(translation=[0, 0, -1]),
+                spatial.homogeneous(rotation=spatial.rotZ(0.9 * np.pi)[:3, :3]),
+                Transformation.from_roto_translation_vector([-np.sqrt(1 / 2), np.sqrt(1 / 2), 0, 0, 0, 0]),
+                Transformation.from_roto_translation_vector([-.5, 0, -np.sqrt(.75), 0, 0, 0]),
+            )
 
-        valid_offsets = (
-            spatial.homogeneous(translation=[-.4, 0, 0]),
-            spatial.homogeneous(translation=[0, 0, 99]),
-            spatial.homogeneous(rotation=spatial.rotZ(0.6 * np.pi)[:3, :3]),
-            spatial.homogeneous(rotation=spatial.rotZ(-.6 * np.pi)[:3, :3]),
-            spatial.homogeneous(rotation=(spatial.rotX(0.3 * np.pi) @ spatial.rotX(0.1 * np.pi))[:3, :3]),
-        )
-        invalid_offsets = (
-            spatial.homogeneous(translation=[.4, 0, 0]),
-            spatial.homogeneous(translation=[0, 0, -1]),
-            spatial.homogeneous(rotation=spatial.rotZ(-0.9 * np.pi)[:3, :3]),
-        )
+            tolerance = xyz + rot
 
-        tolerance = xyz + rot
-
-        for offset in valid_offsets:
-            self.assertTrue(tolerance.valid(desired, desired @ offset))
-        for offset in invalid_offsets:
-            self.assertFalse(tolerance.valid(desired, desired @ offset))
+            for offset in valid_offsets:
+                self.assertTrue(tolerance.valid(desired, desired @ offset))
+            for offset in invalid_offsets:
+                self.assertFalse(tolerance.valid(desired, desired @ offset))
 
     def test_rotation_tolerance_edge_cases(self, n_tries=100):
         desired = Transformation.random(rng=self.rng)
@@ -168,12 +171,13 @@ class TestTolerances(unittest.TestCase):
 
     def test_tolerance_types(self):
         # Get all classes defined in the Tolerance namespace
-
         available_tolerances = [ret[1] for ret in inspect.getmembers(Tolerance, inspect.isclass)]
         for tol_class in available_tolerances:
             if not type(tol_class) is abc.ABCMeta or inspect.isabstract(tol_class):
                 continue
             if tol_class is Tolerance.Composed:
+                continue
+            if not issubclass(tol_class, Tolerance.ToleranceBase):
                 continue
 
             # Make sure all default methods are running properly
