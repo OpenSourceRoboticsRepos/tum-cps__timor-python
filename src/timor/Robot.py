@@ -380,6 +380,8 @@ class RobotBase(abc.ABC):
             candidates = [self.random_configuration() for _ in range(IK_RANDOM_CANDIDATES)]
             distances = [ik_cost_function(self, q, eef_pose.nominal.in_world_coordinates()) for q in candidates]
             q_init = candidates[np.argmin(distances)]
+        else:
+            q_init = q_init.copy()
 
         info = IKMeta(dof=self.dof, max_iter=max_iter, intermediate_result=current_best, joint_mask=joint_mask,
                       task=task, allow_random_restart=allow_random_restart)
