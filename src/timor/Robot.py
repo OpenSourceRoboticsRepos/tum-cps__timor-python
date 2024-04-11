@@ -1043,7 +1043,7 @@ class PinRobot(RobotBase):
         q = q_init
         self.update_configuration(q, frames=True, geometry=True)
         if not isinstance(gain, np.ndarray):
-            gain = np.eye(self.joints) * gain
+            gain = np.eye(self.dof) * gain
         i = 0
         for i in range(info.max_iter):
             current = self.data.oMf[self.tcp]
