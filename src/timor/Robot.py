@@ -998,7 +998,7 @@ class PinRobot(RobotBase):
             [x, y, z, alpha, beta, gamma] vector in the world, where alpha, beta, gamma are the axis angles of the
             rotation. For example, masking the last three error terms [True, True, True, False, False, False] results in
             a partial inverse kinematics problem that only considers the position of the tcp.
-        :param gain: Gain Matrix K determining the step size :math:`K J^{-q} e`.
+        :param gain: Gain Matrix K determining the step size per joint :math:`K J^{-q} e`.
         :param kind: One of "transpose", "pseudo_inverse", "damped_ls_inverse". The according variant of the Jacobian
             will be used to solve the ik problem. While the transpose is the fastest one to calculate, for complicated
             problems it is too inaccurate to converge (quickly) to a solution. Pseudo inverse and damped least squares
@@ -1042,6 +1042,8 @@ class PinRobot(RobotBase):
         previous_cost = ik_cost_function(self, q_init, eef_pose.nominal.in_world_coordinates())
         q = q_init
         self.update_configuration(q, frames=True, geometry=True)
+        if not isinstance(gain, np.ndarray):
+            gain = np.eye(self.joints) * gain
         i = 0
         for i in range(info.max_iter):
             current = self.data.oMf[self.tcp]
@@ -1058,12 +1060,13 @@ class PinRobot(RobotBase):
                                              pin.ReferenceFrame.LOCAL_WORLD_ALIGNED)
 
             J = J[:, joint_mask]  # Only consider the joints we want to or can move
+            _gain = gain[np.ix_(joint_mask, joint_mask)]
             try:
                 if kind == 'damped_ls_inverse':
-                    _q_dot = np.linalg.lstsq(J[error_term_mask], np.dot(gain, error[error_term_mask]), rcond=damp)[0]
+                    _q_dot = np.dot(_gain, np.linalg.lstsq(J[error_term_mask], error[error_term_mask], rcond=damp)[0])
                 else:
                     J_inv = inv(J[error_term_mask])  # Analytical Jacobian "pseudo inverse" (or transpose)
-                    _q_dot = J_inv.dot(gain).dot(error[error_term_mask])
+                    _q_dot = np.dot(_gain, J_inv).dot(error[error_term_mask])
             except (np.linalg.LinAlgError, SystemError):
                 logging.verbose_debug(f"Jacobian ik break due to singularity after {i} iter for q={q}. Trying again.")
                 break
