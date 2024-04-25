@@ -59,6 +59,15 @@ def get_ga_progress(unit: ProgressUnit,
         return int(time.time() - t0)
 
 
+class PyGADGA_ForceRecalc(pygad.GA):
+    def cal_pop_fitness(self):
+        tmp = self.solutions, self.best_solutions, self.last_generation_parents, self.last_generation_elitism
+        self.solutions, self.best_solutions, self.last_generation_parents, self.last_generation_elitism = [], [], [], []
+        ret = super().cal_pop_fitness()
+        self.solutions, self.best_solutions, self.last_generation_parents, self.last_generation_elitism = tmp
+        return ret
+
+
 class GA:
     """
     This class provides an interface to optimize assemblies with genetic algorithms using a custom fitness function.
@@ -474,7 +483,7 @@ class GA:
         if selection_type == 'rank':
             selection_type = self.rank_based_selection
 
-        ga_instance = pygad.GA(
+        ga_instance = PyGADGA_ForceRecalc(
             fitness_func=fitness,
             initial_population=initial_population,
             crossover_type=self.single_valid_crossover,
