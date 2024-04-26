@@ -60,7 +60,10 @@ def get_ga_progress(unit: ProgressUnit,
 
 
 class PyGADGA_ForceRecalc(pygad.GA):
+    """Sub-class fo pygad GA which disables fitness caching for parents/elites."""
+
     def cal_pop_fitness(self):
+        """Alter cal_pop_fitness such that it cannot access previous fitness for parents/elites."""
         tmp = self.solutions, self.best_solutions, self.last_generation_parents, self.last_generation_elitism
         self.solutions, self.best_solutions, self.last_generation_parents, self.last_generation_elitism = [], [], [], []
         ret = super().cal_pop_fitness()
