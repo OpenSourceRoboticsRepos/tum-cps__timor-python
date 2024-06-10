@@ -707,6 +707,7 @@ class EmptyGeometry(Geometry):
     """This is a dummy geometry to being able to prevent setting a geometry to None."""
 
     type: GeometryType = GeometryType.EMPTY
+    parameter_names: Tuple = ()
 
     def __init__(self,
                  parameters: Dict[str, Union[float, str]] = None,
