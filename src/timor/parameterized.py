@@ -197,6 +197,21 @@ class ParameterizableBody(BodyBase, abc.ABC):
         self.__dict__ = state
 
 
+class ParameterizableEmptyBody(ParameterizableBody):
+    """Useful to parameterize non-existing bodies with 0 parameters"""
+
+    num_parameters: int = 0
+    __geometry_type: GeometryType = GeometryType.EMPTY
+
+    @property
+    def collision(self) -> Geometry:
+        return EmptyGeometry()
+
+    @property
+    def inertia(self) -> pin.Inertia:
+        return pin.Inertia(0., np.zeros(3), np.zeros(3))
+
+
 class ParameterizableSphereBody(ParameterizableBody):
     """A module body composed of a sphere with a parameterizable radius"""
 
@@ -316,7 +331,8 @@ class ParameterizableMultiBody(ParameterizableBody):
     geometry_type_to_class: Dict[GeometryType, Type[ParameterizableBody]] = {
         GeometryType.SPHERE: ParameterizableSphereBody,
         GeometryType.CYLINDER: ParameterizableCylinderBody,
-        GeometryType.BOX: ParameterizableBoxBody
+        GeometryType.BOX: ParameterizableBoxBody,
+        GeometryType.EMPTY: ParameterizableEmptyBody
     }
     geometry_type: GeometryType = GeometryType.COMPOSED
     _geometry_transformation: Tuple[Transformation]
