@@ -308,8 +308,7 @@ class RobotBase(abc.ABC):
            q_init: Optional[np.ndarray] = None,
            task: Optional['Task.Task'] = None,  # noqa: F821
            convergence_threshold: float = 1e-8,
-           debug: bool = False,
-           **kwargs) -> Union[Tuple[np.ndarray, bool, Optional[IKMeta]], Tuple[np.ndarray, bool]]:
+           **kwargs) -> Tuple[np.ndarray, bool]:
         """
         Try to find the joint angles q that minimize the error between TCP pose and the desired eef_pose.
 
@@ -345,7 +344,6 @@ class RobotBase(abc.ABC):
             this threshold, the IK will terminate even without finding a solution.
         :param q_init: The joint configuration to start with. If not given, it is up to the downstream method to
             determine a suitable initial configuration.
-        :param debug: If set return the IKMeta info + all intermediate steps to the user.
         :param kwargs: Any keyword arguments that are specific to the inner loop method.
         :return: A tuple of (q_solution, success [boolean])
         :note: To debug the IK look into IKDebug dataclass defined in dtypes; it provides callbacks for logging all
@@ -354,8 +352,6 @@ class RobotBase(abc.ABC):
         from timor.task.Constraints import CollisionFree, SelfCollisionFree, RobotConstraint
 
         if self.dof == 0:
-            if debug:
-                return self.configuration, eef_pose.valid(self.fk()), None
             return self.configuration, eef_pose.valid(self.fk())
 
         if inner_callbacks is None:
@@ -391,7 +387,7 @@ class RobotBase(abc.ABC):
             q_init = candidates[np.argmin(distances)]
 
         info = IKMeta(dof=self.dof, max_iter=max_iter, intermediate_result=current_best, joint_mask=joint_mask,
-                      task=task, allow_random_restart=allow_random_restart, debug=debug)
+                      task=task, allow_random_restart=allow_random_restart)
 
         q = self.configuration
         success = False
@@ -441,14 +437,11 @@ class RobotBase(abc.ABC):
             max_iter = info.max_iter
             if max_iter > 0:
                 logging.verbose_debug(f"Restarting IK with new initial configuration and {max_iter} iterations left.")
-            info.inc_restarts()
 
         if not success:
             logging.info("IK failed to converge.")
             q = info.intermediate_result.q
 
-        if debug:
-            return q, success, info
         return q, success
 
     def ik_scipy(self,
@@ -496,7 +489,6 @@ class RobotBase(abc.ABC):
             return q_ik
 
         def compute_cost(_q: np.ndarray):
-            info.add_step(_q)
             return ik_cost_function(self, unmask(_q), eef_pose.nominal.in_world_coordinates())
 
         callback = chain_callbacks(*callbacks)
@@ -947,15 +939,14 @@ class PinRobot(RobotBase):
         drift = pin.rnea(self.model, self.data, np.atleast_1d(q), np.atleast_1d(dq), np.atleast_1d(ddq), f_ext_vec)
         return drift + motor_inertia * self.motor_inertias(ddq) + friction * self.friction(dq)
 
-    def ik(self, eef_pose: ToleratedPose, *, ik_method: Optional[str] = None,
-           **kwargs) -> Union[Tuple[np.ndarray, bool], Tuple[np.ndarray, bool, IKMeta]]:
+    def ik(self, eef_pose: ToleratedPose, *, ik_method: Optional[str] = None, **kwargs) -> Tuple[np.ndarray, bool]:
         """
         Interface for inverse kinematics solver.
 
         :param eef_pose: The desired 4x4 placement of the end effector
         :param ik_method: The method to use for the inner loop. Defaults to jacobian for robots with >=6 dof and scipy
             for robots with <6 dof.
-        :return: A tuple of (q_solution, success [boolean], IKMeta object if debug is set)
+        :return: A tuple of (q_solution, success [boolean])
         """
         if ik_method is None:
             if self.dof < 6:
@@ -1084,7 +1075,6 @@ class PinRobot(RobotBase):
             # For large angles, the linear approximation of revolute movements is not valid anymore
             q_dot[rot_joint_mask] = np.clip(q_dot[rot_joint_mask], -np.pi / 4, np.pi / 4)
             q = pin.integrate(self.model, q, q_dot)
-            info.add_step(q)
 
             # Keep joint angles (for revolute joints) in interval (-2pi, 2pi) while preserving q sign
             sign_preserve = np.ones_like(q) * 2 * np.pi

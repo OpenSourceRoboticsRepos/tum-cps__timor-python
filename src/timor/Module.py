@@ -1305,7 +1305,6 @@ class ModuleAssembly(JSONable_mixin):
                       if issubclass(G_ID_connectivity.nodes[node]['type'], BodyBase)]
             # Remove collisions between bodies connected by a joint
             neighbors_to_clean = set()
-            # Find neighbors to clean in 300 µs
             for first, second in itertools.combinations(bodies, 2):
                 remove = False
                 # TODO: This seems to slow down the whole process; with pre-calculation of G_ID_connectivity ~2x faster
