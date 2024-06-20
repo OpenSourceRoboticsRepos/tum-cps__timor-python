@@ -34,12 +34,15 @@ def default_ik_cost_function(robot: RobotBase, q: np.ndarray, goal: Transformati
 
     This method returns the weighted sum of the translation and rotation error between the current and the goal, where
     the 1m of displacement equals a cost of one and 180 degree of orientation error equals a cost of 1.
+    Some short-cuts are taken to reduce object creation via timor's utilities and acceleration tested in
+    test_default_ik_cost_function.
+
     :param robot: The robot to evaluate the solution for
     :param q: The current joint configuration
     :param goal: The goal transformation
     """
     current = robot.fk(q, kind='tcp')
-    delta = current.homogeneous @ goal.homogeneous  # This + next 2 lines about ~20% of runtime of GA
+    delta = current.inv.homogeneous @ goal.homogeneous
     translation_error = np.linalg.norm(delta[:3, 3])
     rotation_error = np.arccos((np.trace(delta[:3, :3]) - 1) / 2)
     translation_weight = 1.
@@ -344,7 +347,9 @@ class RobotBase(abc.ABC):
             determine a suitable initial configuration.
         :param debug: If set return the IKMeta info + all intermediate steps to the user.
         :param kwargs: Any keyword arguments that are specific to the inner loop method.
-        :return: A tuple of (q_solution, success [boolean], info if debug is set)
+        :return: A tuple of (q_solution, success [boolean])
+        :note: To debug the IK look into IKDebug dataclass defined in dtypes; it provides callbacks for logging all
+            (sub)steps and analyzing each IK solution attempt.
         """
         from timor.task.Constraints import CollisionFree, SelfCollisionFree, RobotConstraint
 
@@ -842,7 +847,7 @@ class PinRobot(RobotBase):
         :return: np. array of either dim 4x4 (kind tcp) or numJointsx4x4 (kind joints) or numFramesx4x4 (kind full)
         """
         if configuration is not None:
-            self.update_configuration(configuration)
+            self.update_configuration(configuration, frames=True)
 
         if kind == 'joints':
             # Assuming no one wants to have the "fixed universe joint" represented by the base
@@ -1373,7 +1378,9 @@ class PinRobot(RobotBase):
         if coordinate_systems not in (None, 'joints', 'full', 'tcp'):
             raise ValueError("Invalid Value for coordinate system argument: {}".format(coordinate_systems))
 
+        change_appearance = False  # Only change appearance if a new visualizer is created
         if visualizer is None:
+            change_appearance = True
             visualizer = pin.visualize.MeshcatVisualizer(
                 self.model, self.collision, self.visual,
                 copy_models=False,
@@ -1408,6 +1415,10 @@ class PinRobot(RobotBase):
 
         if not update_collision_visuals:
             logging.debug("Collisions toggle in meshcat interface will show collision meshes only at origin.")
+
+        if change_appearance:
+            from timor.utilities.visualization import adapt_appearance  # avoids circular import
+            adapt_appearance(visualizer)
 
         return visualizer
 
