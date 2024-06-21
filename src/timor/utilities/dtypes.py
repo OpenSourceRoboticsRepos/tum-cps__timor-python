@@ -282,7 +282,7 @@ SupportsOrdering = TypeVar("SupportsOrdering", bound=Comparable)
 class Lexicographic:
     """A class for comparing tuples lexicographically."""
 
-    size_exception = ValueError("Lexicographic objects must have the same size (number of values) to compare them.")
+    size_exception = ValueError("Lexicographic objects must have the same size (number of values).")
 
     def __init__(self, *args: Comparable):
         """
@@ -294,7 +294,9 @@ class Lexicographic:
         self.values: Tuple[Comparable] = tuple(args)
 
     def __add__(self, other):
-        """Concatenate two lexicographic objects"""
+        """Add the elements  of two lexicographic objects"""
+        if len(self.values) != len(other.values):
+            raise self.size_exception
         return Lexicographic(*tuple(map(sum, zip(self.values, other.values))))
 
     def __lt__(self, other):
@@ -329,7 +331,7 @@ class Lexicographic:
         return self < other or self == other
 
     def __truediv__(self, other):
-        """Divide a lexicographic object by a scalar. Required to take a mean over lexicographic values."""
+        """Divide each element of a lexicographic object by a scalar. Required to take a mean over lexicographics."""
         try:
             ret = Lexicographic(*(val / other for val in self.values))
         except TypeError:

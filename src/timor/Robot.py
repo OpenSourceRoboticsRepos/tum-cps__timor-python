@@ -1003,7 +1003,8 @@ class PinRobot(RobotBase):
             [x, y, z, alpha, beta, gamma] vector in the world, where alpha, beta, gamma are the axis angles of the
             rotation. For example, masking the last three error terms [True, True, True, False, False, False] results in
             a partial inverse kinematics problem that only considers the position of the tcp.
-        :param gain: Gain Matrix K determining the step size per joint :math:`K J^{-q} e`.
+        :param gain: Gain Matrix K determining the step size per joint :math:`K J^{-q} e`. If a scalar is provided, it
+            is interpreted as the same gain for all joints.
         :param kind: One of "transpose", "pseudo_inverse", "damped_ls_inverse". The according variant of the Jacobian
             will be used to solve the ik problem. While the transpose is the fastest one to calculate, for complicated
             problems it is too inaccurate to converge (quickly) to a solution. Pseudo inverse and damped least squares
