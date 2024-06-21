@@ -1,5 +1,6 @@
 import itertools
 import pickle
+import random
 import unittest
 
 import networkx as nx
@@ -9,12 +10,14 @@ import pinocchio as pin
 from timor import Bodies, Body, Geometry, Joint, Transformation
 from timor import AtomicModule, ModuleHeader, ModulesDB
 from timor.Joints import TimorJointType
-from timor.parameterized import ParameterizedCylinderLink, ParameterizedOrthogonalJoint, ParameterizedOrthogonalLink, \
+from timor.parameterized import DHJoint, ParameterizedCylinderLink, ParameterizedOrthogonalJoint, \
+    ParameterizedOrthogonalLink, \
     ParameterizedStraightJoint
 from timor.utilities import spatial
 import timor.utilities.errors as err
 from timor.utilities.module_classification import ModuleClassificationError, ModuleType, get_module_type, \
     divide_db_in_types
+from timor.utilities.visualization import clear_visualizer
 
 
 class TestModule(unittest.TestCase):
@@ -132,7 +135,14 @@ class TestModule(unittest.TestCase):
         child = Bodies.Body('2', collision=some_geometry)
         joint = Joint('1', TimorJointType.revolute, parent, child,
                       parent2joint=Transformation.random(),
-                      joint2child=Transformation.random())
+                      joint2child=Transformation.random(),
+                      velocity_limit=random.random(),
+                      acceleration_limit=random.random(),
+                      q_limits=(random.random(), random.random() + 1.),
+                      gear_ratio=int(100 * random.random()),
+                      motor_inertia=random.random(),
+                      friction_coulomb=random.random(),
+                      friction_viscous=random.random())
 
         self.assertEqual(joint.parent2joint, joint.joint2parent.inv)
         self.assertEqual(joint.child2joint, joint.joint2child.inv)
@@ -147,6 +157,12 @@ class TestModule(unittest.TestCase):
             joint = Joint(1, TimorJointType.revolute, parent, child)
 
         self.assertEqual(joint, joint)
+        copy = Joint.from_json_data(
+            joint.to_json_data(),
+            {parent.id[1]: Body.from_json_data(parent.to_json_data()),
+             child.id[1]: Body.from_json_data(child.to_json_data())}).to_json_data()
+        for k, v in joint.to_json_data().items():
+            self.assertEqual(v, copy[k])
 
     def test_module(self):
         """Tests a module on instantiation, uniqueness of contained elements, and hand-crafted IDs"""
@@ -346,6 +362,30 @@ class TestModule(unittest.TestCase):
             orthogonal.freeze()
         orthogonal.resize((1, 2, 3))
         self.assertIsInstance(orthogonal.proximal_link.freeze(), Body)
+
+    def test_parameterizable_dh_module(self, visual_inspection: bool = False):
+        """Checks that the DH module works as expected."""
+        header = ModuleHeader('J', 'DH Module')
+        param_sets = [
+            (.25, .5, 0),
+            (.25, 0., np.pi / 2),
+            (0., .25, np.pi / 2),
+            (.25, 0., 0),
+            (0., 0., np.pi / 2),
+            (0., 0., 0),
+            (.25, .5, -np.pi / 2),
+        ]
+        viz = None
+        for convention in ('DH', 'MDH'):
+            for params in param_sets:
+                module = DHJoint(header, params, convention, radius=.1)
+                cp = module.copy('cpy')
+                for theta in np.linspace(-np.pi, np.pi, 10):
+                    self.assertEqual(module.dh_transformation(theta), cp.dh_transformation(theta))
+
+                if visual_inspection:
+                    viz = module.debug_visualization(viz)
+                    clear_visualizer(viz)
 
 
 if __name__ == '__main__':

@@ -1,4 +1,5 @@
 import random
+from time import process_time
 import unittest
 
 import numpy as np
@@ -6,7 +7,7 @@ import numpy.testing as np_test
 import pinocchio as pin
 
 from timor.Module import ModuleAssembly, ModulesDB
-from timor.Robot import PinRobot, RobotBase
+from timor.Robot import PinRobot, RobotBase, default_ik_cost_function
 from timor.task import Constraints, Tolerance
 from timor.utilities import logging, prebuilt_robots, spatial
 from timor.utilities.file_locations import robots
@@ -192,6 +193,17 @@ class PinocchioRobotSetup(unittest.TestCase):
                     self.assertLess(mat[2, 2], mat[2, 3])
             self.assertLess(fails, int(0.1 * (N * 2)), msg=f"Failed to optimize for position only {fails} times")
 
+    def test_ik_rng(self, n_iter=100, seed=10):
+        robot = PinRobot.from_urdf(self.urdf, self.package_dir, rng=self.rng)
+        for _ in range(n_iter):
+            goal = ToleratedPose(robot.fk(robot.random_configuration()))
+            robot._rng = np.random.default_rng(seed)
+            q_ik, _ = robot.ik(goal, ik_method='jacobian')
+            for _ in range(2):
+                robot._rng = np.random.default_rng(seed)
+                q_new = robot.ik(goal, ik_method='jacobian')[0]
+                np_test.assert_allclose(q_ik, q_new)
+
     def test_robot_fk(self):
         robot = PinRobot.from_urdf(self.urdf, self.package_dir)
         self.assertIsInstance(robot.fk(robot.configuration, 'tcp'), Transformation)
@@ -333,6 +345,30 @@ class PinocchioRobotSetup(unittest.TestCase):
             logging.warning('IK test failed {} times for scipy, {} times for jacobian.'.format(
                 error_count['scipy'], error_count['jacobian']
             ))
+
+    def test_default_ik_cost_function(self):
+        """Small test case for performance of default_ik_cost_function."""
+        robot = PinRobot.from_urdf(self.urdf, self.package_dir)
+        time_cost = 0
+        time_distance = 0
+        for _ in range(10000):
+            T = robot.fk(robot.random_configuration(), 'tcp')
+            q = robot.random_configuration()
+            t = process_time()
+            cost = default_ik_cost_function(robot, q, T)
+            time_cost += process_time() - t
+            self.assertGreaterEqual(cost, 0)
+            t = process_time()
+            delta = robot.fk(q, kind='tcp').distance(T)
+            translation_error = delta.translation_euclidean
+            rotation_error = delta.rotation_angle
+            translation_weight = 1.
+            rotation_weight = .5 / np.pi  # .5 meter displacement ~ 180 degree orientation error
+            slow_cost = (translation_weight * translation_error + rotation_weight * rotation_error) / \
+                        (translation_weight + rotation_weight)
+            time_distance += process_time() - t
+            self.assertAlmostEqual(cost, slow_cost)
+        self.assertLess(time_cost, 0.9 * time_distance)
 
     def test_robot_move_base(self):
         """Creates two robots, one with the base moved to another origin and then checks whether
