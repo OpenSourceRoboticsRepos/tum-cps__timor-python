@@ -1250,15 +1250,15 @@ class PinRobot(RobotBase):
         :return: Bool if return_at_first is true, otherwise a list of all colliding pairs.
         """
         collisions: List[Tuple[RobotBase, Union[RobotBase, Obstacle]]] = list()
-        request = CollisionRequest()
-        request.security_margin = safety_margin
-        result = CollisionResult()
 
         if self.has_self_collision():
             if return_at_first:
                 return True
             collisions.append((self, self))
 
+        request = CollisionRequest()
+        request.security_margin = safety_margin
+        result = CollisionResult()
         geometries = [rco.geometry for rco in self.collision_objects]
         for obstacle in task.obstacles:
             for (robot_geometry, omg), (t, geometry) in \
