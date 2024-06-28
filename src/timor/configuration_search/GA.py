@@ -92,6 +92,8 @@ class GA:
                  db: Union[str, ModulesDB],
                  custom_hp: Optional[Dict[str, any]] = None,
                  mutation_weights: Optional[Dict[str, float]] = None,
+                 use_assembly_cache: bool = True,
+                 use_fitness_cache: bool = True,
                  rng: Optional[np.random.Generator] = None):
         """
         Initialize the GA optimizer by performing necessary pre-computations once a DB is provided.
@@ -106,6 +108,10 @@ class GA:
             For more hyperparameters see reference: https://pygad.readthedocs.io/en/latest/pygad.html#pygad-ga-class.
         :param mutation_weights: Maps a module ID or the `EMPTY` ID to a weight that determines how likely it is to be
             chosen as a replacement during mutation. If None, all modules have the same weight.
+        :param use_assembly_cache: If True, robot models (assemblies) obtained from modules will be cached to speed up
+            the fitness computation.
+        :param use_fitness_cache: If True, the fitness values will be cached -- whenever a sequence of modules reoccurs,
+            the fitness value will be retrieved from the cache instead of recomputing it if possible.
         :param rng: A numpy random number generator. If None, a new one will be created.
         """
         if isinstance(db, str):
@@ -142,6 +148,9 @@ class GA:
         self.assembly_cache: LimitedSizeMap[Tuple[str], ModuleAssembly] = \
             LimitedSizeMap(maxsize=self.__assembly_cache_size)
         self.fitness_cache: LimitedSizeMap[Tuple[str], float] = LimitedSizeMap(maxsize=self.__fitness_cache_size)
+
+        self.use_assembly_cache: bool = use_assembly_cache
+        self.use_fitness_cache: bool = use_fitness_cache
 
         # Cache the modules with the same connectors for faster access.
         self.same_connector_cache: Dict[str, List[str]] = {}
@@ -384,8 +393,8 @@ class GA:
                 result = fitness_func(_ga, individual, individual_idx)
                 if not has_checked:
                     if isinstance(result, Lexicographic):
-                        if Lexicographic not in ga_class.supported_int_float_types:
-                            ga_class.supported_int_float_types.append(Lexicographic)
+                        if Lexicographic not in pygad.GA.supported_int_float_types:
+                            pygad.GA.supported_int_float_types.append(Lexicographic)
                     has_checked = True
                 return result
             return wrapper
@@ -395,7 +404,7 @@ class GA:
             """Fitness function for the genetic algorithm."""
             individual = tuple(individual)
             module_ids = self._map_genes_to_id(individual)
-            if module_ids in self.fitness_cache:
+            if self.use_fitness_cache and module_ids in self.fitness_cache:
                 return self.fitness_cache[module_ids]
             assembly = self._get_candidate_assembly(module_ids)
             fitness_value = fitness_function(assembly, _ga, individual_idx)
@@ -447,14 +456,14 @@ class GA:
                 idx_best = _ga.last_generation_fitness.argmax()
                 modules_best = self._map_genes_to_id(_ga.population[idx_best])
                 wandb_data = {
-                    'mean fitness': _ga.last_generation_fitness.mean(),
-                    'best fitness': _ga.last_generation_fitness.max(),
-                    'num modules for best fitness': len(modules_best),
-                    'num joints for best fitness': len([m for m in modules_best if m in self.joint_ids]),
-                    'average number of modules': _ga.pop_size[1] - np.sum(_ga.population == 0) / _ga.pop_size[0],
-                    'individuals per second': initial_population.shape[0] / (time.time() - t_last_generation),
-                    'num assemblies cached': len(self.assembly_cache),
-                    'num fitness values cached': len(self.fitness_cache)
+                    'fitness/mean': _ga.last_generation_fitness.mean(),
+                    'fitness/best': _ga.last_generation_fitness.max(),
+                    'robots/num modules for best fitness': len(modules_best),
+                    'robots/num joints for best fitness': len([m for m in modules_best if m in self.joint_ids]),
+                    'robots/average number of modules': _ga.pop_size[1] - np.sum(_ga.population == 0) / _ga.pop_size[0],
+                    'meta/individuals per second': initial_population.shape[0] / (time.time() - t_last_generation),
+                    'meta/num assemblies cached': len(self.assembly_cache),
+                    'meta/num fitness values cached': len(self.fitness_cache)
                 }
                 log_data = wandb_data.copy()
                 for key, val in wandb_data.items():
@@ -633,7 +642,7 @@ class GA:
 
         :param module_ids: The solution to be evaluated, encoded as module ids.
         """
-        if module_ids in self.assembly_cache:
+        if self.use_assembly_cache and module_ids in self.assembly_cache:
             assembly = self.assembly_cache[module_ids]
         else:
             assembly = ModuleAssembly.from_serial_modules(self.db, module_ids)

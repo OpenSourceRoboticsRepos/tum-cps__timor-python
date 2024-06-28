@@ -168,6 +168,8 @@ class IKDebug:
         ax3.set_xlabel("Step")
         ax3.set_ylabel("Norm of Joint Velocity")
         ax3.set_yscale("log")
+
+        plt.tight_layout()
         fig.show()
 
     def visualize(self, viz: MeshcatVisualizer, animate: bool = False):
@@ -384,7 +386,7 @@ class DictLexicographic:
         if len(values) != len(order):
             missing_keys = set(order) - self.values.keys()
             raise KeyError(f"Missing keys for ordered casting: {missing_keys}")
-        return Lexicographic(tuple(values))
+        return Lexicographic(*values)
 
 
 class LimitedSizeMap(MutableMapping):
