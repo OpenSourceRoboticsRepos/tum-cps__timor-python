@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import pickle
 import time
-from typing import Callable, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Callable, Dict, List, Optional, Sequence, Tuple, Type, Union
 
 from networkx import MultiDiGraph
 import networkx as nx
@@ -310,6 +310,7 @@ class GA:
                  progress_unit: ProgressUnit = ProgressUnit.GENERATIONS,
                  steps_at_start: int = 0,
                  selection_type: str = 'sss',
+                 ga_class: Type[pygad.GA] = pygad.GA,
                  **ga_kwargs
                  ) -> pygad.GA:
         """
@@ -336,6 +337,8 @@ class GA:
         :param selection_type: The type of parent selection to be used. The options defined in pyGAD include 'sss',
             'rws', 'sus', 'rank', 'tournament', 'random'. Notice that use a customized rank-based selection function can
             be beneficial for diversity in the population and avoiding premature convergence to suboptimal solutions.
+        :param ga_class: The class to be used for the genetic algorithm. If a custom class is provided, it must inherit
+            from pygad.GA. By default, the standard pygad.GA class is used.
         :param ga_kwargs: Additional keyword arguments to be passed to the pygad.GA class that do not qualify as
             hyperparameters (so anything that should not be logged as a hyperparameter, e.g., callbacks).
         """
@@ -381,8 +384,8 @@ class GA:
                 result = fitness_func(_ga, individual, individual_idx)
                 if not has_checked:
                     if isinstance(result, Lexicographic):
-                        if Lexicographic not in pygad.GA.supported_int_float_types:
-                            pygad.GA.supported_int_float_types.append(Lexicographic)
+                        if Lexicographic not in ga_class.supported_int_float_types:
+                            ga_class.supported_int_float_types.append(Lexicographic)
                     has_checked = True
                 return result
             return wrapper
@@ -480,7 +483,7 @@ class GA:
         if selection_type == 'rank':
             selection_type = self.rank_based_selection
 
-        ga_instance = pygad.GA(
+        ga_instance = ga_class(
             fitness_func=fitness,
             initial_population=initial_population,
             crossover_type=self.single_valid_crossover,
