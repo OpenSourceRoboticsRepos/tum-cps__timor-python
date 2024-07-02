@@ -623,6 +623,9 @@ class GA:
         """
         if original_callback is None:
             def original_callback(_: pygad.GA): return True
+            
+        if isinstance(original_callback, (list, tuple)) and all(callable(cb) for cb in original_callback):
+            original_callback = GA._chain_callbacks(None, original_callback)
 
         callbacks = tuple(itertools.chain([original_callback], optional_callbacks))
 
