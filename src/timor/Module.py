@@ -305,8 +305,12 @@ class AtomicModule(ModuleBase):
         """
         from matplotlib import colors
         d['header'].pop('type')
+        d['header'].pop('addons', None)
+        d['header'].pop('disabled', None)
+        d['header'].pop('family', None)
+        d['header'].pop('label', None)
         for body in d['bodies']:
-            body.pop('gazebo')
+            body.pop('gazebo', None)
         for joint in d['joints']:
             joint['parent2joint'] = Transformation(joint.get('pose_parent', Transformation.neutral()))
             joint['joint2child'] = Transformation(joint.get('pose_child', Transformation.neutral()))
