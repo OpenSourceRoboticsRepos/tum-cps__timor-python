@@ -483,7 +483,7 @@ class GA:
         ga_instance = pygad.GA(
             fitness_func=fitness,
             initial_population=initial_population,
-            crossover_type=self.single_valid_crossover,
+            crossover_type=ga_kwargs.pop('crossover_function', self.single_valid_crossover),
             mutation_type=self.mutation,
             parent_selection_type=selection_type,
             on_generation=on_generation,
