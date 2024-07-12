@@ -679,6 +679,17 @@ class PinRobot(RobotBase):
         self.data, self.collision_data, self.visual_data = pin.createDatas(self.model, self.collision, self.visual)
         self.update_configuration(self.configuration)  # Add new joint with q=0
 
+    def _resize_for_pinocchio(self, arr: Optional[np.ndarray]):
+        """
+        A helper function to make sure anything that can be expressed as (nDOF,) array is expressed as such.
+
+        Pinocchio can't handle (nDOF, 1) arrays, so we need to squeeze them.
+        :param arr: A numpy array. If this is None, this method will automatically return an array of zeros.
+        """
+        if arr is None:
+            return np.zeros((self.njoints,))
+        return np.reshape(arr, (self.njoints,))
+
     def friction(self, dq: np.ndarray) -> np.ndarray:
         """Computes the forces due to friction"""
         # sin(atan( )) is smooth signum function
@@ -770,7 +781,8 @@ class PinRobot(RobotBase):
         Solves the equation M * a_q + b = tau_q, where a_q is the joint acceleration (ddq), M is the mass matrix,
         b is the drift (composed of Coriolis, ???, and gravitation) and tau_q is the applied torques in the joints.
 
-        :param motor_inertia: Whether to consider torques to balance motor side inertia
+        :param motor_inertia: Whether to consider torques to balance motor side inertia. Even if set to true, the
+            coriolis forces induced by the fast-rotating motors are not considered.
         :param friction: Whether to consider friction compensating torques
         :param eef_wrench: [f_x, f_y, f_z, tau_x, tau_y, tau_z] acting on the end-effector
         :param eef_wrench_frame: Frame the eef_wrench is described in (still acting on eef position!);
@@ -779,6 +791,7 @@ class PinRobot(RobotBase):
         q = self.configuration if q is None else q
         dq = self.velocities if dq is None else dq
         ddq = self.accelerations if ddq is None else ddq
+        q, dq, ddq = map(self._resize_for_pinocchio, (q, dq, ddq))
         known_frames = {"world"}  # TODO : Extend with future frame definitions
         if eef_wrench_frame not in known_frames:
             raise ValueError(f"{eef_wrench_frame} not in known frames {known_frames}")
