@@ -207,7 +207,9 @@ class Composed(ToleranceBase):
         if tolerances is None:  # tolerances None has to be possible to allow unpickling a Tolerance using __getstate__
             return super().__new__(cls)
         tolerances = tuple(tolerances)  # Make sure not to exhaust a generator and have a __len__ method
-        if len(tolerances) == 1:
+        if len(tolerances) == 0:
+            return AlwaysValidTolerance()
+        elif len(tolerances) == 1:
             return tolerances[0]
         return super().__new__(cls)
 
