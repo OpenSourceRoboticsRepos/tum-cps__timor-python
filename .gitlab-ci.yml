@@ -119,7 +119,7 @@ conda_py:
   image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/continuumio/anaconda3
   script:
     - apt-get update
-    - apt-get install -y python3-pip  # Requirements for building C++ code; usually installed
+    - apt-get install -y python3-pip  # Requirements for building C++ code; usually installed already
     - pip install .[full]
     - python -m pytest -m "imports" tests/
   rules:
