@@ -1027,8 +1027,8 @@ class DHJoint(ParameterizableJointModule):
                  convention: str = 'DH',
                  radius: float = 1.,
                  mass_density: float = 1.,
-                 limits: Sequence[Sequence[float]] = ((0, float('inf')), (0, float('inf')),
-                                                      (0, float('inf')), (-2 * np.pi, 2 * np.pi)),
+                 limits: Sequence[Sequence[float]] = ((0, float('inf')), (-float('inf'), float('inf')),
+                                                      (-float('inf'), float('inf')), (-2 * np.pi, 2 * np.pi)),
                  joint_type: TimorJointType = TimorJointType.revolute,
                  joint_parameters: Dict[str, any] = None,
                  connector_arguments: Optional[Dict[str, any]] = None,
@@ -1077,8 +1077,8 @@ class DHJoint(ParameterizableJointModule):
         real_link: ParameterizableMultiBody = ParameterizableMultiBody(
             body_id=f'{header.ID}_link',
             geometry_types=(GeometryType.CYLINDER, GeometryType.CYLINDER, GeometryType.SPHERE, GeometryType.SPHERE),
-            parameters=(radius, self._d, radius, self._a, radius, radius),
-            parameter_limits=(limits[0], limits[1], limits[0], limits[2], limits[0], limits[0]),
+            parameters=(radius, abs(self._d), radius, abs(self._a), radius, radius),
+            parameter_limits=(limits[0], (0, limits[1][1]), limits[0], (0, limits[2][1]), limits[0], limits[0]),
             mass_density=mass_density,
             in_module=self
         )
@@ -1169,10 +1169,11 @@ class DHJoint(ParameterizableJointModule):
         else:
             self._radius, self._d, self._a, self._alpha = parameters
 
+        d, a = abs(self._d), abs(self._a)
         if self.is_dh:
-            self.distal_link.parameters = (self._radius, self._d, self._radius, self._a, self._radius, self._radius)
+            self.distal_link.parameters = (self._radius, d, self._radius, a, self._radius, self._radius)
         else:
-            self.proximal_link.parameters = (self._radius, self._d, self._radius, self._a, self._radius, self._radius)
+            self.proximal_link.parameters = (self._radius, d, self._radius, a, self._radius, self._radius)
         self._update_geometry_placements()
         self._update_connector_placements()
         self._update_joint_placement()
@@ -1210,11 +1211,15 @@ class DHJoint(ParameterizableJointModule):
         """
         Makes sure the two cylinders composing this joint are placed correctly relative to each other.
 
-        The body frames are aligned with "beginning" of the geometry here.
+        The body frames are aligned with "beginning" of the geometry here. In this function, we also account for the
+        fact that physical geometries have positive lengths, although the DH/MDH parameters for a and d are signed.
         """
-        p1 = Transformation.from_translation((0, 0, self._d / 2))
-        p2 = Transformation.from_translation((0, 0, self._d)) @ Transformation.from_translation((self._a / 2, 0, 0))
-        p_sleeve = Transformation.from_translation((0, 0, self._d))
+        if self.is_dh:
+            p1 = Transformation.from_translation((0, 0, self._d / 2))
+        else:
+            p1 = Transformation(spatial.rotX(self._alpha)) @ Transformation.from_translation((0, 0, self._d / 2))
+        p_sleeve = p1 @ Transformation.from_translation((0, 0, self._d / 2))
+        p2 = p_sleeve @ Transformation.from_translation((self._a / 2, 0, 0))
         p_end = p2 @ Transformation.from_translation((self._a / 2, 0, 0))
 
         # Turn p2, so the z-Axis is moved on the positive x-axis, which is the axis of material extension

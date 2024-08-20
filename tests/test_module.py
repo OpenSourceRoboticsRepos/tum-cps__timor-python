@@ -7,7 +7,7 @@ import networkx as nx
 import numpy as np
 import pinocchio as pin
 
-from timor import Bodies, Body, Geometry, Joint, Transformation
+from timor import Bodies, Body, Geometry, Joint, ModuleAssembly, Transformation
 from timor import AtomicModule, ModuleHeader, ModulesDB
 from timor.Joints import TimorJointType
 from timor.parameterized import DHJoint, ParameterizedCylinderLink, ParameterizedOrthogonalJoint, \
@@ -17,6 +17,7 @@ from timor.utilities import spatial
 import timor.utilities.errors as err
 from timor.utilities.module_classification import ModuleClassificationError, ModuleType, get_module_type, \
     divide_db_in_types
+from timor.utilities.prebuilt_robots import EMPTY_BASE
 from timor.utilities.visualization import clear_visualizer
 
 
@@ -363,22 +364,26 @@ class TestModule(unittest.TestCase):
         orthogonal.resize((1, 2, 3))
         self.assertIsInstance(orthogonal.proximal_link.freeze(), Body)
 
-    def test_parameterizable_dh_module(self, visual_inspection: bool = False):
+    def test_parameterizable_dh_module(self, visual_inspection: bool = True):
         """Checks that the DH module works as expected."""
-        header = ModuleHeader('J', 'DH Module')
         param_sets = [
             (.25, .5, 0),
             (.25, 0., np.pi / 2),
             (0., .25, np.pi / 2),
-            (.25, 0., 0),
+            (-.25, 0., 0),
             (0., 0., np.pi / 2),
             (0., 0., 0),
-            (.25, .5, -np.pi / 2),
+            (-.25, -.5, -np.pi / 2),
         ]
         viz = None
-        for convention in ('DH', 'MDH'):
+        i = 0
+        for convention in ('MDH', 'DH'):
+            modules = [EMPTY_BASE]
             for params in param_sets:
+                i += 1
+                header = ModuleHeader(f'J_{i}', f'DH Module_{i}')
                 module = DHJoint(header, params, convention, radius=.1)
+                modules.append(module)
                 cp = module.copy('cpy')
                 for theta in np.linspace(-np.pi, np.pi, 10):
                     self.assertEqual(module.dh_transformation(theta), cp.dh_transformation(theta))
@@ -386,6 +391,13 @@ class TestModule(unittest.TestCase):
                 if visual_inspection:
                     viz = module.debug_visualization(viz)
                     clear_visualizer(viz)
+
+            if visual_inspection:
+                assembly = ModuleAssembly.from_serial_modules(ModulesDB(modules), [m.id for m in modules])
+                robot = assembly.robot
+                robot.update_configuration(robot.random_configuration())
+                robot.visualize(viz)
+                clear_visualizer(viz)
 
 
 if __name__ == '__main__':
