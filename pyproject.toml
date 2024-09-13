@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61.0.0", "wheel"]
+requires = ["setuptools>=61.0.0", "wheel", "pybind11", "pybind11-stubgen", "pin", "cmeel-eigen"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -15,6 +15,7 @@ classifiers = [
 ]
 keywords = ["Modular Reconfigurable Robots", "Robot Design", "Model Generation", "Simulation"]
 dependencies = [
+    "cmeel-eigen >= 3.4",
     "jsonschema >= 4.10",
     "pin > 2.6.12",
     "pygad >= 3.0.0",
@@ -23,7 +24,10 @@ dependencies = [
     "networkx >= 2.6.3",
     "numpy >= 1.21.0",
     "scipy >= 1.6",
-    "requests >= 2.28.1"
+    "requests >= 2.28.1",
+    "pybind11 >= 2.10.0",
+    "pybind11-stubgen >= 0.13.0",
+    "setuptools",
 ]
 requires-python = ">=3.8"
 dynamic = ["version", "readme"]
@@ -32,7 +36,7 @@ dynamic = ["version", "readme"]
 dev = ["coverage>=6.3", "flake8>=5.0", "ipykernel", "nbclient", "nbformat", "nbconvert", "pre-commit", "pip-tools", "pytest>=6.0", "setuptools>=61.0.0", "tqdm>=4.0"]
 optimization = ["optuna>=3.1", "optuna-dashboard>=0.10", "plotly", "scikit-learn", "wandb>=0.15"]
 viz = ["meshcat@git+https://github.com/kingjin94/meshcat-python@dev/billboards"]
-full = ["timor-python[dev]", "timor-python[optimization]", "jupyterlab", "trimesh >= 3.18",]
+full = ["timor-python[dev]", "timor-python[optimization]", "jupyterlab", "trimesh >= 4.3.0"]
 
 [tool.setuptools.dynamic]
 readme = {file = "README.rst"}
