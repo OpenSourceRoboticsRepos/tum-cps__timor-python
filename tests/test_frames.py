@@ -6,6 +6,7 @@ import numpy as np
 
 from timor.task import Tolerance
 from timor.task.Task import Task
+from timor.task.Tolerance import CartesianXYZ
 from timor.utilities import spatial
 from timor.utilities.file_locations import get_test_tasks
 from timor.utilities.spatial import rotX
@@ -337,8 +338,8 @@ class TestFrames(unittest.TestCase):
                 "toleranceFrame": [WORLD_FRAME, WORLD_FRAME]
             },
             frames=FrameTree.empty())
-        self.assertEqual(len(pose.tolerance.tolerances), 1)
-        self.assertTrue(tuple(pose.tolerance.tolerances)[0]._frame is WORLD_FRAME)
+        self.assertIsInstance(pose.tolerance, CartesianXYZ)
+        self.assertTrue(pose.tolerance._frame is WORLD_FRAME)
 
     def test_axis_angle(self):
         tolerance = Tolerance.RotationAxis([0, 0], [0, 0], [-np.pi, np.pi])  # Any rotation around z
