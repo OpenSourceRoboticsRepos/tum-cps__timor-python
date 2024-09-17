@@ -80,6 +80,8 @@ class ToleratedPose(JSONable_mixin):
                              "the number of given frames.")
         tolerance = Tolerance.Composed([Tolerance.ToleranceBase.from_projection(p, v, f)
                                         for p, v, f in zip(projections, tolerance_values, tolerance_frames)])
+        if len(tolerance.tolerances) == 1:
+            tolerance = tolerance.tolerances.pop()
         return cls(nominal, tolerance)
 
     def to_json_data(self) -> Dict[str, Union[List, str]]:
