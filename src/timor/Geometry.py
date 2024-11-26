@@ -15,6 +15,7 @@ from hppfcl import hppfcl
 import meshcat
 import numpy as np
 import pinocchio as pin
+import scipy
 
 from timor.utilities import logging
 from timor.utilities.jsonable import JSONable_mixin
@@ -551,6 +552,7 @@ class Mesh(Geometry):
                     m = trimesh.load(self.abs_filepath)
                     # Map uint8 to 0. .. 1. float value; cut of alpha
                     self._colors = m.visual.vertex_colors[:, :3] / 255
+                    self._color_neighbors = scipy.spatial.KDTree(m.vertices)
                 else:
                     logging.info("Install trimesh / timor full to enable color meshes.")
             return mesh_loader.load(str(self.abs_filepath), self.scale)
@@ -587,8 +589,11 @@ class Mesh(Geometry):
         """Returns a meshcat mesh"""
         geom = pin.visualize.meshcat_visualizer.loadMesh(self.collision_geometry), self.placement
         if self._colors is not None:
-            if geom[0].vertices.shape == self._colors.shape:
-                geom[0].color = self._colors
+            if hasattr(self, '_color_neighbors'):
+                # In some cases the loadMesh merges similar vertices - color according to closest
+                logging.info("Coloring mesh according to closest vertex.")
+                _, idx = self._color_neighbors.query(geom[0].vertices, k=1)
+                geom[0].color = self._colors[idx, :]
             else:
                 logging.warning("Color shape seems to not fit vertices.")
         return geom
