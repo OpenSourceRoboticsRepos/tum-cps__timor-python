@@ -346,6 +346,10 @@ class Lexicographic:
         """Return a string representation of the Lexicographic object."""
         return f"{super().__repr__()}:{self.values}"
 
+    def to_json_data(self):
+        """Return a JSON serializable version of the Lexicographic object."""
+        return [v.to_json_data() if isinstance(v, Lexicographic) else v for v in self.values]
+
 
 class DictLexicographic:
     """A dictionary-based version of Lexicographic values."""
