@@ -340,7 +340,7 @@ class Lexicographic:
 
     def __str__(self):
         """Return a string representation of the Lexicographic object."""
-        return f"Lexicographic {self.values}"
+        return 'Lexicographic [' + ', '.join([str(v) for v in self.values]) + ']'
 
     def __repr__(self):
         """Return a string representation of the Lexicographic object."""
