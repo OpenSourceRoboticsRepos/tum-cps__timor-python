@@ -65,7 +65,8 @@ class PyGADGA_ForceRecalc(pygad.GA):
     def cal_pop_fitness(self):
         """Alter cal_pop_fitness such that it cannot access previous fitness for parents/elites."""
         tmp = self.solutions, self.best_solutions, self.last_generation_parents, self.last_generation_elitism
-        self.solutions, self.best_solutions, self.last_generation_parents, self.last_generation_elitism = [], [], [], []
+        self.solutions, self.best_solutions = [], []
+        self.last_generation_parents, self.last_generation_elitism = np.empty((0, 0)), np.empty((0, 0))
         ret = super().cal_pop_fitness()
         self.solutions, self.best_solutions, self.last_generation_parents, self.last_generation_elitism = tmp
         return ret
