@@ -71,7 +71,7 @@ def assert_is_rotation_matrix(R: np.ndarray):
     if not np.allclose(np.eye(3), R @ R.T, atol=1e-9):
         raise NonOrthogonalRotationError("Rotation matrix is not orthogonal")
     if not np.allclose(np.linalg.det(R), 1, atol=1e-9):
-        raise RotationVolumeError("Rotation matrix is not volume preserving")
+        raise RotationVolumeError(f"Rotation matrix is not volume preserving {R}")
 
 
 def assert_is_homogeneous_transformation(T: np.ndarray):
