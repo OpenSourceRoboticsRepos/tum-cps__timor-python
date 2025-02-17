@@ -169,7 +169,10 @@ class Transformation(JSONable_mixin):
         if set_safe:
             try:
                 err.assert_is_homogeneous_transformation(transformation)
-            except err.NonOrthogonalRotationError:  # Try fixing almost orthogonal rotation matrices
+            except (err.NonOrthogonalRotationError, err.RotationVolumeError):
+                # Try fixing almost orthogonal rotation matrices via scipy implementing
+                # F. Landis Markley, “Unit Quaternion from Rotation Matrix”,
+                # Journal of guidance, control, and dynamics vol. 31.2, pp. 440-442, 2008.
                 transformation.setflags(write=True)
                 transformation[:3, :3] = Rotation.from_matrix(transformation[:3, :3]).as_matrix()
                 err.assert_is_homogeneous_transformation(transformation)
