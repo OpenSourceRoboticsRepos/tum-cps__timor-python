@@ -1143,7 +1143,7 @@ class PinRobot(RobotBase):
                         ik_cost_function: Callable[[RobotBase, np.ndarray, TransformationLike], float] = default_ik_cost_function,  # noqa: E501
                         convergence_threshold: float = 1e-8,
                         alpha_average: float = .5,
-                        step_size: float = 1e-1,
+                        gain: float = 1e-1,
                         eps: float = 1e-4,
                         check_self_collisions: bool = True,
                         allow_inner_restart: bool = True,
@@ -1164,7 +1164,7 @@ class PinRobot(RobotBase):
         :param convergence_threshold: Threshold for termination. Optimization terminates when the exponentially decaying
           average of the cost function improvements is below this threshold.
         :param alpha_average: This factor controls the exponential decay of the running average computation of cost.
-        :param step_size: Step size for the optimization.
+        :param gain: Step size for the optimization.
         :param eps: Epsilon for the optimization, i.e., if distance between log maps of desired and found eef and tcp is
           bellow this value the C++ side will return.
         :param check_self_collisions: If True, self collisions are checked during the optimization and solutions that
@@ -1182,21 +1182,21 @@ class PinRobot(RobotBase):
             logging.warning("Callbacks are not supported for ik_jacobian_cpp (yet)")
 
         q, success, info.max_iter = ik_cpp.ik(
-            self.model,
-            self.data,
-            pin.SE3(eef_pose.nominal.in_world_coordinates().homogeneous),
-            self.tcp,
-            q_init,
-            self.collision if check_self_collisions else pin.GeometryModel(),  # Pass empty to disable coll check
-            eps,
-            info.max_iter,
-            step_size,
-            damp,
-            allow_inner_restart,  # Allow random restart
-            alpha_average,
-            convergence_threshold,
-            float(weight_translation),
-            float(weight_rotation)
+            model=self.model,
+            data=self.data,
+            desired=pin.SE3(eef_pose.nominal.in_world_coordinates().homogeneous),
+            frame=self.tcp,
+            q_init=q_init,
+            geom_model=self.collision if check_self_collisions else pin.GeometryModel(),  # Pass empty to disable coll check
+            eps=eps,
+            max_iter=info.max_iter,
+            DT=gain,
+            damp=damp,
+            allow_inner_restart=allow_inner_restart,  # Allow random restart
+            alpha_average=alpha_average,
+            convergence_threshold=convergence_threshold,
+            weight_translation=float(weight_translation),
+            weight_rotation=float(weight_rotation)
         )
         return q, success
 
