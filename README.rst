@@ -51,7 +51,7 @@ where option can be one or multiple (comma-separated) of the following:
 
 - ``dev``: Installs development requirements for local unittesting
 - ``optimization``: Installs useful requirements for optimizing module composition.
-- ``viz``: This installs a custom meshcat version and enables you to place billboards in the meshcat visualizer.
+- ``viz``: This installs a custom meshcat version and enables you to place billboards in the meshcat visualizer. Unfortunately, this option is not available on PyPI.
 - ``full``: All of the above - except for the custom meshcat visualizer.
 
 If you want to work with the bleeding-edge version, you can download the source code from the project repository and install it locally.
@@ -132,7 +132,7 @@ If you want to cite Timor for your academic research, please use the following b
 Authors and acknowledgment
 --------------------------
 Timor was developed at the chair of robotics, artificial intelligence and embedded systems at TU Munich.
-It is designed, developed and maintained by Jonathan Külz, Matthias Mayer, and Matthias Althoff.
+It is designed, developed and maintained by Jonathan Külz, Matthias Mayer, Ang Li, and Matthias Althoff.
 
 The Timor Python logo was AI-generated using the OpenAI's Dall-E 2 API.
 
