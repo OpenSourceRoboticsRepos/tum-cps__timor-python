@@ -100,7 +100,7 @@ def animation(robot: 'Robot.PinRobot', q: np.ndarray, dt: float,  # pragma: no c
     :param appearance: Looks of the visualizer window.
     """
     if q.shape[1] != robot.dof:
-        raise ValueError("The provided configurations must be of shape time steps x dof")
+        raise ValueError(f"Provided q with shape {q.shape}.The provided configurations must be of shape time steps x dof")
 
     robot.update_configuration(q[0, :])
     viz = MeshcatVisualizerWithAnimation.from_MeshcatVisualizer(robot.visualize(visualizer))
