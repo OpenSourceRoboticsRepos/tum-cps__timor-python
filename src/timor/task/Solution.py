@@ -252,9 +252,9 @@ class SolutionBase(abc.ABC, JSONable_mixin):
     def get_time_id(self, t: float) -> int:
         """Get the index of the time step at which the given time is located"""
         idx_candidates = np.argwhere(np.isclose(self.time_steps, t))
-        if idx_candidates.shape[0] != 1:
-            raise TimeNotFoundError(f"Time {t} is found at index {idx_candidates}.")
-        return int(idx_candidates)
+        if idx_candidates.shape != (1, 1):
+            raise TimeNotFoundError(f"Time {t} is found at multiple indices {idx_candidates}.")
+        return int(idx_candidates[0, 0])
 
     def tcp_pose_at(self, t: float) -> Transformation:
         """
